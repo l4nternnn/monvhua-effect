@@ -49,11 +49,10 @@ public final class CarryEffort {
         }
     }
     public static Mode activeMode(ServerPlayerEntity player) {
+        // Only corpse transport applies movement penalties; ordinary entity carrying does not.
         String corpseMode = CorpseTransportController.mode(player.getUuid());
         if (!corpseMode.isEmpty()) return corpseMode.equals("drag") ? Mode.DRAG : Mode.CARRY;
         if (CorpseCarryService.isCarrying(player.getUuid())) return Mode.CARRY;
-        if (CarryManager.CARRIED_ENTITIES.containsKey(player))
-            return CarryManager.getCarryPoseMode(player) == CarryManager.CarryPoseMode.DRAG ? Mode.DRAG : Mode.CARRY;
         return null;
     }
     public static void refreshSpeed(ServerPlayerEntity player) {

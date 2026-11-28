@@ -51,11 +51,17 @@ public class AreaTipAreaStore extends PersistentState {
     private final Map<UUID, StoredArea> areas = new LinkedHashMap<>();
     private final transient Map<UUID, Set<BlockPos>> blockLookupCache = new HashMap<>();
     private transient AreaTipSpatialIndex spatialIndex;
+    private transient long revision;
 
     @Override
     public void markDirty() {
         super.markDirty();
         spatialIndex = null;
+        revision++;
+    }
+
+    long revision() {
+        return revision;
     }
 
     public AreaTipAreaStore() {
@@ -460,11 +466,24 @@ public class AreaTipAreaStore extends PersistentState {
     }
 
     public Optional<StoredArea> firstContaining(Box box) {
+        Vec3d center = box.getCenter();
+        return spatialIndex().first(box, area -> contains(area, center) || containsAnyCorner(area, box));
+    }
+
+    AreaTipSpatialIndex.LocalCandidates nearby(Box coverage) {
+        return spatialIndex().nearby(coverage);
+    }
+
+    Optional<StoredArea> firstContaining(Box box, AreaTipSpatialIndex.LocalCandidates candidates) {
+        Vec3d center = box.getCenter();
+        return candidates.first(box, area -> contains(area, center) || containsAnyCorner(area, box));
+    }
+
+    private AreaTipSpatialIndex spatialIndex() {
         if (spatialIndex == null) {
             spatialIndex = new AreaTipSpatialIndex(toAreas());
         }
-        Vec3d center = box.getCenter();
-        return spatialIndex.first(box, area -> contains(area, center) || containsAnyCorner(area, box));
+        return spatialIndex;
     }
 
     private boolean containsAnyCorner(StoredArea area, Box box) {

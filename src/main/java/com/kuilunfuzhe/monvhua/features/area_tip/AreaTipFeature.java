@@ -5,6 +5,7 @@ import com.kuilunfuzhe.monvhua.item.area_tip.AreaTipItems;
 import com.kuilunfuzhe.monvhua.item.config.AreaTipConfig;
 import com.kuilunfuzhe.monvhua.network.area_tip.AreaTipPackets;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
@@ -23,7 +24,6 @@ import java.util.HashSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.io.IOException;
@@ -39,7 +39,10 @@ import java.util.LinkedHashSet;
 import java.util.Queue;
 
 public final class AreaTipFeature {
-    private static final Map<UUID, UUID> LAST_TRIGGERED_GROUP = new HashMap<>();
+    private static final Map<UUID, AreaTipPlayerScan> PLAYER_SCANS = new HashMap<>();
+    private static final AreaTipScanSchedule SCAN_SCHEDULE = new AreaTipScanSchedule();
+    private static long scanTick;
+    private static int joinPhase;
     private static final Map<UUID, ResourceUploadState> RESOURCE_UPLOADS = new HashMap<>();
     private static final Map<UUID, Queue<ResourceDownloadJob>> RESOURCE_DOWNLOADS = new HashMap<>();
     private static final Map<UUID, SelectionPlacementState> SELECTION_PLACEMENTS = new HashMap<>();
@@ -93,15 +96,30 @@ public final class AreaTipFeature {
         ServerPlayNetworking.registerGlobalReceiver(AreaTipPackets.ResourceRequestC2S.ID, (packet, context) ->
                 context.server().execute(() -> queueResourceSync(context.player(), packet.filename())));
 
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> syncTo(handler.getPlayer()));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            syncTo(handler.getPlayer());
+            UUID playerId = handler.getPlayer().getUuid();
+            PLAYER_SCANS.remove(playerId);
+            SCAN_SCHEDULE.schedule(playerId, scanTick + 1 + joinPhase);
+            joinPhase = (joinPhase + 1) % AreaTipPlayerScan.MIN_INTERVAL;
+        });
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            UUID playerId = handler.getPlayer().getUuid();
+            PLAYER_SCANS.remove(playerId);
+            SCAN_SCHEDULE.cancel(playerId);
+        });
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            PLAYER_SCANS.clear();
+            SCAN_SCHEDULE.clear();
+            scanTick = 0;
+            joinPhase = 0;
+        });
 
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             tickSelectionMergeJobs(server);
+            tickScheduledAreaTips(server);
             for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
                 tickResourceDownload(player);
-                if (server.getTicks() % 5 == 0) {
-                    tickPlayerAreaTip(player);
-                }
             }
         });
     }
@@ -122,7 +140,7 @@ public final class AreaTipFeature {
         AreaTipConfig config = AreaTipConfig.fromJson(json);
         Set<UUID> validGroupIds = groupIds(config);
         AreaTipConfig.setInstance(config);
-        LAST_TRIGGERED_GROUP.entrySet().removeIf(entry -> !validGroupIds.contains(entry.getValue()));
+        PLAYER_SCANS.values().forEach(scan -> scan.retainGroups(validGroupIds));
         for (ServerWorld world : player.getServer().getWorlds()) {
             if (AreaTipAreaStore.get(world).removeGroupsNotIn(validGroupIds) > 0) {
                 broadcastFullSync(world);
@@ -516,27 +534,33 @@ public final class AreaTipFeature {
         ServerPlayNetworking.send(player, new AreaTipPackets.FullSyncS2C(areas));
     }
 
-    private static void tickPlayerAreaTip(ServerPlayerEntity player) {
+    private static void tickScheduledAreaTips(MinecraftServer server) {
+        scanTick++;
+        for (UUID playerId : SCAN_SCHEDULE.takeDue(scanTick)) {
+            ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerId);
+            if (player == null) {
+                PLAYER_SCANS.remove(playerId);
+                continue;
+            }
+            int interval = tickPlayerAreaTip(player);
+            SCAN_SCHEDULE.schedule(playerId, scanTick + interval);
+        }
+    }
+
+    private static int tickPlayerAreaTip(ServerPlayerEntity player) {
         if (!(player.getWorld() instanceof ServerWorld world)) {
-            return;
+            return AreaTipPlayerScan.MIN_INTERVAL;
         }
-        Optional<AreaTipAreaStore.StoredArea> area = AreaTipAreaStore.get(world).firstContaining(player.getBoundingBox());
-        if (area.isEmpty()) {
-            LAST_TRIGGERED_GROUP.remove(player.getUuid());
-            return;
+        AreaTipPlayerScan scan = PLAYER_SCANS.get(player.getUuid());
+        if (scan == null || !scan.belongsTo(player)) {
+            scan = new AreaTipPlayerScan(player);
+            PLAYER_SCANS.put(player.getUuid(), scan);
         }
-        UUID groupId = area.get().groupId();
-        UUID previous = LAST_TRIGGERED_GROUP.get(player.getUuid());
-        if (groupId.equals(previous)) {
-            return;
+        AreaTipPlayerScan.Result result = scan.sample(AreaTipAreaStore.get(world), player.getPos(), player.getBoundingBox(), scanTick);
+        if (result.triggeredGroup().isPresent()) {
+            sendGroupMessage(player, result.triggeredGroup().get());
         }
-        LAST_TRIGGERED_GROUP.put(player.getUuid(), groupId);
-        String message = AreaTipConfig.getInstance().findGroup(groupId)
-                .map(group -> group.message)
-                .orElse("");
-        if (!message.isBlank()) {
-            player.sendMessage(parseLegacyText(message), false);
-        }
+        return result.nextInterval();
     }
 
     private static void sendGroupMessage(ServerPlayerEntity player, UUID groupId) {

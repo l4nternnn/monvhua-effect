@@ -36,6 +36,103 @@ final class AreaTipSpatialIndex {
         return hit == null ? Optional.empty() : Optional.of(hit.area);
     }
 
+    LocalCandidates nearby(Box coverage) {
+        return new LocalCandidates(coverage, restrict(root, coverage));
+    }
+
+    /** Retains intersecting branches, sharing unchanged immutable subtrees with the main index. */
+    private static Node restrict(Node node, Box coverage) {
+        if (node == null || !overlaps(node, coverage)) return null;
+        if (node.area != null || encloses(coverage, node)) return node;
+        Node left = restrict(node.left, coverage), right = restrict(node.right, coverage);
+        if (left == node.left && right == node.right) return node;
+        if (left == null) return right;
+        if (right == null) return left;
+        return new Node(Math.min(left.minX, right.minX), Math.min(left.minY, right.minY), Math.min(left.minZ, right.minZ),
+                Math.max(left.maxX, right.maxX), Math.max(left.maxY, right.maxY), Math.max(left.maxZ, right.maxZ),
+                Math.min(left.order, right.order), null, left, right);
+    }
+
+    static final class LocalCandidates {
+        private final Box coverage;
+        private final Node root;
+
+        private LocalCandidates(Box coverage, Node root) {
+            this.coverage = coverage;
+            this.root = root;
+        }
+
+        boolean covers(Box box) {
+            return box.minX >= coverage.minX && box.maxX <= coverage.maxX
+                    && box.minY >= coverage.minY && box.maxY <= coverage.maxY
+                    && box.minZ >= coverage.minZ && box.maxZ <= coverage.maxZ;
+        }
+
+        Optional<AreaTipAreaStore.StoredArea> first(Box box, Predicate<AreaTipAreaStore.StoredArea> matches) {
+            if (!covers(box)) throw new IllegalArgumentException("Query outside cached coverage");
+            Node hit = AreaTipSpatialIndex.first(root, box, matches, null);
+            return hit == null ? Optional.empty() : Optional.of(hit.area);
+        }
+
+        double boundaryDistance(Box box, double maximum) {
+            if (!covers(box)) throw new IllegalArgumentException("Query outside cached coverage");
+            // Uncached areas can be just beyond coverage, so never schedule using a larger clearance.
+            double clearance = Math.min(Math.min(box.minX - coverage.minX, coverage.maxX - box.maxX),
+                    Math.min(Math.min(box.minY - coverage.minY, coverage.maxY - box.maxY),
+                            Math.min(box.minZ - coverage.minZ, coverage.maxZ - box.maxZ)));
+            return nearestBoundary(root, box, Math.min(clearance, maximum));
+        }
+
+        int candidateCount() {
+            return count(root);
+        }
+
+        private static int count(Node node) {
+            return node == null ? 0 : node.area != null ? 1 : count(node.left) + count(node.right);
+        }
+    }
+
+    private static double nearestBoundary(Node node, Box box, double best) {
+        if (node == null || best == 0 || gapSquared(node, box) >= best * best) return best;
+        if (node.area != null) {
+            double distance;
+            if (!node.area.hasBlockSet() && node.area.hasExactBounds()
+                    && box.minX >= node.minX && box.maxX <= node.maxX
+                    && box.minY >= node.minY && box.maxY <= node.maxY
+                    && box.minZ >= node.minZ && box.maxZ <= node.maxZ) {
+                distance = Math.min(Math.min(box.minX - node.minX, node.maxX - box.maxX),
+                        Math.min(Math.min(box.minY - node.minY, node.maxY - box.maxY),
+                                Math.min(box.minZ - node.minZ, node.maxZ - box.maxZ)));
+            } else {
+                // An irregular shape may have boundaries anywhere inside its envelope: be conservative.
+                distance = Math.sqrt(gapSquared(node, box));
+            }
+            return Math.min(best, distance);
+        }
+        Node near = gapSquared(node.left, box) <= gapSquared(node.right, box) ? node.left : node.right;
+        Node far = near == node.left ? node.right : node.left;
+        return nearestBoundary(far, box, nearestBoundary(near, box, best));
+    }
+
+    private static double gapSquared(Node node, Box box) {
+        double dx = Math.max(0, Math.max(node.minX - box.maxX, box.minX - node.maxX));
+        double dy = Math.max(0, Math.max(node.minY - box.maxY, box.minY - node.maxY));
+        double dz = Math.max(0, Math.max(node.minZ - box.maxZ, box.minZ - node.maxZ));
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    private static boolean overlaps(Node node, Box box) {
+        return box.maxX >= node.minX && box.minX <= node.maxX
+                && box.maxY >= node.minY && box.minY <= node.maxY
+                && box.maxZ >= node.minZ && box.minZ <= node.maxZ;
+    }
+
+    private static boolean encloses(Box box, Node node) {
+        return box.minX <= node.minX && box.maxX >= node.maxX
+                && box.minY <= node.minY && box.maxY >= node.maxY
+                && box.minZ <= node.minZ && box.maxZ >= node.maxZ;
+    }
+
     private static Node first(Node node, Box box, Predicate<AreaTipAreaStore.StoredArea> matches, Node best) {
         if (node == null || (best != null && node.order >= best.order)
                 || box.maxX < node.minX || box.minX > node.maxX
