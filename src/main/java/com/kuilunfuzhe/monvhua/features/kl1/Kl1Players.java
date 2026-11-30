@@ -1,0 +1,264 @@
+package com.kuilunfuzhe.monvhua.features.kl1;
+
+import net.minecraft.network.packet.c2s.common.CustomClickActionC2SPacket;
+import net.minecraft.server.network.ServerPlayerEntity;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
+
+import static com.kuilunfuzhe.monvhua.features.kl1.Kl1Communications.Phone;
+
+final class Kl1Players {
+    private static final Logger LOGGER = LoggerFactory.getLogger(Kl1Players.class);
+    private static final int PERIOD = 200;
+    private static final int DIRTY_LIMIT = 32;
+    private static final int FALLBACK_LIMIT = 8;
+
+    private static final class Online {
+        final ServerPlayerEntity player;
+        EnumSet<Phone> phones = EnumSet.noneOf(Phone.class);
+        Phone sender;
+        String lastAmbiguousTags = "";
+        long fallbackDue;
+        long lastCheckedTick = -1;
+
+        Online(ServerPlayerEntity player) {
+            this.player = player;
+        }
+    }
+
+    private final List<MagicReplacements.Rule> rules;
+    private final Map<UUID, Online> online = new HashMap<>();
+    private final Map<Phone, Set<UUID>> holders = new EnumMap<>(Phone.class);
+    private final Set<UUID> wardens = new HashSet<>();
+    private final LinkedHashMap<UUID, Long> dirty = new LinkedHashMap<>();
+    private final TreeMap<Long, LinkedHashSet<UUID>> fallback = new TreeMap<>();
+    private final Kl1Metrics metrics = new Kl1Metrics();
+    private long tick;
+    private UUID checking;
+
+    Kl1Players(List<MagicReplacements.Rule> rules) {
+        this.rules = rules;
+        for (var phone : Phone.values()) {
+            holders.put(phone, new HashSet<>());
+        }
+    }
+
+    void add(ServerPlayerEntity player) {
+        UUID id = player.getUuid();
+        var entry = new Online(player);
+        online.put(id, entry);
+        scheduleFallback(id, entry, tick + 1 + Math.floorMod(id.hashCode(), PERIOD));
+        refreshIndex(id, entry);
+        changed(player);
+    }
+
+    void remove(UUID id) {
+        var entry = online.remove(id);
+        if (entry == null) {
+            return;
+        }
+        dirty.remove(id);
+        wardens.remove(id);
+        for (var phone : entry.phones) {
+            holders.get(phone).remove(id);
+        }
+        var bucket = fallback.get(entry.fallbackDue);
+        bucket.remove(id);
+        if (bucket.isEmpty()) {
+            fallback.remove(entry.fallbackDue);
+        }
+    }
+
+    void changed(ServerPlayerEntity player) {
+        UUID id = player.getUuid();
+        var entry = online.get(id);
+        if (entry != null && entry.player == player && !id.equals(checking)) {
+            dirty.putIfAbsent(id, tick);
+            metrics.queueDepth(dirty.size());
+        }
+    }
+
+    void tagsChanged(ServerPlayerEntity player) {
+        var entry = online.get(player.getUuid());
+        if (entry != null && entry.player == player) {
+            updateWarden(player.getUuid(), player);
+            changed(player);
+        }
+    }
+
+    private boolean updateWarden(UUID id, ServerPlayerEntity player) {
+        return Kl1Communications.isWardenRecipient(player) ? wardens.add(id) : wardens.remove(id);
+    }
+
+    private boolean refreshIndex(UUID id, Online entry) {
+        boolean changed = updateWarden(id, entry.player);
+        var phones = Kl1Communications.heldPhones(entry.player);
+        if (!phones.equals(entry.phones)) {
+            for (var phone : entry.phones) {
+                holders.get(phone).remove(id);
+            }
+            for (var phone : phones) {
+                holders.get(phone).add(id);
+            }
+            entry.phones = phones;
+            changed = true;
+        }
+        return changed;
+    }
+
+    private void scheduleFallback(UUID id, Online entry, long due) {
+        entry.fallbackDue = due;
+        fallback.computeIfAbsent(due, key -> new LinkedHashSet<>()).add(id);
+    }
+
+    void tick() {
+        long start = System.nanoTime();
+        tick++;
+        for (int count = Math.min(DIRTY_LIMIT, dirty.size()); count > 0; count--) {
+            var pending = dirty.pollFirstEntry();
+            UUID id = pending.getKey();
+            metrics.dirtyWait(tick - pending.getValue());
+            reconcile(id, false, pending.getValue());
+        }
+        for (int count = 0; count < FALLBACK_LIMIT && !fallback.isEmpty()
+                && fallback.firstKey() <= tick; count++) {
+            var bucket = fallback.firstEntry();
+            UUID id = bucket.getValue().removeFirst();
+            if (bucket.getValue().isEmpty()) {
+                fallback.pollFirstEntry();
+            }
+            scheduleFallback(id, online.get(id), Math.max(bucket.getKey() + PERIOD, tick + 1));
+            metrics.fallbackWait(tick - bucket.getKey());
+            if (!dirty.containsKey(id) && online.get(id).lastCheckedTick != tick) {
+                reconcile(id, true, tick);
+            }
+        }
+        metrics.tick(System.nanoTime() - start);
+        if (tick % 18000 == 0) {
+            report();
+        }
+    }
+
+    private void reconcile(UUID id, boolean fromFallback, long queuedAt) {
+        var entry = online.get(id);
+        entry.lastCheckedTick = tick;
+        var player = entry.player;
+        boolean corrected = refreshIndex(id, entry);
+        if (player.isAlive() && player.getCommandTags().contains("player")) {
+            checking = id;
+            try {
+                int count = MagicReplacements.count(player);
+                if (count >= 2) {
+                    MagicReplacements.clear(player);
+                    dirty.putIfAbsent(id, tick);
+                    metrics.queueDepth(dirty.size());
+                    corrected = true;
+                } else if (count == 0 && MagicReplacements.grant(player, chooseRule(entry))) {
+                    metrics.grantWait(tick - queuedAt);
+                    corrected = true;
+                }
+            } finally {
+                checking = null;
+            }
+        }
+        if (fromFallback && corrected) {
+            metrics.fallbackCorrection();
+        }
+    }
+
+    private MagicReplacements.Rule chooseRule(Online entry) {
+        var tags = entry.player.getCommandTags();
+        MagicReplacements.Rule first = null;
+        List<String> matches = new ArrayList<>();
+        for (var rule : rules) {
+            if (tags.contains(rule.tag())) {
+                if (first == null) {
+                    first = rule;
+                }
+                matches.add(rule.tag());
+            }
+        }
+        String ambiguous = matches.size() > 1 ? String.join(", ", matches) : "";
+        if (!ambiguous.isEmpty() && !ambiguous.equals(entry.lastAmbiguousTags)) {
+            LOGGER.warn("KL1 player {} has multiple magic tags: {}", entry.player.getUuid(), ambiguous);
+        }
+        entry.lastAmbiguousTags = ambiguous;
+        return first;
+    }
+
+    void openPhone(ServerPlayerEntity player) {
+        var entry = online.get(player.getUuid());
+        if (entry != null && entry.player == player) {
+            entry.sender = Kl1Communications.openPhone(player);
+        }
+    }
+
+    private List<ServerPlayerEntity> wardenRecipients() {
+        return wardens.stream().map(online::get).map(entry -> entry.player)
+                .filter(Kl1Communications::isWardenRecipient).toList();
+    }
+
+    void dialog(ServerPlayerEntity player, CustomClickActionC2SPacket packet, int receivedTick) {
+        var entry = online.get(player.getUuid());
+        if (entry == null || entry.player != player) {
+            return;
+        }
+        long start = System.nanoTime();
+        try {
+            if (Kl1Communications.close(packet.id())) {
+                if (entry.sender != null) {
+                    Kl1Communications.putDownPhone(player);
+                    entry.sender = null;
+                }
+                return;
+            }
+            var message = Kl1Communications.read(packet);
+            if (message == null) {
+                return;
+            }
+            if (Kl1Communications.warden(packet.id())) {
+                var recipients = wardenRecipients();
+                Kl1Communications.sendToWarden(player, message.text(), recipients);
+                if (!recipients.isEmpty()) {
+                    metrics.deliveryDelay(player.getServer().getTicks() - receivedTick);
+                }
+                entry.sender = null;
+                return;
+            }
+            if (entry.sender == null || message.target() == null || message.target() == Phone.MASTER
+                    || !Kl1Communications.holds(player, entry.sender)) {
+                return;
+            }
+            // A submit can arrive before the next end-of-tick inventory reconciliation.
+            for (UUID id : dirty.keySet()) {
+                refreshIndex(id, online.get(id));
+            }
+            var recipients = holders.get(message.target()).stream().map(online::get).map(holder -> holder.player)
+                    .filter(holder -> Kl1Communications.holds(holder, message.target())).toList();
+            Kl1Communications.sendPrivate(player, entry.sender, message, recipients, wardenRecipients());
+            if (!recipients.isEmpty()) {
+                metrics.deliveryDelay(player.getServer().getTicks() - receivedTick);
+            }
+            entry.sender = null;
+        } finally {
+            metrics.dialog(System.nanoTime() - start);
+        }
+    }
+
+    void report() {
+        LOGGER.info("KL1 integration metrics {}", metrics.report(tick, online.size()));
+    }
+}

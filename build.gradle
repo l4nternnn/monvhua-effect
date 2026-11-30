@@ -9,7 +9,7 @@ def bumpsModVersion = gradle.startParameter.taskNames.any { taskName ->
 }
 
 def resolvedModVersion = project.mod_version
-if (bumpsModVersion) {
+if (bumpsModVersion && !providers.gradleProperty('kl1FixedVersion').isPresent()) {
 	def propertiesFile = rootProject.file('gradle.properties')
 	def propertiesText = propertiesFile.getText('UTF-8')
 	def versionMatcher = propertiesText =~ /(?m)^mod_version=(\d+)\.(\d+)\.(\d+)([^\r\n]*)$/
@@ -71,7 +71,8 @@ loom {
 }
 
 // Shared core sources need separate outputs for the two independent Gradle builds.
-project(':physicsCore').layout.buildDirectory.set(layout.buildDirectory.dir('physicsCore'))
+def physicsCore = findProject(':physicsCore')
+physicsCore?.layout?.buildDirectory?.set(layout.buildDirectory.dir('physicsCore'))
 
 configurations {
 	axiomCompileOnlyMod {
@@ -98,9 +99,13 @@ def extractAxiomClientApi = tasks.register("extractAxiomClientApi", Copy) {
 def axiomClientApiCompileOnly = files(axiomClientApiJar).builtBy(extractAxiomClientApi)
 
 dependencies {
-    compileOnly project(':physicsCore')
-    if (providers.gradleProperty('physicsCoreRuntime').getOrElse('true') == 'true')
-        runtimeOnly project(':physicsCore')
+    if (physicsCore != null) {
+        compileOnly physicsCore
+        if (providers.gradleProperty('physicsCoreRuntime').getOrElse('true') == 'true')
+            runtimeOnly physicsCore
+    } else {
+        modCompileOnly files('../inputs/mods/simplephysics-1.1.0.jar')
+    }
 
 	// To change the versions see the gradle.properties file
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"

@@ -3,6 +3,13 @@
 	"package": "com.kuilunfuzhe.monvhua.mixin",
 	"compatibilityLevel": "JAVA_21",
 	"mixins": [
+        "kl1.DialogActionMixin",
+        "kl1.PlayerInventoryMixin",
+        "kl1.EntityTagMixin",
+        "kl1.ScreenHandlerMixin",
+        "kl1.ItemEntityMixin",
+        "kl1.LivingEquipmentMixin",
+        "kl1.PhoneProcedureMixin",
         "forensics.ForensicPlayerMixin",
         "forensics.DeathMotionMixin",
         "forensics.CarpetFakePlayerDeathMixin",
