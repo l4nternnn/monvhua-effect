@@ -1,121 +1,52 @@
 package com.kuilunfuzhe.monvhua.features.carryentity;
 
-import com.kuilunfuzhe.monvhua.features.paint.PlayerSkinPaintManager;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.model.ModelPart;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.entity.model.EntityModelLayers;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
+import net.minecraft.client.render.entity.EntityRenderDispatcher;
+import net.minecraft.client.render.entity.PlayerEntityRenderer;
 import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.render.entity.model.LoadedEntityModels;
-import net.minecraft.client.util.SkinTextures;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.Entity;
-import net.minecraft.entity.player.PlayerModelPart;
-import net.minecraft.util.Identifier;
+import net.minecraft.entity.EntityPose;
+import net.minecraft.item.ItemStack;
 
 public final class CarriedPlayerPoseRenderer {
-	private static LoadedEntityModels cachedEntityModels;
-	private static PlayerEntityModel cachedDefaultModel;
-	private static PlayerEntityModel cachedSlimModel;
-
 	private CarriedPlayerPoseRenderer() {
 	}
 
-	public static boolean render(Entity carried, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light, boolean hideHead) {
-		if (!(carried instanceof AbstractClientPlayerEntity player) || CarryPoseClientState.isDragCarried(carried.getId())) {
+	public static boolean render(EntityRenderDispatcher dispatcher, Entity carried, float tickProgress, MatrixStack matrices,
+			VertexConsumerProvider vertexConsumers, int light, boolean hideHead) {
+		if (!(carried instanceof AbstractClientPlayerEntity player) || CarryPoseClientState.isDragCarried(player.getId())
+				|| !(dispatcher.getRenderer(player) instanceof PlayerEntityRenderer renderer)) {
 			return false;
 		}
 
-		MinecraftClient client = MinecraftClient.getInstance();
-		SkinTextures skinTextures = player.getSkinTextures();
-		boolean slim = skinTextures.model() == SkinTextures.Model.SLIM;
-		PlayerEntityModel model = getModel(client, slim);
-		if (model == null) {
-			return false;
+		// Extract the real skin and equipment state so vanilla and modded render layers can participate.
+		PlayerEntityRenderState state = renderer.createRenderState();
+		renderer.updateRenderState(player, state, tickProgress);
+		// The attachment matrix supplies the pose. Suppress vanilla whole-body rotations and label rendering.
+		state.pose = EntityPose.STANDING;
+		state.isInSneakingPose = false;
+		state.handSwingProgress = 0.0F;
+		state.isUsingItem = false;
+		state.isGliding = false;
+		state.leaningPitch = 0.0F;
+		state.usingRiptide = false;
+		state.deathTime = 0.0F;
+		state.shaking = false;
+		state.flipUpsideDown = false;
+		state.displayName = null;
+		state.leashDatas = null;
+		if (hideHead) {
+			state.hatVisible = false;
+			state.equippedHeadStack = ItemStack.EMPTY;
+			state.headItemRenderState.clear();
+			state.wearingSkullType = null;
+			state.wearingSkullProfile = null;
 		}
 
-		PlayerEntityRenderState state = createState(player, skinTextures);
-		resetModel(model);
-		applySkinPartVisibility(model, player);
-		float baseScale = player.getScale();
-
-		matrices.push();
-		try {
-			CarryAttachedRenderMath.applyCarriedPlayerRenderModelTransform(matrices, baseScale);
-			CarryAttachedRenderMath.applyCarriedModelHorizontalTransform(matrices, baseScale, false);
-			CarryPoseModelApplier.beginRenderContext(model, state);
-			try {
-				CarryPoseModelApplier.apply(model, state);
-				if (hideHead) {
-					model.head.visible = false;
-					model.hat.visible = false;
-				}
-				Identifier texture = getRenderTexture(player, skinTextures);
-				VertexConsumer vertices = vertexConsumers.getBuffer(RenderLayer.getEntityCutoutNoCull(texture));
-				model.render(matrices, vertices, light, OverlayTexture.DEFAULT_UV);
-			} finally {
-				CarryPoseModelApplier.endRenderContext(model, state);
-			}
-		} finally {
-			matrices.pop();
-		}
+		// Render the features without a second world-space hitbox, shadow or position offset.
+		renderer.render(state, matrices, vertexConsumers, light);
 		return true;
-	}
-
-	private static PlayerEntityModel getModel(MinecraftClient client, boolean slim) {
-		LoadedEntityModels loadedModels = client.getLoadedEntityModels();
-		if (loadedModels == null) {
-			return null;
-		}
-		if (loadedModels != cachedEntityModels) {
-			cachedEntityModels = loadedModels;
-			cachedDefaultModel = null;
-			cachedSlimModel = null;
-		}
-		if (slim) {
-			if (cachedSlimModel == null) {
-				cachedSlimModel = new PlayerEntityModel(loadedModels.getModelPart(EntityModelLayers.PLAYER_SLIM), true);
-			}
-			return cachedSlimModel;
-		}
-		if (cachedDefaultModel == null) {
-			cachedDefaultModel = new PlayerEntityModel(loadedModels.getModelPart(EntityModelLayers.PLAYER), false);
-		}
-		return cachedDefaultModel;
-	}
-
-	private static PlayerEntityRenderState createState(AbstractClientPlayerEntity player, SkinTextures skinTextures) {
-		PlayerEntityRenderState state = new PlayerEntityRenderState();
-		state.id = player.getId();
-		state.name = player.getName().getString();
-		state.skinTextures = skinTextures;
-		return state;
-	}
-
-	private static void resetModel(PlayerEntityModel model) {
-		for (ModelPart part : model.getRootPart().traverse()) {
-			part.resetTransform();
-			part.visible = true;
-			part.hidden = false;
-		}
-	}
-
-	private static void applySkinPartVisibility(PlayerEntityModel model, AbstractClientPlayerEntity player) {
-		model.hat.visible = player.isPartVisible(PlayerModelPart.HAT);
-		model.jacket.visible = player.isPartVisible(PlayerModelPart.JACKET);
-		model.leftSleeve.visible = player.isPartVisible(PlayerModelPart.LEFT_SLEEVE);
-		model.rightSleeve.visible = player.isPartVisible(PlayerModelPart.RIGHT_SLEEVE);
-		model.leftPants.visible = player.isPartVisible(PlayerModelPart.LEFT_PANTS_LEG);
-		model.rightPants.visible = player.isPartVisible(PlayerModelPart.RIGHT_PANTS_LEG);
-	}
-
-	private static Identifier getRenderTexture(AbstractClientPlayerEntity player, SkinTextures skinTextures) {
-		Identifier paintedTexture = PlayerSkinPaintManager.getPaintedTexture(player.getUuid());
-		return paintedTexture != null ? paintedTexture : skinTextures.texture();
 	}
 }

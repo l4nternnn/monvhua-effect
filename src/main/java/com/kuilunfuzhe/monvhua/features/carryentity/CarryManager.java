@@ -152,6 +152,19 @@ public class CarryManager {
 		return !shouldDrainCarryExperience(carrier) || getCarryStaminaScore(carrier) >= CARRY_STAMINA_DRAIN_RATE;
 	}
 
+	/**
+	 * Returns the current carrier of a server-side entity, or null if the entity is not being held or dragged.
+	 * Use the client carry pose state for client-side queries.
+	 */
+	public static ServerPlayerEntity getCarrier(Entity entity) {
+		return CARRIED_BY.get(entity);
+	}
+
+	/** Returns whether a server-side entity is currently being held or dragged. */
+	public static boolean isCarried(Entity entity) {
+		return getCarrier(entity) != null;
+	}
+
 	public static CarryPoseMode getCarryPoseMode(ServerPlayerEntity player) {
 		return CARRY_POSE_MODES.getOrDefault(player.getUuid(), CarryPoseMode.PRINCESS);
 	}

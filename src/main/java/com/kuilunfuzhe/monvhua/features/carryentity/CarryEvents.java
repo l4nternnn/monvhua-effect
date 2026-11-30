@@ -137,7 +137,7 @@ public class CarryEvents {
 				carrier.sendMessage(Text.literal("§c已经抱了一个，先放下她"), false);
 				return;
 			}
-			if (CarryManager.CARRIED_BY.containsKey(target)) {
+			if (CarryManager.isCarried(target)) {
 				carrier.sendMessage(Text.literal("§c§k1234§r已经被别人抱起了"), false);
 				return;
 			}

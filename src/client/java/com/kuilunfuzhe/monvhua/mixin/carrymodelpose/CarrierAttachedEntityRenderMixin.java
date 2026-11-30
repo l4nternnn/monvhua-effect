@@ -57,7 +57,7 @@ public abstract class CarrierAttachedEntityRenderMixin {
 		CarryAttachmentRenderState.beginAttachedCarriedEntityRender(carried.getId());
 		try {
 			if (!CarryDragSkeletalRenderer.renderIfDragCarried(carried, matrices, vertexConsumers, light, false)
-					&& !CarriedPlayerPoseRenderer.render(carried, matrices, vertexConsumers, light, false)) {
+					&& !CarriedPlayerPoseRenderer.render(dispatcher, carried, tickProgress, matrices, vertexConsumers, light, false)) {
 				dispatcher.render(carried, 0.0D, 0.0D, 0.0D, tickProgress, matrices, vertexConsumers, light);
 			}
 		} finally {

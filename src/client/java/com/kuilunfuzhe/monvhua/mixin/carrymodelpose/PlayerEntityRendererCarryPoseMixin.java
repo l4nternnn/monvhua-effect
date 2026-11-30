@@ -49,8 +49,6 @@ public abstract class PlayerEntityRendererCarryPoseMixin {
 			return;
 		}
 
-		monvhua$hideFirstPersonCarriedPlayerHead(state);
-
 		lockedAttachedCarriedRotation = true;
 		lockedAttachedCarriedBodyYaw = state.bodyYaw;
 		lockedAttachedCarriedRelativeHeadYaw = state.relativeHeadYaw;
@@ -106,6 +104,7 @@ public abstract class PlayerEntityRendererCarryPoseMixin {
 		HoldHandsSkeletalArmRenderer.hideVanillaArm(playerState, playerModel);
 		CarryPoseModelApplier.beginRenderContext(playerModel, playerState);
 		CarryPoseModelApplier.apply(playerModel, playerState);
+		monvhua$hideFirstPersonCarriedPlayerHead(state);
 	}
 
 	@Inject(method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",

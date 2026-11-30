@@ -1,6 +1,8 @@
 package com.kuilunfuzhe.monvhua.features.carryentity;
 
 import com.kuilunfuzhe.monvhua.network.carryentity.CarryPoseSyncS2CPacket;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.entity.Entity;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -38,6 +40,11 @@ public final class CarryPoseClientState {
 	public static boolean isBucketCarrier(int entityId) {
 		PoseData data = POSES.get(entityId);
 		return data != null && data.pose == CarryPoseSyncS2CPacket.POSE_BUCKET_CARRIER;
+	}
+
+	/** Returns the synchronized hold or drag state of an entity in the current client world. */
+	public static boolean isCarried(Entity entity) {
+		return entity.getWorld() == MinecraftClient.getInstance().world && isCarried(entity.getId());
 	}
 
 	public static boolean isCarried(int entityId) {

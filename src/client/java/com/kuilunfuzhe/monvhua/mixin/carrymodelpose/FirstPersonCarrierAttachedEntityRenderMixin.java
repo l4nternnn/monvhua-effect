@@ -83,7 +83,7 @@ public abstract class FirstPersonCarrierAttachedEntityRenderMixin {
 		}
 		try {
 			if (!CarryDragSkeletalRenderer.renderIfDragCarried(carried, matrices, vertexConsumers, light, firstPersonSelfCarried)
-					&& !CarriedPlayerPoseRenderer.render(carried, matrices, vertexConsumers, light, firstPersonSelfCarried)) {
+					&& !CarriedPlayerPoseRenderer.render(dispatcher, carried, tickProgress, matrices, vertexConsumers, light, firstPersonSelfCarried)) {
 				dispatcher.render(carried, 0.0D, 0.0D, 0.0D, tickProgress, matrices, vertexConsumers, light);
 			}
 		} finally {
