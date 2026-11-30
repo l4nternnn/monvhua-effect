@@ -2,9 +2,9 @@ package com.kuilunfuzhe.monvhua.features.activity.emotion;
 
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.kuilunfuzhe.monvhua.features.activity.EmotionCatalog;
+import com.kuilunfuzhe.monvhua.util.ExternalTextures;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
@@ -29,7 +29,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -181,15 +180,10 @@ public final class EmotionTextureManager {
     }
 
     private static Path assetPath(EmotionCatalog.Entry entry) throws IOException {
-        Optional<Path> root = FabricLoader.getInstance().getModContainer(MonvhuaMod.MOD_ID)
-                .flatMap(container -> container.findPath("assets/monvhua/textures/emotion"));
-        if (root.isEmpty()) {
-            throw new IOException("Bundled emotion directory is unavailable");
-        }
-        Path normalizedRoot = root.get().normalize();
-        Path path = normalizedRoot.resolve(entry.file()).normalize();
-        if (!path.startsWith(normalizedRoot) || !Files.isRegularFile(path)) {
-            throw new IOException("Missing bundled emotion: " + entry.file());
+        Path root = ExternalTextures.directory().resolve("emotion");
+        Path path = root.resolve(entry.file()).normalize();
+        if (!path.startsWith(root) || !Files.isRegularFile(path)) {
+            throw new IOException("Missing external emotion texture: " + path);
         }
         return path;
     }

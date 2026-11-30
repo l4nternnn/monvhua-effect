@@ -30,7 +30,24 @@ bin/
 
 # fabric
 
-run/
+/run/*
+!/run/config/
+/run/config/*
+!/run/config/monvhua/
+/run/config/monvhua/*
+!/run/config/monvhua/textures/
+/run/config/monvhua/textures/*
+!/run/config/monvhua/textures/emotion/
+!/run/config/monvhua/textures/command_panel_ui_and_text/
+/run/config/monvhua/textures/emotion/**
+/run/config/monvhua/textures/command_panel_ui_and_text/**
+!/run/config/monvhua/textures/command_panel_ui_and_text/charactor/
+!/run/config/monvhua/textures/emotion/*.gif
+!/run/config/monvhua/textures/emotion/*.jpg
+!/run/config/monvhua/textures/emotion/*.png
+!/run/config/monvhua/textures/emotion/manifest.json
+!/run/config/monvhua/textures/command_panel_ui_and_text/*.json
+!/run/config/monvhua/textures/command_panel_ui_and_text/**/*.png
 
 # java
 

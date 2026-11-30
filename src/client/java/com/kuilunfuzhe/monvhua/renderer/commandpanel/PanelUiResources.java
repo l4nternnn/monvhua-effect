@@ -1,6 +1,7 @@
 package com.kuilunfuzhe.monvhua.renderer.commandpanel;
 
 import com.google.gson.*;
+import com.kuilunfuzhe.monvhua.util.ExternalTextures;
 import net.minecraft.resource.ResourceManager;
 import net.minecraft.util.Identifier;
 import org.slf4j.LoggerFactory;
@@ -9,11 +10,14 @@ import java.awt.image.BufferedImage;
 import javax.imageio.ImageIO;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 
-/** One atomic, validated resource-pack snapshot. Never reads the source tree. */
+/** One validated snapshot of the configured panel and any resource pack overrides. */
 final class PanelUiResources {
-    private static final String DIRECTORY = "textures/gui/command_panel_ui_and_text";
+    private static final String FOLDER = "command_panel_ui_and_text";
+    private static final String DIRECTORY = "textures/gui/" + FOLDER;
     static final String BASE = DIRECTORY + "/";
     record Region(String key, String kind, int x, int y, int width, int height, int size, String text) {}
     record Snapshot(int width, int height, int renderScale, List<Region> regions, JsonObject names,
@@ -57,6 +61,7 @@ final class PanelUiResources {
             JsonObject descriptions = json(manager,"text.json");
             for (var e : descriptions.entrySet()) e.getValue().getAsString();
             Map<Identifier,BufferedImage> images = new HashMap<>();
+            loadExternalImages(images);
             // Resource searches require a directory without a trailing slash.
             loadImages(manager, DIRECTORY, images);
             loadImages(manager, "textures/gui/sprites/hud/heart", images);
@@ -71,9 +76,36 @@ final class PanelUiResources {
             current = new Snapshot(width,height,renderScale,List.copyOf(regions),names,descriptions,Map.copyOf(images),font,nameFont,
                     layout.has("debug_guides") && layout.get("debug_guides").getAsBoolean());
             generation++;
-            LoggerFactory.getLogger("monvhua-panel-ui").info("Panel UI resources loaded: {}x{} logical, scale {}, {} regions, {} images", width, height, renderScale, regions.size(), images.size());
+            LoggerFactory.getLogger("monvhua-panel-ui").info("Panel UI resources loaded: {}x{} logical, scale {}, {} regions, {} images, {} Panel UI resources loaded", width, height, renderScale, regions.size(), images.size(),ExternalTextures.directory().resolve(FOLDER));
         } catch (Exception ex) {
             LoggerFactory.getLogger("monvhua-panel-ui").error("Panel UI resource reload rejected; retaining last valid layout", ex);
+        }
+    }
+
+    private static void loadExternalImages(Map<Identifier, BufferedImage> images) throws IOException {
+        Path root = ExternalTextures.directory().resolve(FOLDER);
+        if (!Files.isDirectory(root)) {
+            return;
+        }
+        try (var files = Files.walk(root)) {
+            var paths = files.filter(Files::isRegularFile).sorted().iterator();
+            while (paths.hasNext()) {
+                Path file = paths.next();
+                String relative = root.relativize(file).toString().replace('\\', '/').toLowerCase(Locale.ROOT);
+                Identifier id = relative.endsWith(".png") ? Identifier.tryParse("monvhua", BASE + relative) : null;
+                if (id == null) {
+                    continue;
+                }
+                try (InputStream input = Files.newInputStream(file)) {
+                    BufferedImage image = ImageIO.read(input);
+                    if (image == null) {
+                        throw new IOException("Unreadable image: " + file);
+                    }
+                    images.put(id, image);
+                } catch (IOException exception) {
+                    LoggerFactory.getLogger("monvhua-panel-ui").warn("Could not load external panel image {}", file, exception);
+                }
+            }
         }
     }
 
@@ -87,7 +119,10 @@ final class PanelUiResources {
         }
     }
     private static JsonObject json(ResourceManager manager, String file) throws IOException {
-        try (Reader reader = new InputStreamReader(manager.getResourceOrThrow(id(file)).getInputStream(),StandardCharsets.UTF_8)) {
+        var resource = manager.getResource(id(file));
+        try (Reader reader = resource.isPresent()
+                ? new InputStreamReader(resource.get().getInputStream(), StandardCharsets.UTF_8)
+                : Files.newBufferedReader(ExternalTextures.directory().resolve(FOLDER).resolve(file), StandardCharsets.UTF_8)) {
             return JsonParser.parseReader(reader).getAsJsonObject();
         } catch (RuntimeException ex) { throw new IOException(file+": "+ex.getMessage(),ex); }
     }

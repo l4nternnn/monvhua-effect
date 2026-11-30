@@ -5,11 +5,14 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.util.Identifier;
 
-import java.io.InputStream;
-import java.io.InputStreamReader;
+import java.io.BufferedReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -18,7 +21,6 @@ import java.util.Locale;
 import java.util.Map;
 
 public final class EmotionCatalog {
-    private static final String MANIFEST_PATH = "/assets/monvhua/textures/emotion/manifest.json";
     private static final List<Entry> ENTRIES;
     private static final Map<Integer, Entry> BY_ID;
 
@@ -49,12 +51,9 @@ public final class EmotionCatalog {
     }
 
     private static List<Entry> loadEntries() {
-        try (InputStream stream = EmotionCatalog.class.getResourceAsStream(MANIFEST_PATH)) {
-            if (stream == null) {
-                MonvhuaMod.LOGGER.warn("Missing bundled emotion manifest: {}", MANIFEST_PATH);
-                return List.of();
-            }
-            JsonObject root = JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
+        Path manifest = FabricLoader.getInstance().getConfigDir().resolve("monvhua/textures/emotion/manifest.json");
+        try (BufferedReader reader = Files.newBufferedReader(manifest, StandardCharsets.UTF_8)) {
+            JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
             JsonArray array = root.getAsJsonArray("entries");
             if (array == null) {
                 return List.of();
@@ -93,8 +92,11 @@ public final class EmotionCatalog {
                 ));
             }
             return entries;
+        } catch (NoSuchFileException exception) {
+            MonvhuaMod.LOGGER.warn("Missing external emotion manifest: {}", manifest);
+            return List.of();
         } catch (Exception exception) {
-            MonvhuaMod.LOGGER.error("Failed to load bundled emotion manifest", exception);
+            MonvhuaMod.LOGGER.error("Failed to load emotion manifest {}", manifest, exception);
             return List.of();
         }
     }
@@ -103,9 +105,7 @@ public final class EmotionCatalog {
         return file != null
                 && !file.isBlank()
                 && !file.contains("..")
-                && !file.contains("/")
-                && !file.contains("\\")
-                && file.equals(file.toLowerCase(Locale.ROOT));
+                && file.matches("[a-z0-9_.-]+");
     }
 
     private static String getString(JsonObject object, String key) {
