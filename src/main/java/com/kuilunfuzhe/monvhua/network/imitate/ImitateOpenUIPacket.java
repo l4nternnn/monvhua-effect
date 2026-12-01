@@ -1,21 +1,21 @@
 package com.kuilunfuzhe.monvhua.network.imitate;
 
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.codec.PacketCodecs;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
-public record ImitateOpenUIPacket(int witchStage) implements CustomPayload {
+public record ImitateOpenUIPacket(int witchStage) implements CustomPacketPayload {
 
-    public static final Id<ImitateOpenUIPacket> ID = new Id<>(Identifier.of("monvhua", "imitate_open_ui"));
-    public static final PacketCodec<RegistryByteBuf, ImitateOpenUIPacket> CODEC = PacketCodec.tuple(
-            PacketCodecs.INTEGER, ImitateOpenUIPacket::witchStage,
+    public static final Type<ImitateOpenUIPacket> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "imitate_open_ui"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, ImitateOpenUIPacket> CODEC = StreamCodec.composite(
+            ByteBufCodecs.INT, ImitateOpenUIPacket::witchStage,
             ImitateOpenUIPacket::new
     );
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 

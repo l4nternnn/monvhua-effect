@@ -1,6 +1,6 @@
 package com.kuilunfuzhe.monvhua.features.paint;
 
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
 
 public final class PaintBucketClientBridge {
     private static Opener opener;

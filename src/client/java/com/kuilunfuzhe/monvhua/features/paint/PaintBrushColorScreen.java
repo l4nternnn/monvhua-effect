@@ -2,20 +2,19 @@ package com.kuilunfuzhe.monvhua.features.paint;
 
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.kuilunfuzhe.monvhua.network.SafeClientNetworking;
-import com.kuilunfuzhe.monvhua.network.paint.PaintOverlayPackets;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.MathHelper;
-
+import com.kuilunfuzhe.monvhua.features.paint.network.PaintOverlayPackets;
+import com.mojang.blaze3d.platform.NativeImage;
 import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 
 public class PaintBrushColorScreen extends Screen {
     private static final int MAP_SIZE = 144;
@@ -31,7 +30,7 @@ public class PaintBrushColorScreen extends Screen {
     private static final int RECENT_LABEL_Y_OFFSET = 104;
     private static final int RECENT_Y_OFFSET = 117;
     private static final int FILL_BUTTON_Y_OFFSET = 148;
-    private static final Identifier COLOR_MAP_TEXTURE_ID = Identifier.of(MonvhuaMod.MOD_ID, "dynamic/paint_color_map");
+    private static final ResourceLocation COLOR_MAP_TEXTURE_ID = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dynamic/paint_color_map");
 
     private int mapX;
     private int mapY;
@@ -42,8 +41,8 @@ public class PaintBrushColorScreen extends Screen {
     private float hue = 0.97F;
     private float saturation = 0.84F;
     private float value = 1.0F;
-    private NativeImageBackedTexture colorMapTexture;
-    private TextFieldWidget hexField;
+    private DynamicTexture colorMapTexture;
+    private EditBox hexField;
     private final BlockPos paintBucketPos;
     private float uploadedHue = -1.0F;
     private boolean updatingHexField;
@@ -56,8 +55,8 @@ public class PaintBrushColorScreen extends Screen {
     }
 
     public PaintBrushColorScreen(BlockPos paintBucketPos) {
-        super(Text.literal("Paint Brush Color"));
-        this.paintBucketPos = paintBucketPos == null ? null : paintBucketPos.toImmutable();
+        super(Component.literal("Paint Brush Color"));
+        this.paintBucketPos = paintBucketPos == null ? null : paintBucketPos.immutable();
         loadSelectedColor();
     }
 
@@ -71,24 +70,24 @@ public class PaintBrushColorScreen extends Screen {
         controlX = hueX + HUE_WIDTH + GAP;
         favoriteX = controlX + CONTROL_WIDTH + GAP;
 
-        hexField = addDrawableChild(new TextFieldWidget(textRenderer, controlX, mapY + 55, CONTROL_WIDTH, 18, Text.literal("HEX")));
+        hexField = addRenderableWidget(new EditBox(font, controlX, mapY + 55, CONTROL_WIDTH, 18, Component.literal("HEX")));
         hexField.setMaxLength(7);
-        hexField.setTextPredicate(PaintBrushColorScreen::isValidHexInput);
-        hexField.setPlaceholder(Text.literal("#RRGGBB"));
-        hexField.setChangedListener(this::onHexFieldChanged);
+        hexField.setFilter(PaintBrushColorScreen::isValidHexInput);
+        hexField.setHint(Component.literal("#RRGGBB"));
+        hexField.setResponder(this::onHexFieldChanged);
         updateHexField();
         uploadColorMapIfNeeded();
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
         uploadColorMapIfNeeded();
         int panelX = mapX - PANEL_PADDING;
         int panelY = mapY - 34;
         int panelWidth = MAP_SIZE + GAP + HUE_WIDTH + GAP + CONTROL_WIDTH + GAP + FAVORITE_WIDTH + PANEL_PADDING * 2;
         int panelHeight = MAP_SIZE + 82;
         context.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, 0xE0101015);
-        context.drawText(textRenderer, title, mapX, panelY + 10, 0xFFFFFFFF, false);
+        context.drawString(font, title, mapX, panelY + 10, 0xFFFFFFFF, false);
 
         drawColorMap(context);
         drawHueBar(context);
@@ -151,13 +150,13 @@ public class PaintBrushColorScreen extends Screen {
 
     private boolean pick(double mouseX, double mouseY) {
         if (mouseX >= mapX && mouseX < mapX + MAP_SIZE && mouseY >= mapY && mouseY < mapY + MAP_SIZE) {
-            saturation = MathHelper.clamp((float) ((mouseX - mapX) / (MAP_SIZE - 1)), 0.0F, 1.0F);
-            value = MathHelper.clamp(1.0F - (float) ((mouseY - mapY) / (MAP_SIZE - 1)), 0.0F, 1.0F);
+            saturation = Mth.clamp((float) ((mouseX - mapX) / (MAP_SIZE - 1)), 0.0F, 1.0F);
+            value = Mth.clamp(1.0F - (float) ((mouseY - mapY) / (MAP_SIZE - 1)), 0.0F, 1.0F);
             syncSelectedColor();
             return true;
         }
         if (mouseX >= hueX && mouseX < hueX + HUE_WIDTH && mouseY >= hueY && mouseY < hueY + MAP_SIZE) {
-            hue = MathHelper.clamp((float) ((mouseY - hueY) / (MAP_SIZE - 1)), 0.0F, 1.0F);
+            hue = Mth.clamp((float) ((mouseY - hueY) / (MAP_SIZE - 1)), 0.0F, 1.0F);
             uploadedHue = -1.0F;
             syncSelectedColor();
             return true;
@@ -171,7 +170,7 @@ public class PaintBrushColorScreen extends Screen {
         }
         if (isInside(refillButtonX(), refillButtonY(), 64, 18, mouseX, mouseY)) {
             SafeClientNetworking.send(new PaintOverlayPackets.RefillPaintBucketC2S(paintBucketPos));
-            close();
+            onClose();
             return true;
         }
         if (!isInside(fillButtonX(), fillButtonY(), 64, 18, mouseX, mouseY)) {
@@ -180,7 +179,7 @@ public class PaintBrushColorScreen extends Screen {
         int color = PaintOverlayClient.selectedColor() & 0xFFFFFF;
         PaintOverlayClient.recordPickedColor(color);
         SafeClientNetworking.send(new PaintOverlayPackets.FillPaintBucketC2S(paintBucketPos, color));
-        close();
+        onClose();
         return true;
     }
 
@@ -245,13 +244,13 @@ public class PaintBrushColorScreen extends Screen {
         return false;
     }
 
-    private void drawColorMap(DrawContext context) {
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, COLOR_MAP_TEXTURE_ID,
+    private void drawColorMap(GuiGraphics context) {
+        context.blit(RenderPipelines.GUI_TEXTURED, COLOR_MAP_TEXTURE_ID,
                 mapX, mapY, 0.0F, 0.0F, MAP_SIZE, MAP_SIZE, MAP_SIZE, MAP_SIZE);
         drawBorder(context, mapX, mapY, MAP_SIZE, MAP_SIZE);
     }
 
-    private void drawHueBar(DrawContext context) {
+    private void drawHueBar(GuiGraphics context) {
         for (int y = 0; y < MAP_SIZE; y++) {
             int color = 0xFF000000 | hsvToRgb((float) y / (MAP_SIZE - 1), 1.0F, 1.0F);
             context.fill(hueX, hueY + y, hueX + HUE_WIDTH, hueY + y + 1, color);
@@ -259,18 +258,18 @@ public class PaintBrushColorScreen extends Screen {
         drawBorder(context, hueX, hueY, HUE_WIDTH, MAP_SIZE);
     }
 
-    private void drawControlColumn(DrawContext context) {
+    private void drawControlColumn(GuiGraphics context) {
         int previewX = controlX;
         int previewY = mapY + 12;
         int color = PaintOverlayClient.selectedColor();
-        context.drawText(textRenderer, Text.literal("Current"), controlX, mapY, 0xFFFFFFFF, false);
+        context.drawString(font, Component.literal("Current"), controlX, mapY, 0xFFFFFFFF, false);
         drawSwatch(context, previewX, previewY, PREVIEW_SIZE, color, true);
         drawStar(context, previewX, previewY, PREVIEW_SIZE, PaintOverlayClient.isFavoriteColor(color));
-        context.drawText(textRenderer, Text.literal(toHex(color)), previewX + PREVIEW_SIZE + 8, previewY + 10, 0xFFE6E6E6, false);
+        context.drawString(font, Component.literal(toHex(color)), previewX + PREVIEW_SIZE + 8, previewY + 10, 0xFFE6E6E6, false);
 
-        context.drawText(textRenderer, Text.literal("HEX Search"), controlX, mapY + 44, 0xFFB8B8C2, false);
+        context.drawString(font, Component.literal("HEX Search"), controlX, mapY + 44, 0xFFB8B8C2, false);
         drawAlphaSlider(context);
-        context.drawText(textRenderer, Text.literal("最近取色"), controlX, mapY + RECENT_LABEL_Y_OFFSET, 0xFFFFFFFF, false);
+        context.drawString(font, Component.literal("最近取色"), controlX, mapY + RECENT_LABEL_Y_OFFSET, 0xFFFFFFFF, false);
 
         List<Integer> recent = PaintOverlayClient.recentColors();
         int recentY = mapY + RECENT_Y_OFFSET;
@@ -289,8 +288,8 @@ public class PaintBrushColorScreen extends Screen {
         }
     }
 
-    private void drawFavoriteColumn(DrawContext context) {
-        context.drawText(textRenderer, Text.literal("Fav-收藏"), favoriteX, mapY, 0xFFFFFFFF, false);
+    private void drawFavoriteColumn(GuiGraphics context) {
+        context.drawString(font, Component.literal("Fav-收藏"), favoriteX, mapY, 0xFFFFFFFF, false);
         List<Integer> favorites = PaintOverlayClient.favoriteColors();
         int slots = maxFavoriteSlots();
         for (int i = 0; i < slots; i++) {
@@ -303,7 +302,7 @@ public class PaintBrushColorScreen extends Screen {
         }
     }
 
-    private void drawCursors(DrawContext context) {
+    private void drawCursors(GuiGraphics context) {
         int sx = mapX + Math.round(saturation * (MAP_SIZE - 1));
         int sy = mapY + Math.round((1.0F - value) * (MAP_SIZE - 1));
         context.fill(sx - 4, sy - 1, sx + 5, sy + 1, 0xFFFFFFFF);
@@ -316,16 +315,16 @@ public class PaintBrushColorScreen extends Screen {
         context.fill(hueX - 2, hy - 1, hueX + HUE_WIDTH + 2, hy + 1, 0xFF000000);
     }
 
-    private void drawSwatch(DrawContext context, int x, int y, int size, int color, boolean filled) {
+    private void drawSwatch(GuiGraphics context, int x, int y, int size, int color, boolean filled) {
         context.fill(x, y, x + size, y + size, filled ? color : 0x55202028);
         drawBorder(context, x, y, size, size);
     }
 
-    private void drawAlphaSlider(DrawContext context) {
+    private void drawAlphaSlider(GuiGraphics context) {
         int y = alphaY();
         int rgb = PaintOverlayClient.selectedColor() & 0xFFFFFF;
         int alpha = PaintOverlayClient.selectedAlpha();
-        context.drawText(textRenderer, Text.literal("Alpha " + alpha), controlX, y - 11, 0xFFB8B8C2, false);
+        context.drawString(font, Component.literal("Alpha " + alpha), controlX, y - 11, 0xFFB8B8C2, false);
         for (int x = 0; x < CONTROL_WIDTH; x++) {
             int a = Math.round((x / (float) (CONTROL_WIDTH - 1)) * 255.0F);
             int checker = ((x / 6) & 1) == 0 ? 0xFF4A4A52 : 0xFF25252C;
@@ -338,21 +337,21 @@ public class PaintBrushColorScreen extends Screen {
         context.fill(knobX - 1, y - 2, knobX + 2, y + 12, 0xFF101015);
     }
 
-    private void drawBorder(DrawContext context, int x, int y, int width, int height) {
+    private void drawBorder(GuiGraphics context, int x, int y, int width, int height) {
         context.fill(x - 1, y - 1, x + width + 1, y, 0xFFB8B8C2);
         context.fill(x - 1, y + height, x + width + 1, y + height + 1, 0xFF111116);
         context.fill(x - 1, y - 1, x, y + height + 1, 0xFFB8B8C2);
         context.fill(x + width, y - 1, x + width + 1, y + height + 1, 0xFF111116);
     }
 
-    private void drawStar(DrawContext context, int x, int y, int size, boolean favorite) {
+    private void drawStar(GuiGraphics context, int x, int y, int size, boolean favorite) {
         int starX = x + size - 9;
         int starY = y + 1;
         context.fill(starX - 1, starY, starX + 9, starY + 9, 0x66000000);
-        context.drawText(textRenderer, Text.literal(favorite ? "★" : "☆"), starX, starY, favorite ? 0xFFFFD75E : 0xFFFFFFFF, true);
+        context.drawString(font, Component.literal(favorite ? "★" : "☆"), starX, starY, favorite ? 0xFFFFD75E : 0xFFFFFFFF, true);
     }
 
-    private void drawFillButton(DrawContext context) {
+    private void drawFillButton(GuiGraphics context) {
         int x = fillButtonX();
         int y = fillButtonY();
         context.fill(x, y, x + 64, y + 18, 0xFF2F613A);
@@ -360,10 +359,10 @@ public class PaintBrushColorScreen extends Screen {
         context.fill(x, y + 17, x + 64, y + 18, 0xFF102414);
         context.fill(x, y, x + 1, y + 18, 0xFF8FD99C);
         context.fill(x + 63, y, x + 64, y + 18, 0xFF102414);
-        context.drawText(textRenderer, Text.literal("Fill"), x + 20, y + 5, 0xFFFFFFFF, false);
+        context.drawString(font, Component.literal("Fill"), x + 20, y + 5, 0xFFFFFFFF, false);
     }
 
-    private void drawRefillButton(DrawContext context) {
+    private void drawRefillButton(GuiGraphics context) {
         int x = refillButtonX();
         int y = refillButtonY();
         context.fill(x, y, x + 64, y + 18, 0xFF355A78);
@@ -371,7 +370,7 @@ public class PaintBrushColorScreen extends Screen {
         context.fill(x, y + 17, x + 64, y + 18, 0xFF122033);
         context.fill(x, y, x + 1, y + 18, 0xFF93C5FD);
         context.fill(x + 63, y, x + 64, y + 18, 0xFF122033);
-        context.drawText(textRenderer, Text.literal("Refill"), x + 15, y + 5, 0xFFFFFFFF, false);
+        context.drawString(font, Component.literal("Refill"), x + 15, y + 5, 0xFFFFFFFF, false);
     }
 
     private void selectColor(int color, boolean record) {
@@ -410,7 +409,7 @@ public class PaintBrushColorScreen extends Screen {
             return;
         }
         updatingHexField = true;
-        hexField.setText(toHex(PaintOverlayClient.selectedColor()));
+        hexField.setValue(toHex(PaintOverlayClient.selectedColor()));
         updatingHexField = false;
     }
 
@@ -423,14 +422,14 @@ public class PaintBrushColorScreen extends Screen {
             float v = 1.0F - (float) y / (MAP_SIZE - 1);
             for (int x = 0; x < MAP_SIZE; x++) {
                 float s = (float) x / (MAP_SIZE - 1);
-                image.setColorArgb(x, y, 0xFF000000 | hsvToRgb(hue, s, v));
+                image.setPixel(x, y, 0xFF000000 | hsvToRgb(hue, s, v));
             }
         }
         if (colorMapTexture == null) {
-            colorMapTexture = new NativeImageBackedTexture(() -> "monvhua paint color map", image);
-            MinecraftClient.getInstance().getTextureManager().registerTexture(COLOR_MAP_TEXTURE_ID, colorMapTexture);
+            colorMapTexture = new DynamicTexture(() -> "monvhua paint color map", image);
+            Minecraft.getInstance().getTextureManager().register(COLOR_MAP_TEXTURE_ID, colorMapTexture);
         } else {
-            colorMapTexture.setImage(image);
+            colorMapTexture.setPixels(image);
             colorMapTexture.upload();
         }
         uploadedHue = hue;
@@ -440,7 +439,7 @@ public class PaintBrushColorScreen extends Screen {
     public void removed() {
         persistBrushColorIfStandalone();
         if (colorMapTexture != null) {
-            MinecraftClient.getInstance().getTextureManager().destroyTexture(COLOR_MAP_TEXTURE_ID);
+            Minecraft.getInstance().getTextureManager().release(COLOR_MAP_TEXTURE_ID);
             colorMapTexture = null;
         }
     }
@@ -489,7 +488,7 @@ public class PaintBrushColorScreen extends Screen {
     }
 
     private void updateAlphaFromMouse(double mouseX) {
-        int alpha = Math.round(MathHelper.clamp((float) ((mouseX - controlX) / (CONTROL_WIDTH - 1)), 0.0F, 1.0F) * 255.0F);
+        int alpha = Math.round(Mth.clamp((float) ((mouseX - controlX) / (CONTROL_WIDTH - 1)), 0.0F, 1.0F) * 255.0F);
         PaintOverlayClient.setSelectedAlpha(alpha);
     }
 

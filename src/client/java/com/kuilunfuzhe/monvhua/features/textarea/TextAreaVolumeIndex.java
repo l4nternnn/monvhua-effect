@@ -1,8 +1,6 @@
 package com.kuilunfuzhe.monvhua.features.textarea;
 
 import com.kuilunfuzhe.monvhua.features.area_tip.AreaTipClient;
-import net.minecraft.util.math.BlockPos;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -10,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import net.minecraft.core.BlockPos;
 
 final class TextAreaVolumeIndex {
     private static final int SECTION_SIZE = 16;

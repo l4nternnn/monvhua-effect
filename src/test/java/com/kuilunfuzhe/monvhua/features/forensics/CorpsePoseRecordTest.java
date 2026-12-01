@@ -17,14 +17,14 @@ class CorpsePoseRecordTest {
                 parts.put(p.get("id").getAsString(),new PhysicsPoseDocument.Pose(c.get("x").getAsFloat(),c.get("y").getAsFloat(),c.get("z").getAsFloat(),0,0,0,1));
             }
             var slim=new CorpsePoseRecord(1,"generated","slim",parts,"slim_six_v1");
-            assertEquals(2,slim.encode().getInt("version",0));assertEquals(slim,CorpsePoseRecord.decode(slim.encode()));
+            assertEquals(2,slim.encode().getIntOr("version",0));assertEquals(slim,CorpsePoseRecord.decode(slim.encode()));
             assertThrows(IllegalArgumentException.class,()->new CorpsePoseRecord(1,"generated","slim",parts,"standard_six_v1"));
             assertThrows(IllegalArgumentException.class,()->new CorpsePoseRecord(1,"generated","default",parts,"slim_six_v1"));
         }
     }
     @Test void frozenStaticHasDistinctStateAndRoundTrips() throws Exception {
         var d=floor();var record=new CorpsePoseRecord(20,"frozen_static","slim",d.poses(),d.definition());
-        var encoded=record.encode();assertEquals("STATIC",encoded.getString("state",""));assertEquals(3,encoded.getInt("version",0));
+        var encoded=record.encode();assertEquals("STATIC",encoded.getStringOr("state",""));assertEquals(3,encoded.getIntOr("version",0));
         assertEquals(record,CorpsePoseRecord.decode(encoded));
         var bad=encoded.copy();bad.putString("state","SETTLED");assertThrows(IllegalArgumentException.class,()->CorpsePoseRecord.decode(bad));
         var legacy=CorpsePoseRecord.imported(d,1,"slim").encode();legacy.putString("state","STATIC");assertThrows(IllegalArgumentException.class,()->CorpsePoseRecord.decode(legacy));
@@ -38,13 +38,13 @@ class CorpsePoseRecordTest {
         var pose=CorpsePoseRecord.imported(floor(),17,"slim");
         assertEquals(pose,CorpsePoseRecord.decode(pose.encode()));
         assertThrows(UnsupportedOperationException.class,()->pose.parts().clear());
-        var root=new NbtCompound();root.put(CorpsePoseRecord.KEY,pose.encode());
+        var root=new CompoundTag();root.put(CorpsePoseRecord.KEY,pose.encode());
         var visual=EvidenceSnapshots.visualOnly(root);root.getCompoundOrEmpty(CorpsePoseRecord.KEY).putLong("revision",19);
         assertEquals(17,CorpsePoseRecord.read(visual).orElseThrow().revision());
     }
     @Test void unknownMalformedAndDisconnectedRecordsFallBackAsAWhole() throws Exception {
         var valid=CorpsePoseRecord.imported(floor(),1,"slim").encode();
-        var root=new NbtCompound();assertTrue(CorpsePoseRecord.read(root).isEmpty());
+        var root=new CompoundTag();assertTrue(CorpsePoseRecord.read(root).isEmpty());
         for(String failure:new String[]{"version","missing","quaternion","nan","disconnected","state"}) {
             var bad=valid.copy();var part=bad.getListOrEmpty("parts").getCompound(0).orElseThrow();
             switch(failure) {
@@ -62,7 +62,7 @@ class CorpsePoseRecordTest {
     @Test void itemRootCompensationAndSlimSurfaceExtentsMatchPhysicsSpace() throws Exception {
         var d=floor();
         for(boolean slim:new boolean[]{false,true}) {
-            var record=CorpsePoseRecord.imported(d,1,slim?"slim":"default");var n=new NbtCompound();n.put(CorpsePoseRecord.KEY,record.encode());
+            var record=CorpsePoseRecord.imported(d,1,slim?"slim":"default");var n=new CompoundTag();n.put(CorpsePoseRecord.KEY,record.encode());
             // Reproduces vanilla ItemDisplay NONE and the special renderer base, independently of compensation.
             Matrix4f base=new Matrix4f().rotateY((float)java.lang.Math.PI).translate(-.5f,-.5f,-.5f)
                     .translate(.5f,0,.5f).rotateY((float)java.lang.Math.PI).scale(-1,-1,1);

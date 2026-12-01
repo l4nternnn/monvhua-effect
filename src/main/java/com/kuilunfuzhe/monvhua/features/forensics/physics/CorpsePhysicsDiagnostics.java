@@ -1,14 +1,14 @@
 package com.kuilunfuzhe.monvhua.features.forensics.physics;
 
 import com.kuilunfuzhe.monvhua.features.physics_preview.PhysicsPoseDocument;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.text.Text;
 import net.fabricmc.loader.api.FabricLoader;
 import java.util.*;
 import java.nio.file.*;
 import java.util.concurrent.*;
-import static net.minecraft.server.command.CommandManager.*;
+import static net.minecraft.commands.Commands.*;
 
 /** Bounded value-only cache. No entities, world coordinates, player identities or sessions retained. */
 public final class CorpsePhysicsDiagnostics {
@@ -30,15 +30,15 @@ public final class CorpsePhysicsDiagnostics {
     public static void rejected(Stage stage){record(stage,null,null,new CorpsePhysicsBridge.Metrics(0,0,0),0);}
     public static synchronized Entry latest(){return recent.peekLast();}
     public static synchronized String report(){var e=recent.peekLast();return "最近记录="+recent.size()+"/16 分类="+counts+(e==null?"":" | last="+e.sequence+" "+e.stage+" step="+(e.result==null?"none":e.result.step())+" elapsedMs="+e.elapsedNanos/1_000_000+" metrics="+e.metrics)+" | "+terrainReport();}
-    public static void register(com.mojang.brigadier.builder.LiteralArgumentBuilder<ServerCommandSource> root){
-        root.then(literal("report").executes(c->{c.getSource().sendFeedback(()->Text.literal(report()+" | "+CorpseResidentManager.status()),false);return 1;}));
+    public static void register(com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> root){
+        root.then(literal("report").executes(c->{c.getSource().sendSuccess(()->Component.literal(report()+" | "+CorpseResidentManager.status()),false);return 1;}));
         var export=literal("export-last");
         for(boolean reproduction:new boolean[]{false,true})export.then(literal(reproduction?"reproduction":"summary").executes(c->export(c.getSource(),reproduction)));
         root.then(export);
     }
-    private static synchronized int export(ServerCommandSource source,boolean reproduction){
+    private static synchronized int export(CommandSourceStack source,boolean reproduction){
         var e=latest();var backend=CorpsePhysicsCoordinator.diagnosticProvider(source.getServer());
-        if(backend==null||e==null||e.input==null){source.sendError(Text.literal("没有可导出的求解输入；使用 report 查看采样前拒绝原因"));return 0;}
+        if(backend==null||e==null||e.input==null){source.sendFailure(Component.literal("没有可导出的求解输入；使用 report 查看采样前拒绝原因"));return 0;}
         long token=generation;var server=source.getServer();
         try{io.execute(()->{
             String message;boolean success;
@@ -58,8 +58,8 @@ public final class CorpsePhysicsDiagnostics {
             }catch(Exception|LinkageError error){message="诊断导出失败："+error.getMessage();success=false;}
             String result=message;boolean ok=success;server.execute(()->{
                 synchronized(CorpsePhysicsDiagnostics.class){if(token!=generation)return;}
-                if(ok)source.sendFeedback(()->Text.literal(result),false);else source.sendError(Text.literal(result));
+                if(ok)source.sendSuccess(()->Component.literal(result),false);else source.sendFailure(Component.literal(result));
             });
-        });return 1;}catch(RejectedExecutionException error){source.sendError(Text.literal("诊断 IO 队列已满，请稍后重试"));return 0;}
+        });return 1;}catch(RejectedExecutionException error){source.sendFailure(Component.literal("诊断 IO 队列已满，请稍后重试"));return 0;}
     }
 }

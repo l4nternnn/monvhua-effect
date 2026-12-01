@@ -2,10 +2,10 @@ package com.kuilunfuzhe.monvhua.network.carryentity;
 
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
 public final class CarryTransformPackets {
 	public static final int POSE_PRINCESS = 0;
@@ -29,17 +29,17 @@ public final class CarryTransformPackets {
 		UpdateC2S.register();
 	}
 
-	public record ConfigS2C(String json) implements CustomPayload {
-		public static final Id<ConfigS2C> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "carry_transform_config"));
-		public static final PacketCodec<RegistryByteBuf, ConfigS2C> CODEC = PacketCodec.of(ConfigS2C::write, ConfigS2C::new);
+	public record ConfigS2C(String json) implements CustomPacketPayload {
+		public static final Type<ConfigS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "carry_transform_config"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, ConfigS2C> CODEC = StreamCodec.ofMember(ConfigS2C::write, ConfigS2C::new);
 		private static boolean registered = false;
 
-		private ConfigS2C(RegistryByteBuf buf) {
-			this(buf.readString(MAX_JSON_LENGTH));
+		private ConfigS2C(RegistryFriendlyByteBuf buf) {
+			this(buf.readUtf(MAX_JSON_LENGTH));
 		}
 
-		private void write(RegistryByteBuf buf) {
-			buf.writeString(json, MAX_JSON_LENGTH);
+		private void write(RegistryFriendlyByteBuf buf) {
+			buf.writeUtf(json, MAX_JSON_LENGTH);
 		}
 
 		public static void register() {
@@ -50,14 +50,14 @@ public final class CarryTransformPackets {
 		}
 
 		@Override
-		public Id<? extends CustomPayload> getId() {
+		public Type<? extends CustomPacketPayload> type() {
 			return ID;
 		}
 	}
 
-	public record RequestConfigC2S() implements CustomPayload {
-		public static final Id<RequestConfigC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "request_carry_transform_config"));
-		public static final PacketCodec<RegistryByteBuf, RequestConfigC2S> CODEC = PacketCodec.unit(new RequestConfigC2S());
+	public record RequestConfigC2S() implements CustomPacketPayload {
+		public static final Type<RequestConfigC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "request_carry_transform_config"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, RequestConfigC2S> CODEC = StreamCodec.unit(new RequestConfigC2S());
 		private static boolean registered = false;
 
 		public static void register() {
@@ -68,21 +68,21 @@ public final class CarryTransformPackets {
 		}
 
 		@Override
-		public Id<? extends CustomPayload> getId() {
+		public Type<? extends CustomPacketPayload> type() {
 			return ID;
 		}
 	}
 
-	public record UpdateC2S(int poseMode, int target, int action, float x, float y, float z, float pitch, float yaw, float roll) implements CustomPayload {
-		public static final Id<UpdateC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "update_carry_transform"));
-		public static final PacketCodec<RegistryByteBuf, UpdateC2S> CODEC = PacketCodec.of(UpdateC2S::write, UpdateC2S::new);
+	public record UpdateC2S(int poseMode, int target, int action, float x, float y, float z, float pitch, float yaw, float roll) implements CustomPacketPayload {
+		public static final Type<UpdateC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "update_carry_transform"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, UpdateC2S> CODEC = StreamCodec.ofMember(UpdateC2S::write, UpdateC2S::new);
 		private static boolean registered = false;
 
-		private UpdateC2S(RegistryByteBuf buf) {
+		private UpdateC2S(RegistryFriendlyByteBuf buf) {
 			this(buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat());
 		}
 
-		private void write(RegistryByteBuf buf) {
+		private void write(RegistryFriendlyByteBuf buf) {
 			buf.writeVarInt(poseMode);
 			buf.writeVarInt(target);
 			buf.writeVarInt(action);
@@ -102,7 +102,7 @@ public final class CarryTransformPackets {
 		}
 
 		@Override
-		public Id<? extends CustomPayload> getId() {
+		public Type<? extends CustomPacketPayload> type() {
 			return ID;
 		}
 	}

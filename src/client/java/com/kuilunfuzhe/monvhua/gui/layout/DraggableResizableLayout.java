@@ -4,9 +4,8 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.util.math.MathHelper;
-
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.util.Mth;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
@@ -154,7 +153,7 @@ public final class DraggableResizableLayout {
         elements.clear();
     }
 
-    public void drawEditHandles(DrawContext context) {
+    public void drawEditHandles(GuiGraphics context) {
         for (Element element : elements.values()) {
             if (element.alwaysShowHandles && (active == null || active.element != element)) {
                 drawElementHandles(context, element, false);
@@ -165,7 +164,7 @@ public final class DraggableResizableLayout {
         }
     }
 
-    private void drawElementHandles(DrawContext context, Element element, boolean activeElement) {
+    private void drawElementHandles(GuiGraphics context, Element element, boolean activeElement) {
         Bounds b = element.bounds;
         int borderColor = activeElement ? 0x99D4A373 : 0x66D4A373;
         context.fill(b.x, b.y, b.x + b.width, b.y + 1, borderColor);
@@ -341,8 +340,8 @@ public final class DraggableResizableLayout {
         private static Bounds clamp(Bounds bounds, int screenWidth, int screenHeight, int minWidth, int minHeight) {
             int width = Math.max(minWidth, Math.min(bounds.width, screenWidth));
             int height = Math.max(minHeight, Math.min(bounds.height, screenHeight));
-            int x = MathHelper.clamp(bounds.x, 0, Math.max(0, screenWidth - width));
-            int y = MathHelper.clamp(bounds.y, 0, Math.max(0, screenHeight - height));
+            int x = Mth.clamp(bounds.x, 0, Math.max(0, screenWidth - width));
+            int y = Mth.clamp(bounds.y, 0, Math.max(0, screenHeight - height));
             return new Bounds(x, y, width, height, bounds.rotationDegrees);
         }
 
@@ -369,11 +368,11 @@ public final class DraggableResizableLayout {
                 height = screenHeight;
                 width = Math.max(minWidth, Math.round(height * aspectRatio));
             }
-            int nextX = MathHelper.clamp(x, 0, Math.max(0, screenWidth - width));
-            int nextY = MathHelper.clamp(y, 0, Math.max(0, screenHeight - height));
+            int nextX = Mth.clamp(x, 0, Math.max(0, screenWidth - width));
+            int nextY = Mth.clamp(y, 0, Math.max(0, screenHeight - height));
             if (anchorX != x || anchorY != y) {
-                nextX = MathHelper.clamp(anchorX - width, 0, Math.max(0, screenWidth - width));
-                nextY = MathHelper.clamp(anchorY - height, 0, Math.max(0, screenHeight - height));
+                nextX = Mth.clamp(anchorX - width, 0, Math.max(0, screenWidth - width));
+                nextY = Mth.clamp(anchorY - height, 0, Math.max(0, screenHeight - height));
             }
             return new Bounds(nextX, nextY, width, height);
         }
@@ -409,8 +408,8 @@ public final class DraggableResizableLayout {
             } else if (mode == Mode.RESIZE_TOP_LEFT) {
                 int right = startBounds.x + startBounds.width;
                 int bottom = startBounds.y + startBounds.height;
-                int nextX = MathHelper.clamp(startBounds.x + dx, 0, right - element.minWidth);
-                int nextY = MathHelper.clamp(startBounds.y + dy, 0, bottom - element.minHeight);
+                int nextX = Mth.clamp(startBounds.x + dx, 0, right - element.minWidth);
+                int nextY = Mth.clamp(startBounds.y + dy, 0, bottom - element.minHeight);
                 if (element.proportionalResize) {
                     boolean widthDominant = Math.abs(dx) >= Math.abs(dy);
                     Bounds proportional = Element.proportionalBounds(nextX, nextY, right - nextX, bottom - nextY,

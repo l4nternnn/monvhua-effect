@@ -5,14 +5,14 @@ import com.kuilunfuzhe.monvhua.features.carryentity.CarryAttachmentRenderState;
 import com.kuilunfuzhe.monvhua.features.carryentity.CarriedPlayerPoseRenderer;
 import com.kuilunfuzhe.monvhua.features.carryentity.CarryDragSkeletalRenderer;
 import com.kuilunfuzhe.monvhua.features.carryentity.CarryPoseClientState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.entity.EntityRenderDispatcher;
-import net.minecraft.client.render.entity.LivingEntityRenderer;
-import net.minecraft.client.render.entity.state.LivingEntityRenderState;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.entity.LivingEntityRenderer;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.entity.state.PlayerRenderState;
+import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -21,15 +21,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(LivingEntityRenderer.class)
 public abstract class CarrierAttachedEntityRenderMixin {
 
-	@Inject(method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
-			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/util/math/MatrixStack;pop()V"))
-	private void monvhua$renderAttachedCarriedEntity(LivingEntityRenderState state, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light, CallbackInfo ci) {
-		if (!(state instanceof PlayerEntityRenderState playerState) || CarryAttachmentRenderState.isRenderingAttachedCarriedEntity() || !CarryPoseClientState.isCarrier(playerState.id)) {
+	@Inject(method = "render(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+			at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;popPose()V"))
+	private void monvhua$renderAttachedCarriedEntity(LivingEntityRenderState state, PoseStack matrices, MultiBufferSource vertexConsumers, int light, CallbackInfo ci) {
+		if (!(state instanceof PlayerRenderState playerState) || CarryAttachmentRenderState.isRenderingAttachedCarriedEntity() || !CarryPoseClientState.isCarrier(playerState.id)) {
 			return;
 		}
 
-		MinecraftClient client = MinecraftClient.getInstance();
-		if (client.world == null) {
+		Minecraft client = Minecraft.getInstance();
+		if (client.level == null) {
 			return;
 		}
 
@@ -38,20 +38,20 @@ public abstract class CarrierAttachedEntityRenderMixin {
 			return;
 		}
 
-		Entity carried = client.world.getEntityById(carriedId);
+		Entity carried = client.level.getEntity(carriedId);
 		if (carried == null) {
 			return;
 		}
 
-		Entity carrier = client.world.getEntityById(playerState.id);
+		Entity carrier = client.level.getEntity(playerState.id);
 		if (carrier == null) {
 			return;
 		}
 
-		float tickProgress = client.getRenderTickCounter().getTickProgress(true);
+		float tickProgress = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		EntityRenderDispatcher dispatcher = client.getEntityRenderDispatcher();
 
-		matrices.push();
+		matrices.pushPose();
 		CarryAttachedRenderMath.applyAttachedTransform(matrices, carrier, carried);
 
 		CarryAttachmentRenderState.beginAttachedCarriedEntityRender(carried.getId());
@@ -62,7 +62,7 @@ public abstract class CarrierAttachedEntityRenderMixin {
 			}
 		} finally {
 			CarryAttachmentRenderState.endAttachedCarriedEntityRender();
-			matrices.pop();
+			matrices.popPose();
 		}
 	}
 }

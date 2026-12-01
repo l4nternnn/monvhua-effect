@@ -1,12 +1,12 @@
 package com.kuilunfuzhe.monvhua.mixin.gravity;
 
 import com.kuilunfuzhe.monvhua.features.gravity.GravityMagic;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityPose;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -25,25 +25,25 @@ public abstract class GravityEyePositionMixin {
     public abstract double getZ();
 
     @Shadow
-    public double lastX;
+    public double xo;
 
     @Shadow
-    public double lastY;
+    public double yo;
 
     @Shadow
-    public double lastZ;
+    public double zo;
 
     @Shadow
-    public abstract float getHeight();
+    public abstract float getBbHeight();
 
     @Shadow
-    public abstract float getStandingEyeHeight();
+    public abstract float getEyeHeight();
 
     @Shadow
-    public abstract float getEyeHeight(EntityPose pose);
+    public abstract float getEyeHeight(Pose pose);
 
     @Shadow
-    public abstract EntityPose getPose();
+    public abstract Pose getPose();
 
     @Inject(method = "getEyeY", at = @At("HEAD"), cancellable = true)
     private void monvhua$getInvertedEyeY(CallbackInfoReturnable<Double> cir) {
@@ -58,8 +58,8 @@ public abstract class GravityEyePositionMixin {
         }
     }
 
-    @Inject(method = "getCameraPosVec", at = @At("HEAD"), cancellable = true)
-    private void monvhua$getInvertedCameraPosVec(float tickProgress, CallbackInfoReturnable<Vec3d> cir) {
+    @Inject(method = "getEyePosition(F)Lnet/minecraft/world/phys/Vec3;", at = @At("HEAD"), cancellable = true)
+    private void monvhua$getInvertedCameraPosVec(float tickProgress, CallbackInfoReturnable<Vec3> cir) {
         Entity entity = (Entity) (Object) this;
         Direction downDirection = GravityMagic.getSurfaceGravityDirection(entity);
         if (downDirection != null && downDirection != Direction.DOWN) {
@@ -70,18 +70,18 @@ public abstract class GravityEyePositionMixin {
             return;
         }
 
-        double x = MathHelper.lerp(tickProgress, this.lastX, this.getX());
-        double y = MathHelper.lerp(tickProgress, this.lastY, this.getY());
-        double z = MathHelper.lerp(tickProgress, this.lastZ, this.getZ());
-        cir.setReturnValue(new Vec3d(x, invertedEyeY(y), z));
+        double x = Mth.lerp(tickProgress, this.xo, this.getX());
+        double y = Mth.lerp(tickProgress, this.yo, this.getY());
+        double z = Mth.lerp(tickProgress, this.zo, this.getZ());
+        cir.setReturnValue(new Vec3(x, invertedEyeY(y), z));
     }
 
     private double invertedEyeY(double baseY) {
-        return baseY + this.getHeight() - this.getEyeHeight(this.getPose());
+        return baseY + this.getBbHeight() - this.getEyeHeight(this.getPose());
     }
 
     private static boolean isLocalInvertedPlayer(Entity entity) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         return client.player == entity && GravityMagic.isInInvertedArea(entity);
     }
 

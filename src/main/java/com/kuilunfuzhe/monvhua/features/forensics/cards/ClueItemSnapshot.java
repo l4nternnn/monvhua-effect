@@ -1,10 +1,10 @@
 package com.kuilunfuzhe.monvhua.features.forensics.cards;
 
-import net.minecraft.item.ItemStack;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.*;
-import net.minecraft.registry.RegistryWrapper;
+import net.minecraft.world.item.ItemStack;
 import java.util.Set;
-import net.minecraft.registry.Registries;
 
 /** Public appearance is an explicit projection; the original stack stays in server audit data. */
 public final class ClueItemSnapshot {
@@ -15,20 +15,20 @@ public final class ClueItemSnapshot {
         "minecraft:rarity","minecraft:tooltip_display","minecraft:trim","minecraft:attribute_modifiers",
         "minecraft:repair_cost","minecraft:max_stack_size");
     private ClueItemSnapshot(){}
-    public static NbtCompound encode(ItemStack stack,RegistryWrapper.WrapperLookup registries){
-        return ItemStack.CODEC.encodeStart(registries.getOps(NbtOps.INSTANCE),stack.copy()).result()
-                .filter(n->n instanceof NbtCompound).map(n->(NbtCompound)n).orElseGet(()->{
-                    var fallback=new NbtCompound();fallback.putString("id",Registries.ITEM.getId(stack.getItem()).toString());fallback.putInt("count",stack.getCount());
+    public static CompoundTag encode(ItemStack stack,HolderLookup.Provider registries){
+        return ItemStack.CODEC.encodeStart(registries.createSerializationContext(NbtOps.INSTANCE),stack.copy()).result()
+                .filter(n->n instanceof CompoundTag).map(n->(CompoundTag)n).orElseGet(()->{
+                    var fallback=new CompoundTag();fallback.putString("id",BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());fallback.putInt("count",stack.getCount());
                     return fallback;
                 });
     }
-    public static NbtCompound project(NbtCompound encoded){
-        var out=new NbtCompound();out.putString("id",encoded.getString("id","minecraft:air"));out.putInt("count",encoded.getInt("count",1));
-        var components=encoded.getCompoundOrEmpty("components");var visible=new NbtCompound();
-        for(String key:components.getKeys())if(VISIBLE.contains(key)||key.startsWith("!")&&VISIBLE.contains(key.substring(1)))visible.put(key,components.get(key).copy());
+    public static CompoundTag project(CompoundTag encoded){
+        var out=new CompoundTag();out.putString("id",encoded.getStringOr("id","minecraft:air"));out.putInt("count",encoded.getIntOr("count",1));
+        var components=encoded.getCompoundOrEmpty("components");var visible=new CompoundTag();
+        for(String key:components.keySet())if(VISIBLE.contains(key)||key.startsWith("!")&&VISIBLE.contains(key.substring(1)))visible.put(key,components.get(key).copy());
         // Explicit removals also strip sensitive defaults supplied by a custom item type.
-        for(String key:Set.of("custom_data","container","bundle_contents","charged_projectiles","written_book_content","writable_book_content","block_entity_data","entity_data","bees","lock","container_loot","profile"))visible.put("!minecraft:"+key,new NbtCompound());
+        for(String key:Set.of("custom_data","container","bundle_contents","charged_projectiles","written_book_content","writable_book_content","block_entity_data","entity_data","bees","lock","container_loot","profile"))visible.put("!minecraft:"+key,new CompoundTag());
         out.put("components",visible);return out;
     }
-    public static NbtCompound snapshot(NbtCompound encoded){var n=new NbtCompound();n.putString("kind","item_v1");n.put("item",project(encoded));return n;}
+    public static CompoundTag snapshot(CompoundTag encoded){var n=new CompoundTag();n.putString("kind","item_v1");n.put("item",project(encoded));return n;}
 }

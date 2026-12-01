@@ -2,12 +2,12 @@ package com.kuilunfuzhe.monvhua.renderer.commandpanel;
 
 import com.google.gson.*;
 import com.kuilunfuzhe.monvhua.util.ExternalTextures;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.util.Identifier;
 import org.slf4j.LoggerFactory;
 import java.awt.Font;
 import java.awt.image.BufferedImage;
 import javax.imageio.ImageIO;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManager;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -21,8 +21,8 @@ final class PanelUiResources {
     static final String BASE = DIRECTORY + "/";
     record Region(String key, String kind, int x, int y, int width, int height, int size, String text) {}
     record Snapshot(int width, int height, int renderScale, List<Region> regions, JsonObject names,
-                    JsonObject descriptions, Map<Identifier, BufferedImage> images, Font font, Font nameFont, boolean guides) {}
-    static Identifier id(String file) { return Identifier.of("monvhua", BASE + file); }
+                    JsonObject descriptions, Map<ResourceLocation, BufferedImage> images, Font font, Font nameFont, boolean guides) {}
+    static ResourceLocation id(String file) { return ResourceLocation.fromNamespaceAndPath("monvhua", BASE + file); }
     static volatile Snapshot current = fallback();
     static volatile int generation;
 
@@ -60,14 +60,14 @@ final class PanelUiResources {
             }
             JsonObject descriptions = json(manager,"text.json");
             for (var e : descriptions.entrySet()) e.getValue().getAsString();
-            Map<Identifier,BufferedImage> images = new HashMap<>();
+            Map<ResourceLocation,BufferedImage> images = new HashMap<>();
             loadExternalImages(images);
             // Resource searches require a directory without a trailing slash.
             loadImages(manager, DIRECTORY, images);
             loadImages(manager, "textures/gui/sprites/hud/heart", images);
             Font font = new Font(string(layout,"font_family","Microsoft YaHei"), Font.PLAIN, 20);
             if (layout.has("font_resource")) {
-                try (InputStream stream = manager.getResourceOrThrow(Identifier.of(layout.get("font_resource").getAsString())).getInputStream()) {
+                try (InputStream stream = manager.getResourceOrThrow(ResourceLocation.parse(layout.get("font_resource").getAsString())).open()) {
                     font = Font.createFont(Font.TRUETYPE_FONT, stream);
                 }
             }
@@ -82,7 +82,7 @@ final class PanelUiResources {
         }
     }
 
-    private static void loadExternalImages(Map<Identifier, BufferedImage> images) throws IOException {
+    private static void loadExternalImages(Map<ResourceLocation, BufferedImage> images) throws IOException {
         Path root = ExternalTextures.directory().resolve(FOLDER);
         if (!Files.isDirectory(root)) {
             return;
@@ -92,7 +92,7 @@ final class PanelUiResources {
             while (paths.hasNext()) {
                 Path file = paths.next();
                 String relative = root.relativize(file).toString().replace('\\', '/').toLowerCase(Locale.ROOT);
-                Identifier id = relative.endsWith(".png") ? Identifier.tryParse("monvhua", BASE + relative) : null;
+                ResourceLocation id = relative.endsWith(".png") ? ResourceLocation.tryBuild("monvhua", BASE + relative) : null;
                 if (id == null) {
                     continue;
                 }
@@ -109,9 +109,9 @@ final class PanelUiResources {
         }
     }
 
-    private static void loadImages(ResourceManager manager, String directory, Map<Identifier,BufferedImage> images) throws IOException {
-        for (var entry : manager.findResources(directory, id -> id.getPath().endsWith(".png")).entrySet()) {
-            try (InputStream input = entry.getValue().getInputStream()) {
+    private static void loadImages(ResourceManager manager, String directory, Map<ResourceLocation,BufferedImage> images) throws IOException {
+        for (var entry : manager.listResources(directory, id -> id.getPath().endsWith(".png")).entrySet()) {
+            try (InputStream input = entry.getValue().open()) {
                 BufferedImage image = ImageIO.read(input);
                 if (image == null) throw new IOException("Unreadable image: "+entry.getKey());
                 images.put(entry.getKey(),image);
@@ -121,7 +121,7 @@ final class PanelUiResources {
     private static JsonObject json(ResourceManager manager, String file) throws IOException {
         var resource = manager.getResource(id(file));
         try (Reader reader = resource.isPresent()
-                ? new InputStreamReader(resource.get().getInputStream(), StandardCharsets.UTF_8)
+                ? new InputStreamReader(resource.get().open(), StandardCharsets.UTF_8)
                 : Files.newBufferedReader(ExternalTextures.directory().resolve(FOLDER).resolve(file), StandardCharsets.UTF_8)) {
             return JsonParser.parseReader(reader).getAsJsonObject();
         } catch (RuntimeException ex) { throw new IOException(file+": "+ex.getMessage(),ex); }

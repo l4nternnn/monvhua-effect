@@ -5,19 +5,19 @@ import com.kuilunfuzhe.monvhua.features.forensics.physics.CorpseTransportControl
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
-import net.minecraft.entity.attribute.EntityAttributeModifier;
-import net.minecraft.entity.attribute.EntityAttributes;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.Identifier;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import java.util.OptionalDouble;
 
 /** Server-thread integration API. This class reads stamina; the external system owns consumption. */
 public final class CarryEffort {
     public enum Mode { CARRY, DRAG }
     @FunctionalInterface public interface StaminaProvider {
-        OptionalDouble remaining(ServerPlayerEntity carrier, Mode mode);
+        OptionalDouble remaining(ServerPlayer carrier, Mode mode);
     }
-    private static final Identifier SPEED = Identifier.of("monvhua", "carry_effort_speed");
+    private static final ResourceLocation SPEED = ResourceLocation.fromNamespaceAndPath("monvhua", "carry_effort_speed");
     private static volatile StaminaProvider provider;
     private static volatile double carryMultiplier = .45, dragMultiplier = .30;
     private static long lastError;
@@ -35,7 +35,7 @@ public final class CarryEffort {
     public static boolean hasRemaining(OptionalDouble value) {
         return value != null && value.isPresent() && Double.isFinite(value.getAsDouble()) && value.getAsDouble() > 0;
     }
-    public static boolean canMoveCorpse(ServerPlayerEntity player, Mode mode) {
+    public static boolean canMoveCorpse(ServerPlayer player, Mode mode) {
         StaminaProvider current = provider;
         if (current == null) return true;
         try { return hasRemaining(current.remaining(player, mode)); }
@@ -48,44 +48,44 @@ public final class CarryEffort {
             return false;
         }
     }
-    public static Mode activeMode(ServerPlayerEntity player) {
+    public static Mode activeMode(ServerPlayer player) {
         // Only corpse transport applies movement penalties; ordinary entity carrying does not.
-        String corpseMode = CorpseTransportController.mode(player.getUuid());
+        String corpseMode = CorpseTransportController.mode(player.getUUID());
         if (!corpseMode.isEmpty()) return corpseMode.equals("drag") ? Mode.DRAG : Mode.CARRY;
-        if (CorpseCarryService.isCarrying(player.getUuid())) return Mode.CARRY;
+        if (CorpseCarryService.isCarrying(player.getUUID())) return Mode.CARRY;
         return null;
     }
-    public static void refreshSpeed(ServerPlayerEntity player) {
-        var attribute = player.getAttributeInstance(EntityAttributes.MOVEMENT_SPEED);
+    public static void refreshSpeed(ServerPlayer player) {
+        var attribute = player.getAttribute(Attributes.MOVEMENT_SPEED);
         if (attribute == null) return;
         Mode mode = activeMode(player);
         var old = attribute.getModifier(SPEED);
         if (mode == null || !player.isAlive() || player.isSpectator()) { attribute.removeModifier(SPEED); return; }
         double amount = speedMultiplier(mode) - 1;
-        if (old != null && old.value() == amount) return;
+        if (old != null && old.amount() == amount) return;
         attribute.removeModifier(SPEED);
-        attribute.addTemporaryModifier(new EntityAttributeModifier(SPEED, amount, EntityAttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
+        attribute.addTransientModifier(new AttributeModifier(SPEED, amount, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
     }
     public static void initialize() {
         // Read stamina before movement controllers, then reconcile speed after all end-tick releases.
         ServerTickEvents.START_SERVER_TICK.register(server -> {
-            for (var player : server.getPlayerManager().getPlayerList()) {
-                if (CorpseCarryService.isCarrying(player.getUuid())) {
+            for (var player : server.getPlayerList().getPlayers()) {
+                if (CorpseCarryService.isCarrying(player.getUUID())) {
                     Mode mode = activeMode(player);
                     if (!canMoveCorpse(player, mode)) {
                         CorpseCarryService.handle(player, -1, true);
-                        player.sendMessage(net.minecraft.text.Text.literal("体力不足或不可用，已松开遗体"), true);
+                        player.displayClientMessage(net.minecraft.network.chat.Component.literal("体力不足或不可用，已松开遗体"), true);
                     }
                 }
                 refreshSpeed(player);
             }
         });
-        ServerTickEvents.END_SERVER_TICK.register(server -> server.getPlayerManager().getPlayerList().forEach(CarryEffort::refreshSpeed));
+        ServerTickEvents.END_SERVER_TICK.register(server -> server.getPlayerList().getPlayers().forEach(CarryEffort::refreshSpeed));
         ServerPlayConnectionEvents.DISCONNECT.register((h, s) -> clearSpeed(h.player));
-        ServerLifecycleEvents.SERVER_STOPPING.register(s -> s.getPlayerManager().getPlayerList().forEach(CarryEffort::clearSpeed));
+        ServerLifecycleEvents.SERVER_STOPPING.register(s -> s.getPlayerList().getPlayers().forEach(CarryEffort::clearSpeed));
     }
-    private static void clearSpeed(ServerPlayerEntity player) {
-        var attribute = player.getAttributeInstance(EntityAttributes.MOVEMENT_SPEED);
+    private static void clearSpeed(ServerPlayer player) {
+        var attribute = player.getAttribute(Attributes.MOVEMENT_SPEED);
         if (attribute != null) attribute.removeModifier(SPEED);
     }
 }

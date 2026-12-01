@@ -11,12 +11,11 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.Vec3d;
-
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.Random;
@@ -41,16 +40,16 @@ public final class DissolveServerController {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
                 server.execute(() -> syncAllTo(handler.getPlayer())));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
-                stop(handler.getPlayer().getUuid(), DissolveFeature.StopReason.DISCONNECT));
+                stop(handler.getPlayer().getUUID(), DissolveFeature.StopReason.DISCONNECT));
         ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, origin, destination) -> {
-            if (isDissolving(player.getUuid())) {
-                stop(player.getUuid(), DissolveFeature.StopReason.WORLD_CHANGE);
+            if (isDissolving(player.getUUID())) {
+                stop(player.getUUID(), DissolveFeature.StopReason.WORLD_CHANGE);
             }
             syncAllTo(player);
         });
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
-            if (entity instanceof ServerPlayerEntity player) {
-                stop(player.getUuid(), DissolveFeature.StopReason.DEATH);
+            if (entity instanceof ServerPlayer player) {
+                stop(player.getUUID(), DissolveFeature.StopReason.DEATH);
             }
         });
         ServerPlayNetworking.registerGlobalReceiver(DissolvePackets.RequestConfigC2S.ID, (packet, context) ->
@@ -60,12 +59,12 @@ public final class DissolveServerController {
         CommandRegistrationCallback.EVENT.register(DissolveCommand::register);
     }
 
-    public static boolean start(ServerPlayerEntity target, DissolveProfile profile) {
+    public static boolean start(ServerPlayer target, DissolveProfile profile) {
         if (target == null || !target.isAlive()) {
             return false;
         }
         activeServer = target.getServer();
-        UUID uuid = target.getUuid();
+        UUID uuid = target.getUUID();
         stop(uuid, DissolveFeature.StopReason.CANCELLED);
         DissolveProfile cleanProfile = profile == null ? DissolveProfile.DEFAULT : profile;
         ServerDissolveState state = new ServerDissolveState(
@@ -74,7 +73,7 @@ public final class DissolveServerController {
                 cleanProfile,
                 RANDOM.nextLong(),
                 0,
-                target.getPos()
+                target.position()
         );
         STATES.put(uuid, state);
         DissolveLock.lock(uuid);
@@ -97,25 +96,25 @@ public final class DissolveServerController {
         return targetUuid != null && STATES.containsKey(targetUuid);
     }
 
-    public static void syncConfigTo(ServerPlayerEntity player) {
+    public static void syncConfigTo(ServerPlayer player) {
         if (player != null) {
             ServerPlayNetworking.send(player, new DissolvePackets.ConfigS2C(DissolveConfig.getInstance().toJson()));
         }
     }
 
-    private static void updateConfig(ServerPlayerEntity player, String json) {
-        if (player == null || (!player.hasPermissionLevel(2) && !player.isCreative())) {
+    private static void updateConfig(ServerPlayer player, String json) {
+        if (player == null || (!player.hasPermissions(2) && !player.isCreative())) {
             return;
         }
         DissolveConfig config = DissolveConfig.fromJson(json);
         DissolveConfig.setInstance(config);
         if (player.getServer() != null) {
             DissolvePackets.ConfigS2C sync = new DissolvePackets.ConfigS2C(config.toJson());
-            for (ServerPlayerEntity target : player.getServer().getPlayerManager().getPlayerList()) {
+            for (ServerPlayer target : player.getServer().getPlayerList().getPlayers()) {
                 ServerPlayNetworking.send(target, sync);
             }
         }
-        player.sendMessage(Text.literal("§aDissolve config updated"), true);
+        player.displayClientMessage(Component.literal("§aDissolve config updated"), true);
     }
 
     private static void tick(MinecraftServer server) {
@@ -124,14 +123,14 @@ public final class DissolveServerController {
             return;
         }
         for (ServerDissolveState state : new ArrayList<>(STATES.values())) {
-            ServerPlayerEntity target = server.getPlayerManager().getPlayer(state.targetUuid());
+            ServerPlayer target = server.getPlayerList().getPlayer(state.targetUuid());
             if (target == null || !target.isAlive()) {
                 stop(state.targetUuid(), DissolveFeature.StopReason.DEATH);
                 continue;
             }
             if (state.profile().freezeTarget()) {
-                target.setVelocity(Vec3d.ZERO);
-                target.requestTeleport(state.anchor().x, state.anchor().y, state.anchor().z);
+                target.setDeltaMovement(Vec3.ZERO);
+                target.teleportTo(state.anchor().x, state.anchor().y, state.anchor().z);
             }
             int nextElapsed = state.elapsedTicks() + 1;
             if (nextElapsed >= state.profile().durationTicks()) {
@@ -142,25 +141,25 @@ public final class DissolveServerController {
         }
     }
 
-    private static void finish(MinecraftServer server, ServerPlayerEntity target, ServerDissolveState state) {
+    private static void finish(MinecraftServer server, ServerPlayer target, ServerDissolveState state) {
         STATES.remove(state.targetUuid());
         DissolveLock.unlock(state.targetUuid());
         broadcastFinish(server, state.targetUuid(), target.getId());
-        if (target.isAlive() && target.getWorld() instanceof ServerWorld world) {
-            target.damage(world, target.getDamageSources().magic(), Float.MAX_VALUE);
+        if (target.isAlive() && target.level() instanceof ServerLevel world) {
+            target.hurtServer(world, target.damageSources().magic(), Float.MAX_VALUE);
             if (target.isAlive()) {
                 target.kill(world);
             }
         }
     }
 
-    private static void syncAllTo(ServerPlayerEntity receiver) {
+    private static void syncAllTo(ServerPlayer receiver) {
         MinecraftServer server = receiver.getServer();
         if (server == null || STATES.isEmpty()) {
             return;
         }
         for (ServerDissolveState state : STATES.values()) {
-            ServerPlayerEntity target = server.getPlayerManager().getPlayer(state.targetUuid());
+            ServerPlayer target = server.getPlayerList().getPlayer(state.targetUuid());
             if (target != null && target.isAlive()) {
                 ServerPlayNetworking.send(receiver, toStartPacket(state.withEntityId(target.getId())));
             }
@@ -172,7 +171,7 @@ public final class DissolveServerController {
             return;
         }
         DissolvePackets.StartS2C packet = toStartPacket(state);
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             ServerPlayNetworking.send(player, packet);
         }
     }
@@ -193,20 +192,20 @@ public final class DissolveServerController {
             return;
         }
         DissolvePackets.StopS2C packet = new DissolvePackets.StopS2C(state.targetUuid(), reason);
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             ServerPlayNetworking.send(player, packet);
         }
     }
 
     private static void broadcastFinish(MinecraftServer server, UUID targetUuid, int entityId) {
         DissolvePackets.FinishS2C packet = new DissolvePackets.FinishS2C(targetUuid, entityId);
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             ServerPlayNetworking.send(player, packet);
         }
     }
 
     private record ServerDissolveState(UUID targetUuid, int entityId, DissolveProfile profile,
-                                       long seed, int elapsedTicks, Vec3d anchor) {
+                                       long seed, int elapsedTicks, Vec3 anchor) {
         ServerDissolveState withElapsedTicks(int elapsedTicks) {
             return new ServerDissolveState(targetUuid, entityId, profile, seed, elapsedTicks, anchor);
         }

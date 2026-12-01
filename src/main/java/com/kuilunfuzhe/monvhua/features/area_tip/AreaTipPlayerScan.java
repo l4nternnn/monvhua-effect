@@ -1,11 +1,10 @@
 package com.kuilunfuzhe.monvhua.features.area_tip;
 
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Vec3d;
-
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 /** Updated only when scheduled, never once per player per game tick. Server thread only. */
 final class AreaTipPlayerScan {
@@ -18,9 +17,9 @@ final class AreaTipPlayerScan {
     private AreaTipAreaStore storeIdentity;
     private AreaTipSpatialIndex.LocalCandidates candidates;
     private long cachedRevision;
-    private Vec3d previousPosition;
+    private Vec3 previousPosition;
     private long previousTick;
-    private Box checkedBox;
+    private AABB checkedBox;
     private UUID currentGroup;
     private int interval = MIN_INTERVAL;
 
@@ -32,7 +31,7 @@ final class AreaTipPlayerScan {
         return playerIdentity == player;
     }
 
-    Result sample(AreaTipAreaStore store, Vec3d position, Box box, long tick) {
+    Result sample(AreaTipAreaStore store, Vec3 position, AABB box, long tick) {
         if (storeIdentity != store || tick <= previousTick) {
             storeIdentity = store; // Each dimension owns a distinct store, even at revision zero.
             previousPosition = null;
@@ -40,13 +39,13 @@ final class AreaTipPlayerScan {
             checkedBox = null;
             currentGroup = null;
         }
-        Vec3d previous = previousPosition;
+        Vec3 previous = previousPosition;
         long elapsed = tick - previousTick;
         previousPosition = position;
         previousTick = tick;
         if (previous != null) {
             double allowedDistance = MAX_BLOCKS_PER_TICK * elapsed;
-            double distanceSquared = position.squaredDistanceTo(previous);
+            double distanceSquared = position.distanceToSqr(previous);
             // Interval-average displacement only, not instantaneous speed or actual path length.
             if (!Double.isFinite(distanceSquared) || distanceSquared > allowedDistance * allowedDistance) {
                 checkedBox = null;
@@ -56,7 +55,7 @@ final class AreaTipPlayerScan {
         }
         boolean rebuild = candidates == null || cachedRevision != store.revision() || !candidates.covers(box);
         if (rebuild) {
-            candidates = store.nearby(box.expand(CACHE_MARGIN));
+            candidates = store.nearby(box.inflate(CACHE_MARGIN));
             cachedRevision = store.revision();
         } else if (box.equals(checkedBox)) {
             return new Result(Optional.empty(), interval);

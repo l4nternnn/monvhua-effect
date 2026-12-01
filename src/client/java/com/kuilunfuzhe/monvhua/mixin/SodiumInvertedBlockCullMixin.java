@@ -1,10 +1,10 @@
 package com.kuilunfuzhe.monvhua.mixin;
 
 import com.kuilunfuzhe.monvhua.features.gravity.InvertedBlockContext;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
@@ -23,10 +23,10 @@ public abstract class SodiumInvertedBlockCullMixin {
 
     @ModifyVariable(method = "isFaceCulled", at = @At("HEAD"), argsOnly = true, ordinal = 0, remap = false)
     private Direction monvhua$flipInvertedCullDirection(Direction direction) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (direction == null || direction.getAxis() != Direction.Axis.Y
-                || client.world == null || pos == null || state == null
-                || !InvertedBlockContext.shouldMirror(client.world.getRegistryKey(), client.world, pos, state)) {
+                || client.level == null || pos == null || state == null
+                || !InvertedBlockContext.shouldMirror(client.level.dimension(), client.level, pos, state)) {
             return direction;
         }
         return direction.getOpposite();
@@ -36,7 +36,7 @@ public abstract class SodiumInvertedBlockCullMixin {
             method = "shadeQuad",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/caffeinemc/mods/sodium/client/model/light/LightPipeline;calculate(Lnet/caffeinemc/mods/sodium/client/model/quad/ModelQuadView;Lnet/minecraft/util/math/BlockPos;Lnet/caffeinemc/mods/sodium/client/model/light/data/QuadLightData;Lnet/minecraft/util/math/Direction;Lnet/minecraft/util/math/Direction;ZZ)V"
+                    target = "Lnet/caffeinemc/mods/sodium/client/model/light/LightPipeline;calculate"
             ),
             index = 3,
             remap = false
@@ -49,7 +49,7 @@ public abstract class SodiumInvertedBlockCullMixin {
             method = "shadeQuad",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/caffeinemc/mods/sodium/client/model/light/LightPipeline;calculate(Lnet/caffeinemc/mods/sodium/client/model/quad/ModelQuadView;Lnet/minecraft/util/math/BlockPos;Lnet/caffeinemc/mods/sodium/client/model/light/data/QuadLightData;Lnet/minecraft/util/math/Direction;Lnet/minecraft/util/math/Direction;ZZ)V"
+                    target = "Lnet/caffeinemc/mods/sodium/client/model/light/LightPipeline;calculate"
             ),
             index = 4,
             remap = false
@@ -59,10 +59,10 @@ public abstract class SodiumInvertedBlockCullMixin {
     }
 
     private Direction monvhua$flipInvertedVerticalLightDirection(Direction direction) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (direction == null || direction.getAxis() != Direction.Axis.Y
-                || client.world == null || pos == null || state == null
-                || !InvertedBlockContext.shouldMirror(client.world.getRegistryKey(), client.world, pos, state)) {
+                || client.level == null || pos == null || state == null
+                || !InvertedBlockContext.shouldMirror(client.level.dimension(), client.level, pos, state)) {
             return direction;
         }
         return direction.getOpposite();

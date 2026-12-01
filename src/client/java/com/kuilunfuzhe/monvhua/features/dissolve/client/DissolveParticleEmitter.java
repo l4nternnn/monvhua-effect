@@ -1,10 +1,10 @@
 package com.kuilunfuzhe.monvhua.features.dissolve.client;
 
 import com.kuilunfuzhe.monvhua.features.dissolve.DissolveProfile;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 
 final class DissolveParticleEmitter {
     private static final double MIN_BODY = 0.02D;
@@ -14,9 +14,9 @@ final class DissolveParticleEmitter {
     private DissolveParticleEmitter() {
     }
 
-    static void tick(MinecraftClient client, PlayerEntity player, DissolveClientController.ClientDissolveState state) {
+    static void tick(Minecraft client, Player player, DissolveClientController.ClientDissolveState state) {
         DissolveProfile profile = state.profile();
-        if (profile.particlesPerTick() <= 0 || client.world == null) {
+        if (profile.particlesPerTick() <= 0 || client.level == null) {
             return;
         }
         int particleElapsedTicks = state.elapsedTicks()
@@ -30,11 +30,11 @@ final class DissolveParticleEmitter {
         if (segment == null) {
             return;
         }
-        double yaw = Math.toRadians(player.bodyYaw);
-        Vec3d left = new Vec3d(-Math.cos(yaw), 0.0D, -Math.sin(yaw));
-        Vec3d front = new Vec3d(-Math.sin(yaw), 0.0D, Math.cos(yaw));
-        double width = Math.max(0.3D, player.getWidth());
-        double height = Math.max(1.0D, player.getHeight());
+        double yaw = Math.toRadians(player.yBodyRot);
+        Vec3 left = new Vec3(-Math.cos(yaw), 0.0D, -Math.sin(yaw));
+        Vec3 front = new Vec3(-Math.sin(yaw), 0.0D, Math.cos(yaw));
+        double width = Math.max(0.3D, player.getBbWidth());
+        double height = Math.max(1.0D, player.getBbHeight());
 
         for (int i = 0; i < profile.particlesPerTick(); i++) {
             BodyPoint sample = sampleBodyPoint(client, sweep, profile, segment);
@@ -45,19 +45,19 @@ final class DissolveParticleEmitter {
             double bodyY = sample.y();
             double localX = (bodyX - 0.5D) * width * 1.8D;
             double localY = (1.0D - bodyY) * height;
-            Vec3d pos = player.getPos()
+            Vec3 pos = player.position()
                     .add(0.0D, localY, 0.0D)
-                    .add(left.multiply(localX))
-                    .add(front.multiply(width * 0.35D));
-            Vec3d random = new Vec3d(
-                    client.world.random.nextDouble() - 0.5D,
-                    client.world.random.nextDouble() - 0.5D,
-                    client.world.random.nextDouble() - 0.5D
-            ).multiply(profile.particleRandomSpeed());
-            Vec3d velocity = left.multiply(-profile.particleLeftSpeed())
+                    .add(left.scale(localX))
+                    .add(front.scale(width * 0.35D));
+            Vec3 random = new Vec3(
+                    client.level.random.nextDouble() - 0.5D,
+                    client.level.random.nextDouble() - 0.5D,
+                    client.level.random.nextDouble() - 0.5D
+            ).scale(profile.particleRandomSpeed());
+            Vec3 velocity = left.scale(-profile.particleLeftSpeed())
                     .add(0.0D, profile.particleUpSpeed(), 0.0D)
                     .add(random);
-            client.particleManager.addParticle(
+            client.particleEngine.createParticle(
                     ParticleTypes.POOF,
                     pos.x,
                     pos.y,
@@ -69,10 +69,10 @@ final class DissolveParticleEmitter {
         }
     }
 
-    private static BodyPoint sampleBodyPoint(MinecraftClient client, DissolveMaskGenerator.Sweep sweep,
+    private static BodyPoint sampleBodyPoint(Minecraft client, DissolveMaskGenerator.Sweep sweep,
                                              DissolveProfile profile, BodySegment segment) {
-        double t = client.world.random.nextDouble();
-        double edgeJitter = (client.world.random.nextDouble() - 0.5D) * profile.edgeBand() * 2.0D;
+        double t = client.level.random.nextDouble();
+        double edgeJitter = (client.level.random.nextDouble() - 0.5D) * profile.edgeBand() * 2.0D;
         double sampledX = lerp(segment.a().x(), segment.b().x(), t) + sweep.dirX() * edgeJitter;
         double sampledY = lerp(segment.a().y(), segment.b().y(), t) + sweep.dirY() * edgeJitter;
         if (!isInsideBody(sampledX, sampledY)) {

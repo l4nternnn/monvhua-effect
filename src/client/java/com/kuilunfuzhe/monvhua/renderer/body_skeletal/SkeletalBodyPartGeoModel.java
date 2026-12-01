@@ -4,9 +4,6 @@ import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.kuilunfuzhe.monvhua.features.block.body_skeletal.SkeletalBodyPart;
 import com.kuilunfuzhe.monvhua.features.block.body_skeletal.SkeletalBodyPartBlockEntity;
 import com.mojang.authlib.GameProfile;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.component.type.ProfileComponent;
-import net.minecraft.util.Identifier;
 import software.bernie.geckolib.animatable.processing.AnimationState;
 import software.bernie.geckolib.cache.object.GeoBone;
 import software.bernie.geckolib.constant.dataticket.DataTicket;
@@ -14,22 +11,25 @@ import software.bernie.geckolib.model.GeoModel;
 import software.bernie.geckolib.renderer.base.GeoRenderState;
 
 import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.component.ResolvableProfile;
 
 public class SkeletalBodyPartGeoModel<T extends SkeletalBodyPartBlockEntity> extends GeoModel<T> {
     public static final DataTicket<SkeletalBodyPartBlockEntity> BLOCK_ENTITY =
             DataTicket.create("monvhua_skeletal_body_part", SkeletalBodyPartBlockEntity.class);
 
-    private static final Identifier MODEL = Identifier.of(MonvhuaMod.MOD_ID, "skeletal_body");
-    private static final Identifier ANIMATION = Identifier.of(MonvhuaMod.MOD_ID, "skeletal_body");
-    private static final Identifier FALLBACK_TEXTURE = Identifier.of(MonvhuaMod.MOD_ID, "textures/block/torso.png");
+    private static final ResourceLocation MODEL = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "skeletal_body");
+    private static final ResourceLocation ANIMATION = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "skeletal_body");
+    private static final ResourceLocation FALLBACK_TEXTURE = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "textures/block/torso.png");
 
     @Override
-    public Identifier getModelResource(GeoRenderState renderState) {
+    public ResourceLocation getModelResource(GeoRenderState renderState) {
         return MODEL;
     }
 
     @Override
-    public Identifier getTextureResource(GeoRenderState renderState) {
+    public ResourceLocation getTextureResource(GeoRenderState renderState) {
         SkeletalBodyPartBlockEntity entity = renderState.getOrDefaultGeckolibData(BLOCK_ENTITY, null);
         if (entity == null) {
             return FALLBACK_TEXTURE;
@@ -38,7 +38,7 @@ public class SkeletalBodyPartGeoModel<T extends SkeletalBodyPartBlockEntity> ext
     }
 
     @Override
-    public Identifier getAnimationResource(T animatable) {
+    public ResourceLocation getAnimationResource(T animatable) {
         return ANIMATION;
     }
 
@@ -132,25 +132,25 @@ public class SkeletalBodyPartGeoModel<T extends SkeletalBodyPartBlockEntity> ext
         return degrees * ((float) Math.PI / 180.0F);
     }
 
-    private static Identifier getSkinTexture(SkeletalBodyPartBlockEntity entity) {
+    private static ResourceLocation getSkinTexture(SkeletalBodyPartBlockEntity entity) {
         String localSkin = entity.getLocalSkin();
         if (localSkin != null) {
-            return Identifier.of(MonvhuaMod.MOD_ID, "textures/local_skin/" + localSkin + ".png");
+            return ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "textures/local_skin/" + localSkin + ".png");
         }
 
-        ProfileComponent owner = entity.getOwner();
+        ResolvableProfile owner = entity.getOwner();
         if (owner != null && owner.gameProfile() != null) {
             GameProfile profile = owner.gameProfile();
             if (!profile.getProperties().get("textures").isEmpty()) {
-                return MinecraftClient.getInstance().getSkinProvider().getSkinTextures(profile).texture();
+                return Minecraft.getInstance().getSkinManager().getInsecureSkin(profile).texture();
             }
         }
 
         UUID playerUuid = entity.getPlayerUuid();
         if (playerUuid != null) {
-            return MinecraftClient.getInstance()
-                    .getSkinProvider()
-                    .getSkinTextures(new GameProfile(playerUuid, ""))
+            return Minecraft.getInstance()
+                    .getSkinManager()
+                    .getInsecureSkin(new GameProfile(playerUuid, ""))
                     .texture();
         }
 

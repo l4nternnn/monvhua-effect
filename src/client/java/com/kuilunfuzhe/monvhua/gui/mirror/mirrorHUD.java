@@ -2,8 +2,7 @@ package com.kuilunfuzhe.monvhua.gui.mirror;
 
 import com.kuilunfuzhe.monvhua.features.mirror.MirrorClientManager;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.Minecraft;
 
 /**
  * 镜子充能进度条 HUD。
@@ -17,11 +16,11 @@ public class mirrorHUD {
     public static void register() {
         HudRenderCallback.EVENT.register((drawContext, tickDelta) -> {
             if (!MirrorClientManager.isCharging()) return;
-            MinecraftClient client = MinecraftClient.getInstance();
+            Minecraft client = Minecraft.getInstance();
             if (client.player == null) return;
 
-            int screenWidth = drawContext.getScaledWindowWidth();
-            int screenHeight = drawContext.getScaledWindowHeight();
+            int screenWidth = drawContext.guiWidth();
+            int screenHeight = drawContext.guiHeight();
             // 进度条尺寸：宽80px、高5px
             int barWidth = 80;
             int barHeight = 5;
@@ -37,7 +36,7 @@ public class mirrorHUD {
 
             // 充能百分比文字，显示在进度条右侧
             String text = String.format("充能: %d%%", (int) (MirrorClientManager.getChargeRatio() * 100));
-            drawContext.drawText(client.textRenderer, text, x + barWidth + 5, y - 2, 0xFFFFAA, true);
+            drawContext.drawString(client.font, text, x + barWidth + 5, y - 2, 0xFFFFAA, true);
         });
     }
 }

@@ -8,11 +8,11 @@ import com.kuilunfuzhe.monvhua.network.carryentity.CarryTransformPackets;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.Camera;
-import net.minecraft.entity.Entity;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -102,16 +102,16 @@ public final class CarryTransformDebugCommand {
 	private static int sendTransformUpdate(FabricClientCommandSource source, int poseMode, int target, int action, float x, float y, float z, float pitch, float yaw, float roll) {
 		boolean sent = SafeClientNetworking.send(new CarryTransformPackets.UpdateC2S(poseMode, target, action, x, y, z, pitch, yaw, roll));
 		if (!sent) {
-			source.sendFeedback(Text.literal("Unable to send carry transform update to server."));
+			source.sendFeedback(Component.literal("Unable to send carry transform update to server."));
 			return 0;
 		}
-		source.sendFeedback(Text.literal("Carry " + CarryTransformConfig.poseModeName(poseMode) + " " + transformTargetName(target) + " transform update sent to server."));
+		source.sendFeedback(Component.literal("Carry " + CarryTransformConfig.poseModeName(poseMode) + " " + transformTargetName(target) + " transform update sent to server."));
 		return 1;
 	}
 
 	private static int showTransform(FabricClientCommandSource source, int poseMode, int target) {
 		boolean dragPose = CarryTransformConfig.sanitizePoseMode(poseMode) == CarryTransformPackets.POSE_DRAG;
-		source.sendFeedback(Text.literal("Carry " + CarryTransformConfig.poseModeName(poseMode) + " " + transformTargetName(target) + " transform: " + formatCurrentTransform(dragPose, target)));
+		source.sendFeedback(Component.literal("Carry " + CarryTransformConfig.poseModeName(poseMode) + " " + transformTargetName(target) + " transform: " + formatCurrentTransform(dragPose, target)));
 		return 1;
 	}
 
@@ -141,26 +141,26 @@ public final class CarryTransformDebugCommand {
 	}
 
 	private static int dumpCurrentTransform(FabricClientCommandSource source) {
-		MinecraftClient client = MinecraftClient.getInstance();
-		if (client.world == null || client.player == null) {
-			source.sendFeedback(Text.literal("§c当前没有客户端世界或玩家。"));
+		Minecraft client = Minecraft.getInstance();
+		if (client.level == null || client.player == null) {
+			source.sendFeedback(Component.literal("§c当前没有客户端世界或玩家。"));
 			return 0;
 		}
 
 		Entity carried = client.player;
 		if (!CarryPoseClientState.isCarried(carried.getId())) {
-			source.sendFeedback(Text.literal("§c当前玩家不是被抱状态。"));
+			source.sendFeedback(Component.literal("§c当前玩家不是被抱状态。"));
 			return 0;
 		}
 
 		int carrierId = CarryPoseClientState.getPartnerId(carried.getId());
-		Entity carrier = carrierId >= 0 ? client.world.getEntityById(carrierId) : null;
+		Entity carrier = carrierId >= 0 ? client.level.getEntity(carrierId) : null;
 		if (carrier == null) {
-			source.sendFeedback(Text.literal("§c找不到抱人者实体。carrierId=" + carrierId));
+			source.sendFeedback(Component.literal("§c找不到抱人者实体。carrierId=" + carrierId));
 			return 0;
 		}
 
-		float tickProgress = client.getRenderTickCounter().getTickProgress(true);
+		float tickProgress = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		float localYaw = CarriedPlayerViewState.getLocalViewYawDegrees();
 		float localPitch = CarriedPlayerViewState.getLocalViewPitchDegrees();
 
@@ -183,9 +183,9 @@ public final class CarryTransformDebugCommand {
 				localYaw,
 				localPitch
 		);
-		Vec3d expectedCameraPos = CarryAttachedRenderMath.getCarriedCameraHeadWorldPos(carrier, carried, tickProgress);
+		Vec3 expectedCameraPos = CarryAttachedRenderMath.getCarriedCameraHeadWorldPos(carrier, carried, tickProgress);
 
-		Camera camera = client.gameRenderer.getCamera();
+		Camera camera = client.gameRenderer.getMainCamera();
 		String output = formatDebugOutput(
 				client,
 				carried,
@@ -202,13 +202,13 @@ public final class CarryTransformDebugCommand {
 
 		LOGGER.info("{}", output);
 		copyToClipboard(client, output);
-		source.sendFeedback(Text.literal("§a已输出被抱视角/头部 transform 信息到 latest.log，并已复制到剪贴板。"));
-		source.sendFeedback(Text.literal("§7请把剪贴板内容或 latest.log 中 [MONVHUA_CARRY_TRANSFORM_DEBUG] 这一段发给我。"));
+		source.sendFeedback(Component.literal("§a已输出被抱视角/头部 transform 信息到 latest.log，并已复制到剪贴板。"));
+		source.sendFeedback(Component.literal("§7请把剪贴板内容或 latest.log 中 [MONVHUA_CARRY_TRANSFORM_DEBUG] 这一段发给我。"));
 		return 1;
 	}
 
 	private static String formatDebugOutput(
-			MinecraftClient client,
+			Minecraft client,
 			Entity carried,
 			Entity carrier,
 			float tickProgress,
@@ -217,14 +217,14 @@ public final class CarryTransformDebugCommand {
 			CarryAttachedRenderMath.DebugTransform baseHeadTransform,
 			CarryAttachedRenderMath.DebugTransform localViewTransform,
 			CarryAttachedRenderMath.CarriedCameraOrientation expectedOrientation,
-			Vec3d expectedCameraPos,
+			Vec3 expectedCameraPos,
 			Camera camera
 	) {
 		StringBuilder builder = new StringBuilder();
 		builder.append("\n[MONVHUA_CARRY_TRANSFORM_DEBUG]\n");
 		builder.append("tickProgress=").append(f(tickProgress)).append('\n');
-		builder.append("carried.id=").append(carried.getId()).append(" carried.yaw=").append(f(carried.getYaw())).append(" carried.pitch=").append(f(carried.getPitch())).append(" carried.height=").append(f(carried.getHeight())).append('\n');
-		builder.append("carrier.id=").append(carrier.getId()).append(" carrier.yaw=").append(f(carrier.getYaw())).append(" carrier.pitch=").append(f(carrier.getPitch())).append(" carrier.height=").append(f(carrier.getHeight())).append('\n');
+		builder.append("carried.id=").append(carried.getId()).append(" carried.yaw=").append(f(carried.getYRot())).append(" carried.pitch=").append(f(carried.getXRot())).append(" carried.height=").append(f(carried.getBbHeight())).append('\n');
+		builder.append("carrier.id=").append(carrier.getId()).append(" carrier.yaw=").append(f(carrier.getYRot())).append(" carrier.pitch=").append(f(carrier.getXRot())).append(" carrier.height=").append(f(carrier.getBbHeight())).append('\n');
 		builder.append("localViewYawDegrees=").append(f(localYaw)).append(" localViewPitchDegrees=").append(f(localPitch)).append('\n');
 		builder.append('\n');
 		builder.append("tuning.attached=(baseX=").append(f(CarryAttachedRenderMath.ATTACHED_CARRIED_X))
@@ -275,9 +275,9 @@ public final class CarryTransformDebugCommand {
 				.append(", vertical/up=").append(v(expectedOrientation.verticalPlane()))
 				.append(", diagonal/left=").append(v(expectedOrientation.diagonalPlane())).append(")\n");
 		builder.append('\n');
-		builder.append("actualCameraPos=").append(v(camera.getPos())).append('\n');
-		builder.append("actualCameraYawPitch=(yaw=").append(f(camera.getYaw())).append(", pitch=").append(f(camera.getPitch())).append(")\n");
-		builder.append("windowSize=").append(client.getWindow().getWidth()).append('x').append(client.getWindow().getHeight()).append('\n');
+		builder.append("actualCameraPos=").append(v(camera.getPosition())).append('\n');
+		builder.append("actualCameraYawPitch=(yaw=").append(f(camera.getYRot())).append(", pitch=").append(f(camera.getXRot())).append(")\n");
+		builder.append("windowSize=").append(client.getWindow().getScreenWidth()).append('x').append(client.getWindow().getScreenHeight()).append('\n');
 		builder.append("[/MONVHUA_CARRY_TRANSFORM_DEBUG]");
 		return builder.toString();
 	}
@@ -291,8 +291,8 @@ public final class CarryTransformDebugCommand {
 		builder.append(label).append(".matrix=").append(m(transform.matrix())).append('\n');
 	}
 
-	private static void copyToClipboard(MinecraftClient client, String text) {
-		GLFW.glfwSetClipboardString(client.getWindow().getHandle(), text);
+	private static void copyToClipboard(Minecraft client, String text) {
+		GLFW.glfwSetClipboardString(client.getWindow().getWindow(), text);
 	}
 
 	private static String formatSix(float x, float y, float z, float pitch, float yaw, float roll) {
@@ -307,7 +307,7 @@ public final class CarryTransformDebugCommand {
 		return String.format(Locale.ROOT, "%.6f", value);
 	}
 
-	private static String v(Vec3d value) {
+	private static String v(Vec3 value) {
 		return String.format(Locale.ROOT, "(%.6f, %.6f, %.6f)", value.x, value.y, value.z);
 	}
 

@@ -5,11 +5,10 @@ import com.kuilunfuzhe.monvhua.features.activity.UiActivityBubbleStyle;
 import com.kuilunfuzhe.monvhua.features.activity.UiActivityBubbleAvatarCatalog;
 import com.kuilunfuzhe.monvhua.features.activity.UiActivityBubbleAvatarLayout;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
-
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 import java.util.UUID;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -63,10 +62,10 @@ public final class UiActivityPackets {
         }
     }
 
-    public record StateC2S(Activity activity, int contentId) implements CustomPayload {
-        public static final Id<StateC2S> ID = new Id<>(Identifier.of("monvhua", "ui_activity_state_c2s"));
-        public static final PacketCodec<RegistryByteBuf, StateC2S> CODEC =
-                PacketCodec.of(StateC2S::write, StateC2S::new);
+    public record StateC2S(Activity activity, int contentId) implements CustomPacketPayload {
+        public static final Type<StateC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "ui_activity_state_c2s"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, StateC2S> CODEC =
+                StreamCodec.ofMember(StateC2S::write, StateC2S::new);
         private static boolean registered;
 
         public StateC2S {
@@ -74,17 +73,17 @@ public final class UiActivityPackets {
             contentId = Math.max(0, contentId);
         }
 
-        private StateC2S(RegistryByteBuf buf) {
+        private StateC2S(RegistryFriendlyByteBuf buf) {
             this(Activity.fromId(buf.readUnsignedByte()), buf.readVarInt());
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeByte(activity.id());
             buf.writeVarInt(contentId);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -98,10 +97,10 @@ public final class UiActivityPackets {
 
     public record StateS2C(UUID playerUuid, Activity activity, long shownAtGameTime,
                            long effectStartedAtGameTime, int contentId)
-            implements CustomPayload {
-        public static final Id<StateS2C> ID = new Id<>(Identifier.of("monvhua", "ui_activity_state_s2c"));
-        public static final PacketCodec<RegistryByteBuf, StateS2C> CODEC =
-                PacketCodec.of(StateS2C::write, StateS2C::new);
+            implements CustomPacketPayload {
+        public static final Type<StateS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "ui_activity_state_s2c"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, StateS2C> CODEC =
+                StreamCodec.ofMember(StateS2C::write, StateS2C::new);
         private static boolean registered;
 
         public StateS2C {
@@ -109,12 +108,12 @@ public final class UiActivityPackets {
             contentId = Math.max(0, contentId);
         }
 
-        private StateS2C(RegistryByteBuf buf) {
-            this(buf.readUuid(), Activity.fromId(buf.readUnsignedByte()), buf.readLong(), buf.readLong(), buf.readVarInt());
+        private StateS2C(RegistryFriendlyByteBuf buf) {
+            this(buf.readUUID(), Activity.fromId(buf.readUnsignedByte()), buf.readLong(), buf.readLong(), buf.readVarInt());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeUuid(playerUuid);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUUID(playerUuid);
             buf.writeByte(activity.id());
             buf.writeLong(shownAtGameTime);
             buf.writeLong(effectStartedAtGameTime);
@@ -122,7 +121,7 @@ public final class UiActivityPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -134,26 +133,26 @@ public final class UiActivityPackets {
         }
     }
 
-    public record BubbleSizeS2C(float multiplier) implements CustomPayload {
-        public static final Id<BubbleSizeS2C> ID = new Id<>(Identifier.of("monvhua", "ui_activity_bubble_size_s2c"));
-        public static final PacketCodec<RegistryByteBuf, BubbleSizeS2C> CODEC =
-                PacketCodec.of(BubbleSizeS2C::write, BubbleSizeS2C::new);
+    public record BubbleSizeS2C(float multiplier) implements CustomPacketPayload {
+        public static final Type<BubbleSizeS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "ui_activity_bubble_size_s2c"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, BubbleSizeS2C> CODEC =
+                StreamCodec.ofMember(BubbleSizeS2C::write, BubbleSizeS2C::new);
         private static boolean registered;
 
         public BubbleSizeS2C {
             multiplier = UiActivityBubbleSize.sanitize(multiplier);
         }
 
-        private BubbleSizeS2C(RegistryByteBuf buf) {
+        private BubbleSizeS2C(RegistryFriendlyByteBuf buf) {
             this(buf.readFloat());
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeFloat(multiplier);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -165,27 +164,27 @@ public final class UiActivityPackets {
         }
     }
 
-    public record BubbleStyleS2C(int styleId) implements CustomPayload {
-        public static final Id<BubbleStyleS2C> ID = new Id<>(
-                Identifier.of("monvhua", "ui_activity_bubble_style_s2c"));
-        public static final PacketCodec<RegistryByteBuf, BubbleStyleS2C> CODEC =
-                PacketCodec.of(BubbleStyleS2C::write, BubbleStyleS2C::new);
+    public record BubbleStyleS2C(int styleId) implements CustomPacketPayload {
+        public static final Type<BubbleStyleS2C> ID = new Type<>(
+                ResourceLocation.fromNamespaceAndPath("monvhua", "ui_activity_bubble_style_s2c"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, BubbleStyleS2C> CODEC =
+                StreamCodec.ofMember(BubbleStyleS2C::write, BubbleStyleS2C::new);
         private static boolean registered;
 
         public BubbleStyleS2C {
             styleId = UiActivityBubbleStyle.fromId(styleId).ordinal();
         }
 
-        private BubbleStyleS2C(RegistryByteBuf buf) {
+        private BubbleStyleS2C(RegistryFriendlyByteBuf buf) {
             this(buf.readUnsignedByte());
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeByte(styleId);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -197,10 +196,10 @@ public final class UiActivityPackets {
         }
     }
 
-    public record AvatarS2C(UUID playerUuid, int avatarId) implements CustomPayload {
-        public static final Id<AvatarS2C> ID = new Id<>(Identifier.of("monvhua", "ui_activity_avatar_s2c"));
-        public static final PacketCodec<RegistryByteBuf, AvatarS2C> CODEC =
-                PacketCodec.of(AvatarS2C::write, AvatarS2C::new);
+    public record AvatarS2C(UUID playerUuid, int avatarId) implements CustomPacketPayload {
+        public static final Type<AvatarS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "ui_activity_avatar_s2c"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, AvatarS2C> CODEC =
+                StreamCodec.ofMember(AvatarS2C::write, AvatarS2C::new);
         private static boolean registered;
 
         public AvatarS2C {
@@ -208,17 +207,17 @@ public final class UiActivityPackets {
                     ? UiActivityBubbleAvatarCatalog.NONE : avatarId;
         }
 
-        private AvatarS2C(RegistryByteBuf buf) {
-            this(buf.readUuid(), buf.readVarInt());
+        private AvatarS2C(RegistryFriendlyByteBuf buf) {
+            this(buf.readUUID(), buf.readVarInt());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeUuid(playerUuid);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUUID(playerUuid);
             buf.writeVarInt(avatarId);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() { return ID; }
+        public Type<? extends CustomPacketPayload> type() { return ID; }
 
         private static void register() {
             if (!registered) {
@@ -228,15 +227,15 @@ public final class UiActivityPackets {
         }
     }
 
-    public record AvatarLayoutRequestC2S() implements CustomPayload {
-        public static final Id<AvatarLayoutRequestC2S> ID = new Id<>(
-                Identifier.of("monvhua", "ui_activity_avatar_layout_request_c2s"));
-        public static final PacketCodec<RegistryByteBuf, AvatarLayoutRequestC2S> CODEC =
-                PacketCodec.of((packet, buf) -> {}, buf -> new AvatarLayoutRequestC2S());
+    public record AvatarLayoutRequestC2S() implements CustomPacketPayload {
+        public static final Type<AvatarLayoutRequestC2S> ID = new Type<>(
+                ResourceLocation.fromNamespaceAndPath("monvhua", "ui_activity_avatar_layout_request_c2s"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, AvatarLayoutRequestC2S> CODEC =
+                StreamCodec.ofMember((packet, buf) -> {}, buf -> new AvatarLayoutRequestC2S());
         private static boolean registered;
 
         @Override
-        public Id<? extends CustomPayload> getId() { return ID; }
+        public Type<? extends CustomPacketPayload> type() { return ID; }
 
         private static void register() {
             if (!registered) {
@@ -247,11 +246,11 @@ public final class UiActivityPackets {
     }
 
     public record AvatarLayoutUpdateC2S(int avatarId, float centerX, float centerY, float scale)
-            implements CustomPayload {
-        public static final Id<AvatarLayoutUpdateC2S> ID = new Id<>(
-                Identifier.of("monvhua", "ui_activity_avatar_layout_update_c2s"));
-        public static final PacketCodec<RegistryByteBuf, AvatarLayoutUpdateC2S> CODEC =
-                PacketCodec.of(AvatarLayoutUpdateC2S::write, AvatarLayoutUpdateC2S::new);
+            implements CustomPacketPayload {
+        public static final Type<AvatarLayoutUpdateC2S> ID = new Type<>(
+                ResourceLocation.fromNamespaceAndPath("monvhua", "ui_activity_avatar_layout_update_c2s"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, AvatarLayoutUpdateC2S> CODEC =
+                StreamCodec.ofMember(AvatarLayoutUpdateC2S::write, AvatarLayoutUpdateC2S::new);
         private static boolean registered;
 
         public AvatarLayoutUpdateC2S {
@@ -260,11 +259,11 @@ public final class UiActivityPackets {
             scale = finite(scale);
         }
 
-        private AvatarLayoutUpdateC2S(RegistryByteBuf buf) {
+        private AvatarLayoutUpdateC2S(RegistryFriendlyByteBuf buf) {
             this(buf.readVarInt(), buf.readFloat(), buf.readFloat(), buf.readFloat());
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeVarInt(avatarId);
             buf.writeFloat(centerX);
             buf.writeFloat(centerY);
@@ -274,7 +273,7 @@ public final class UiActivityPackets {
         private static float finite(float value) { return Float.isFinite(value) ? value : 0.0F; }
 
         @Override
-        public Id<? extends CustomPayload> getId() { return ID; }
+        public Type<? extends CustomPacketPayload> type() { return ID; }
 
         private static void register() {
             if (!registered) {
@@ -285,11 +284,11 @@ public final class UiActivityPackets {
     }
 
     public record AvatarLayoutStateS2C(Map<Integer, UiActivityBubbleAvatarLayout> layouts)
-            implements CustomPayload {
-        public static final Id<AvatarLayoutStateS2C> ID = new Id<>(
-                Identifier.of("monvhua", "ui_activity_avatar_layout_state_s2c"));
-        public static final PacketCodec<RegistryByteBuf, AvatarLayoutStateS2C> CODEC =
-                PacketCodec.of(AvatarLayoutStateS2C::write, AvatarLayoutStateS2C::new);
+            implements CustomPacketPayload {
+        public static final Type<AvatarLayoutStateS2C> ID = new Type<>(
+                ResourceLocation.fromNamespaceAndPath("monvhua", "ui_activity_avatar_layout_state_s2c"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, AvatarLayoutStateS2C> CODEC =
+                StreamCodec.ofMember(AvatarLayoutStateS2C::write, AvatarLayoutStateS2C::new);
         private static boolean registered;
 
         public AvatarLayoutStateS2C {
@@ -306,11 +305,11 @@ public final class UiActivityPackets {
             layouts = Map.copyOf(copy);
         }
 
-        private AvatarLayoutStateS2C(RegistryByteBuf buf) {
+        private AvatarLayoutStateS2C(RegistryFriendlyByteBuf buf) {
             this(readLayouts(buf));
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             // The catalog is data-driven; keep the cap well above the normal
             // list size so newly added avatars are not silently omitted.
             int count = Math.min(layouts.size(), 128);
@@ -326,7 +325,7 @@ public final class UiActivityPackets {
             }
         }
 
-        private static Map<Integer, UiActivityBubbleAvatarLayout> readLayouts(RegistryByteBuf buf) {
+        private static Map<Integer, UiActivityBubbleAvatarLayout> readLayouts(RegistryFriendlyByteBuf buf) {
             int count = Math.min(buf.readVarInt(), 128);
             Map<Integer, UiActivityBubbleAvatarLayout> result = new LinkedHashMap<>();
             for (int i = 0; i < count; i++) {
@@ -342,7 +341,7 @@ public final class UiActivityPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() { return ID; }
+        public Type<? extends CustomPacketPayload> type() { return ID; }
 
         private static void register() {
             if (!registered) {
@@ -352,27 +351,27 @@ public final class UiActivityPackets {
         }
     }
 
-    public record BubbleStyleUpdateC2S(int styleId) implements CustomPayload {
-        public static final Id<BubbleStyleUpdateC2S> ID = new Id<>(
-                Identifier.of("monvhua", "ui_activity_bubble_style_update_c2s"));
-        public static final PacketCodec<RegistryByteBuf, BubbleStyleUpdateC2S> CODEC =
-                PacketCodec.of(BubbleStyleUpdateC2S::write, BubbleStyleUpdateC2S::new);
+    public record BubbleStyleUpdateC2S(int styleId) implements CustomPacketPayload {
+        public static final Type<BubbleStyleUpdateC2S> ID = new Type<>(
+                ResourceLocation.fromNamespaceAndPath("monvhua", "ui_activity_bubble_style_update_c2s"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, BubbleStyleUpdateC2S> CODEC =
+                StreamCodec.ofMember(BubbleStyleUpdateC2S::write, BubbleStyleUpdateC2S::new);
         private static boolean registered;
 
         public BubbleStyleUpdateC2S {
             styleId = UiActivityBubbleStyle.fromId(styleId).ordinal();
         }
 
-        private BubbleStyleUpdateC2S(RegistryByteBuf buf) {
+        private BubbleStyleUpdateC2S(RegistryFriendlyByteBuf buf) {
             this(buf.readUnsignedByte());
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeByte(styleId);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() { return ID; }
+        public Type<? extends CustomPacketPayload> type() { return ID; }
 
         private static void register() {
             if (!registered) {

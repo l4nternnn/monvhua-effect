@@ -5,8 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.util.Identifier;
-
+import net.minecraft.resources.ResourceLocation;
 import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -92,12 +91,12 @@ public final class UiActivityBubbleAvatarCatalog {
         return key(legacyId);
     }
 
-    public static Identifier textureId(String key) {
+    public static ResourceLocation textureId(String key) {
         Definition definition = definition(key);
         return definition == null ? null : definition.texture();
     }
 
-    public static Identifier textureId(int legacyId) {
+    public static ResourceLocation textureId(int legacyId) {
         return textureId(key(legacyId));
     }
 
@@ -201,7 +200,7 @@ public final class UiActivityBubbleAvatarCatalog {
 
     private static Definition parse(JsonObject object) {
         String key = normalize(string(object, "key", ""));
-        Identifier texture = parseIdentifier(string(object, "texture", ""));
+        ResourceLocation texture = parseIdentifier(string(object, "texture", ""));
         if (key.isEmpty() || texture == null) return null;
         Mode mode = "pixel".equalsIgnoreCase(string(object, "mode", "smooth"))
                 ? Mode.PIXEL : Mode.SMOOTH;
@@ -215,7 +214,7 @@ public final class UiActivityBubbleAvatarCatalog {
 
     private static void addFallback(Map<String, Definition> definitions, String key, String path,
                                     Mode mode, float aspect, float x, float y, float scale, int priority) {
-        definitions.put(key, new Definition(key, Identifier.of("monvhua", path), mode, aspect, x, y, scale, priority,
+        definitions.put(key, new Definition(key, ResourceLocation.fromNamespaceAndPath("monvhua", path), mode, aspect, x, y, scale, priority,
                 stableId(key)));
     }
 
@@ -231,12 +230,12 @@ public final class UiActivityBubbleAvatarCatalog {
         return id < 4 ? id + 4 : id;
     }
 
-    private static Identifier parseIdentifier(String value) {
+    private static ResourceLocation parseIdentifier(String value) {
         try {
             if (value == null || value.isBlank()) return null;
             int separator = value.indexOf(':');
-            return separator < 0 ? Identifier.of("monvhua", value)
-                    : Identifier.of(value.substring(0, separator), value.substring(separator + 1));
+            return separator < 0 ? ResourceLocation.fromNamespaceAndPath("monvhua", value)
+                    : ResourceLocation.fromNamespaceAndPath(value.substring(0, separator), value.substring(separator + 1));
         } catch (Exception ignored) {
             return null;
         }
@@ -257,7 +256,7 @@ public final class UiActivityBubbleAvatarCatalog {
 
     public enum Mode { SMOOTH, PIXEL }
 
-    public record Definition(String key, Identifier texture, Mode mode, float aspect,
+    public record Definition(String key, ResourceLocation texture, Mode mode, float aspect,
                              float defaultCenterX, float defaultCenterY,
                              float defaultScale, int priority, int id) {
     }

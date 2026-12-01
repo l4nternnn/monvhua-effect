@@ -2,7 +2,7 @@ package com.kuilunfuzhe.monvhua.features.daynight;
 
 import com.google.gson.*;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.WorldSavePath;
+import net.minecraft.world.level.storage.LevelResource;
 import java.io.IOException;
 import java.nio.file.*;
 
@@ -13,7 +13,7 @@ public final class DayNightState {
     public DayNightConfig savedConfig=config;
     public long revision;
     public DayNightController clock=new DayNightController();
-    private static Path path(MinecraftServer server) { return server.getSavePath(WorldSavePath.ROOT).resolve("data/monvhua_daynight.json"); }
+    private static Path path(MinecraftServer server) { return server.getWorldPath(LevelResource.ROOT).resolve("data/monvhua_daynight.json"); }
     public DayNightState copy() {
         DayNightState next=new DayNightState();next.config=config;next.savedConfig=savedConfig;
         next.revision=revision;next.clock=clock;return next;

@@ -22,12 +22,12 @@ import com.kuilunfuzhe.monvhua.network.gazeguidance.RequestConfigC2SPacket;
 import com.kuilunfuzhe.monvhua.network.gazeguidance.UpdateConfigC2SPacket;
 import com.kuilunfuzhe.monvhua.network.general_stage.GeneralStagePackets.GlobalConfigS2C;
 import com.kuilunfuzhe.monvhua.network.general_stage.GeneralStagePackets.RequestGlobalConfigC2S;
-import com.kuilunfuzhe.monvhua.network.gravity.GravityPackets;
+import com.kuilunfuzhe.monvhua.features.gravity.network.GravityPackets;
 import com.kuilunfuzhe.monvhua.network.imitate.RequestImitateConfigC2SPacket;
 import com.kuilunfuzhe.monvhua.network.imitate.UpdateImitateConfigC2SPacket;
 import com.kuilunfuzhe.monvhua.network.injured_and_bleeding.InjuredBleedingPackets;
 import com.kuilunfuzhe.monvhua.network.mirror.MirrorPackets;
-import com.kuilunfuzhe.monvhua.network.paint.PaintOverlayPackets;
+import com.kuilunfuzhe.monvhua.features.paint.network.PaintOverlayPackets;
 import com.kuilunfuzhe.monvhua.network.plant.PlantMagicPackets;
 import com.kuilunfuzhe.monvhua.network.secret.SecretPackets;
 import com.kuilunfuzhe.monvhua.network.through.RequestThroughConfigC2SPacket;
@@ -55,11 +55,10 @@ import icyllis.modernui.widget.ScrollView;
 import icyllis.modernui.widget.TextView;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.registry.Registries;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import org.lwjgl.glfw.GLFW;
 
 import java.io.IOException;
@@ -100,7 +99,7 @@ public final class CombinedConfigScreen {
     public static void open() {
         ensureDefaults();
         requestAllConfigs();
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client != null) {
             client.execute(() -> client.setScreen(MuiModApi.get().createScreen(new CombinedConfigFragment(), NON_PAUSING_CALLBACK)));
         }
@@ -463,22 +462,22 @@ public final class CombinedConfigScreen {
             buildStageRange(rightPanel);
             addDivider(rightPanel);
             Button textArea = button(getContext(), "文字区域界面");
-            textArea.setOnClickListener(v -> TextAreaHudClient.openEditorAfterWorldFrame(MinecraftClient.getInstance().currentScreen));
+            textArea.setOnClickListener(v -> TextAreaHudClient.openEditorAfterWorldFrame(Minecraft.getInstance().screen));
             rightPanel.addView(textArea, blockParams());
             addDivider(rightPanel);
             addRightConfigButton("绘制配置", ConfigType.PAINT, false);
             addRightConfigButton("受伤血迹配置", currentType, true);
             addRightConfigButton("消散配置", ConfigType.DISSOLVE, false);
             Button playerArchive = button(getContext(), "玩家存档");
-            playerArchive.setOnClickListener(v -> HotBackpackSaveClient.openAfterWorldFrame(MinecraftClient.getInstance().currentScreen));
+            playerArchive.setOnClickListener(v -> HotBackpackSaveClient.openAfterWorldFrame(Minecraft.getInstance().screen));
             rightPanel.addView(playerArchive, blockParams());
             Button avatarConfig = button(getContext(), "头像气泡配置");
             avatarConfig.setOnClickListener(v -> UiActivityBubbleAvatarConfigScreen.open(
-                    MinecraftClient.getInstance().currentScreen));
+                    Minecraft.getInstance().screen));
             rightPanel.addView(avatarConfig, blockParams());
             Button dayNightConfig = button(getContext(), "昼夜时长设置");
             dayNightConfig.setOnClickListener(v -> com.kuilunfuzhe.monvhua.features.daynight.DayNightConfigScreen.open(
-                    MinecraftClient.getInstance().currentScreen));
+                    Minecraft.getInstance().screen));
             rightPanel.addView(dayNightConfig, blockParams());
             rebuilding = false;
         }
@@ -824,8 +823,8 @@ public final class CombinedConfigScreen {
             if (open >= 0 && equals >= open && equals >= text.lastIndexOf(',')) {
                 String key = selectorKeyBeforeEquals(text, equals);
                 if ("type".equals(key)) {
-                    return Registries.ENTITY_TYPE.getIds().stream()
-                            .map(Identifier::toString)
+                    return BuiltInRegistries.ENTITY_TYPE.keySet().stream()
+                            .map(ResourceLocation::toString)
                             .filter(id -> id.startsWith(prefix) || id.startsWith("minecraft:" + prefix))
                             .sorted(Comparator.naturalOrder())
                             .limit(16)
@@ -1204,13 +1203,13 @@ public final class CombinedConfigScreen {
         }
 
         private void message(String text) {
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client.player != null) client.player.sendMessage(Text.literal("§a" + text), true);
+            Minecraft client = Minecraft.getInstance();
+            if (client.player != null) client.player.displayClientMessage(Component.literal("§a" + text), true);
         }
 
         private void invalid() {
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client.player != null) client.player.sendMessage(Text.literal("§c请输入有效数字"), true);
+            Minecraft client = Minecraft.getInstance();
+            if (client.player != null) client.player.displayClientMessage(Component.literal("§c请输入有效数字"), true);
         }
 
         private record SelectorPreview(String summary, String error) {

@@ -2,22 +2,21 @@ package com.kuilunfuzhe.monvhua.features.paint;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import net.minecraft.datafixer.DataFixTypes;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.PersistentState;
-import net.minecraft.world.PersistentStateType;
-
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.datafix.DataFixTypes;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
 
-public class PaintOverlayStore extends PersistentState {
+public class PaintOverlayStore extends SavedData {
     /** Original paint pixels are subdivided into this many independently paintable cells per axis. */
     public static final int BASE_SIZE = 16;
     public static final int SUBDIVISION = 4;
@@ -32,7 +31,7 @@ public class PaintOverlayStore extends PersistentState {
     ).apply(instance, StoredFace::new));
     public static final Codec<PaintOverlayStore> CODEC = STORED_FACE_CODEC.listOf()
             .xmap(PaintOverlayStore::new, PaintOverlayStore::toStoredFaces);
-    public static final PersistentStateType<PaintOverlayStore> TYPE = new PersistentStateType<>(
+    public static final SavedDataType<PaintOverlayStore> TYPE = new SavedDataType<>(
             "monvhua_paint_overlays",
             PaintOverlayStore::new,
             CODEC,
@@ -46,7 +45,7 @@ public class PaintOverlayStore extends PersistentState {
     private final Map<FaceKey,Long> faceRevisions = new HashMap<>();
     private long nextFaceRevision=1;
     public long faceRevision(BlockPos pos,Direction face){var key=new FaceKey(pos,face);return faceRevisions.getOrDefault(key,faces.containsKey(key)?1L:0L);}
-    private void changed(FaceKey key){if(faces.containsKey(key))faceRevisions.put(key,++nextFaceRevision);else faceRevisions.remove(key);markDirty();}
+    private void changed(FaceKey key){if(faces.containsKey(key))faceRevisions.put(key,++nextFaceRevision);else faceRevisions.remove(key);setDirty();}
 
     public PaintOverlayStore() {
     }
@@ -62,8 +61,8 @@ public class PaintOverlayStore extends PersistentState {
         }
     }
 
-    public static PaintOverlayStore get(ServerWorld world) {
-        return world.getPersistentStateManager().getOrCreate(TYPE);
+    public static PaintOverlayStore get(ServerLevel world) {
+        return world.getDataStorage().computeIfAbsent(TYPE);
     }
 
     public int[] getPixels(BlockPos pos, Direction face) {
@@ -73,7 +72,7 @@ public class PaintOverlayStore extends PersistentState {
 
     public boolean setPixels(BlockPos pos, Direction face, int[] source) {
         int[] pixels = normalizeInputPixels(source);
-        FaceKey key = new FaceKey(pos.toImmutable(), face);
+        FaceKey key = new FaceKey(pos.immutable(), face);
         if (!hasPixels(pixels)) {
             return clearFace(pos, face);
         }
@@ -91,7 +90,7 @@ public class PaintOverlayStore extends PersistentState {
         if (!isInside(x, y)) {
             return false;
         }
-        FaceKey key = new FaceKey(pos.toImmutable(), face);
+        FaceKey key = new FaceKey(pos.immutable(), face);
         int[] pixels = faces.computeIfAbsent(key, ignored -> new int[FACE_PIXELS]);
         int index = y * SIZE + x;
         if (pixels[index] == color) {
@@ -225,13 +224,13 @@ public class PaintOverlayStore extends PersistentState {
 
     public record FaceKey(BlockPos pos, Direction face) {
         public FaceKey {
-            pos = pos.toImmutable();
+            pos = pos.immutable();
         }
     }
 
     public record StoredFace(BlockPos pos, Direction face, int gridSize, int[] pixels) {
         public StoredFace {
-            pos = pos.toImmutable();
+            pos = pos.immutable();
             gridSize = gridSize > 0 ? gridSize : inferGridSize(pixels);
             pixels = pixels == null ? new int[0] : Arrays.copyOf(pixels, pixels.length);
         }

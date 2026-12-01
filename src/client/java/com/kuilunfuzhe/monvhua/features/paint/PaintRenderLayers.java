@@ -1,16 +1,16 @@
 package com.kuilunfuzhe.monvhua.features.paint;
 
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.resources.ResourceLocation;
 
 public final class PaintRenderLayers {
-    private static final Identifier WHITE_TEXTURE = Identifier.ofVanilla("textures/block/white_concrete.png");
-    private static final RenderLayer PAINT_OVERLAY = RenderLayer.getEntityTranslucent(WHITE_TEXTURE);
+    private static final ResourceLocation WHITE_TEXTURE = ResourceLocation.withDefaultNamespace("textures/block/white_concrete.png");
+    private static final RenderType PAINT_OVERLAY = RenderType.entityTranslucent(WHITE_TEXTURE);
 
     private PaintRenderLayers() {
     }
 
-    public static RenderLayer paintOverlay() {
+    public static RenderType paintOverlay() {
         return PAINT_OVERLAY;
     }
 }

@@ -1,20 +1,20 @@
 package com.kuilunfuzhe.monvhua.features.paint;
 
 import com.mojang.serialization.Codec;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import com.kuilunfuzhe.monvhua.item.config.PaintConfig;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.network.listener.ClientPlayPacketListener;
-import net.minecraft.network.packet.Packet;
-import net.minecraft.network.packet.s2c.play.BlockEntityUpdateS2CPacket;
-import net.minecraft.registry.RegistryWrapper;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.storage.ReadView;
-import net.minecraft.storage.WriteView;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.world.World;
 
 public class PaintBucketBlockEntity extends BlockEntity {
     private int color = 0xFFFFFF;
@@ -87,22 +87,22 @@ public class PaintBucketBlockEntity extends BlockEntity {
             return;
         }
         brushLoadDay = state.day();
-        brushLoadsToday = MathHelper.clamp(state.loadsToday(), 0, PaintConfig.getInstance().bucketBrushLoads);
+        brushLoadsToday = Mth.clamp(state.loadsToday(), 0, PaintConfig.getInstance().bucketBrushLoads);
         refreshBrushLoadDay();
         sync();
     }
 
-    public static void tick(World world, BlockPos pos, BlockState state, PaintBucketBlockEntity bucket) {
-        if (!world.isClient()) {
+    public static void tick(Level world, BlockPos pos, BlockState state, PaintBucketBlockEntity bucket) {
+        if (!world.isClientSide()) {
             bucket.refreshBrushLoadDay();
         }
     }
 
     private boolean refreshBrushLoadDay() {
-        if (world == null) {
+        if (level == null) {
             return false;
         }
-        long day = world.getTimeOfDay() / 24000L;
+        long day = level.getDayTime() / 24000L;
         if (day != brushLoadDay) {
             brushLoadDay = day;
             brushLoadsToday = 0;
@@ -113,38 +113,38 @@ public class PaintBucketBlockEntity extends BlockEntity {
     }
 
     private void sync() {
-        markDirty();
-        if (world instanceof ServerWorld serverWorld) {
-            serverWorld.getChunkManager().markForUpdate(pos);
+        setChanged();
+        if (level instanceof ServerLevel serverWorld) {
+            serverWorld.getChunkSource().blockChanged(worldPosition);
         }
     }
 
     @Override
-    public Packet<ClientPlayPacketListener> toUpdatePacket() {
-        return BlockEntityUpdateS2CPacket.create(this);
+    public Packet<ClientGamePacketListener> getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this);
     }
 
     @Override
-    public NbtCompound toInitialChunkDataNbt(RegistryWrapper.WrapperLookup registries) {
-        return createNbt(registries);
+    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        return saveWithoutMetadata(registries);
     }
 
     @Override
-    protected void readData(ReadView view) {
-        super.readData(view);
+    protected void loadAdditional(ValueInput view) {
+        super.loadAdditional(view);
         color = view.read("color", Codec.INT).orElse(0xFFFFFF) & 0xFFFFFF;
-        filled = view.getBoolean("filled", false);
+        filled = view.getBooleanOr("filled", false);
         brushLoadDay = view.read("brush_load_day", Codec.LONG).orElse(Long.MIN_VALUE);
         brushLoadsToday = view.read("brush_loads_today", Codec.INT).orElse(0);
     }
 
     @Override
-    protected void writeData(WriteView view) {
-        super.writeData(view);
-        view.put("color", Codec.INT, color & 0xFFFFFF);
+    protected void saveAdditional(ValueOutput view) {
+        super.saveAdditional(view);
+        view.store("color", Codec.INT, color & 0xFFFFFF);
         view.putBoolean("filled", filled);
-        view.put("brush_load_day", Codec.LONG, brushLoadDay);
-        view.put("brush_loads_today", Codec.INT, brushLoadsToday);
+        view.store("brush_load_day", Codec.LONG, brushLoadDay);
+        view.store("brush_loads_today", Codec.INT, brushLoadsToday);
     }
 
     public record BrushLoadState(long day, int loadsToday) {

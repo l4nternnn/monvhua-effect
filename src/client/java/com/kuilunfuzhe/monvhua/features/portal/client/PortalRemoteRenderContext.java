@@ -2,10 +2,9 @@ package com.kuilunfuzhe.monvhua.features.portal.client;
 
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.kuilunfuzhe.monvhua.features.portal.PortalViewConfig;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.util.math.BlockPos;
-
 import java.util.concurrent.atomic.AtomicBoolean;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 
 public final class PortalRemoteRenderContext {
     private static final ThreadLocal<Boolean> PORTAL_PASS = ThreadLocal.withInitial(() -> false);
@@ -91,17 +90,17 @@ public final class PortalRemoteRenderContext {
         }
         lastPassContextLogTick = tick;
         lastPassContextLogSource = sourcePos;
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         MonvhuaMod.LOGGER.info(
                 "[Monvhua] Portal pass context begin: source={} thread={} {}",
                 sourcePos,
                 Thread.currentThread().getName(),
-                context.debugSummary(client.world)
+                context.debugSummary(client.level)
         );
     }
 
     private static int clientTick() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        return client.player == null ? 0 : client.player.age;
+        Minecraft client = Minecraft.getInstance();
+        return client.player == null ? 0 : client.player.tickCount;
     }
 }

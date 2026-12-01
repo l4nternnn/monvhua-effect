@@ -2,11 +2,11 @@ package com.kuilunfuzhe.monvhua.mixin.gravity;
 
 import com.kuilunfuzhe.monvhua.features.gravity.SurfaceGravityClientEngine;
 import com.kuilunfuzhe.monvhua.features.possession.PossessionClient;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.GameRenderer;
-import net.minecraft.entity.Entity;
-import net.minecraft.util.hit.EntityHitResult;
-import net.minecraft.util.hit.HitResult;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -18,21 +18,21 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class GravityCrosshairTargetMixin {
     @Shadow
     @Final
-    private MinecraftClient client;
+    private Minecraft minecraft;
 
-    @Inject(method = "updateCrosshairTarget", at = @At("RETURN"))
+    @Inject(method = "pick(F)V", at = @At("RETURN"))
     private void monvhua$updateSurfaceGravityCrosshairTarget(float tickProgress, CallbackInfo ci) {
         if (PossessionClient.isActive()
-                || client.player == null
-                || !SurfaceGravityClientEngine.isActive(client.player)) {
+                || minecraft.player == null
+                || !SurfaceGravityClientEngine.isActive(minecraft.player)) {
             return;
         }
-        HitResult hit = SurfaceGravityClientEngine.raycast(client, tickProgress);
+        HitResult hit = SurfaceGravityClientEngine.raycast(minecraft, tickProgress);
         if (hit == null) {
             return;
         }
-        client.crosshairTarget = hit;
+        minecraft.hitResult = hit;
         Entity target = hit instanceof EntityHitResult entityHit ? entityHit.getEntity() : null;
-        client.targetedEntity = target;
+        minecraft.crosshairPickEntity = target;
     }
 }

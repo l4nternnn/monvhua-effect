@@ -1,11 +1,11 @@
 package com.kuilunfuzhe.monvhua.features.carryentity;
 
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -84,13 +84,13 @@ public final class CarryAttachedRenderMath {
 		return CarryPoseTuning.HEAD_ROLL + CarryPoseTuning.CUSTOM_HEAD_ROLL;
 	}
 
-	public static void applyAttachedTransform(MatrixStack matrices) {
+	public static void applyAttachedTransform(PoseStack matrices) {
 		applyAttachedTransform(matrices, null, null);
 	}
 
-	public static void applyAttachedTransform(MatrixStack matrices, Entity carrier, Entity carried) {
+	public static void applyAttachedTransform(PoseStack matrices, Entity carrier, Entity carried) {
 		matrices.translate(getAttachedCarriedX(carrier, carried), getAttachedCarriedY(carrier, carried), ATTACHED_CARRIED_Z);
-		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(ATTACHED_CARRIED_YAW_DEGREES));
+		matrices.mulPose(Axis.YP.rotationDegrees(ATTACHED_CARRIED_YAW_DEGREES));
 		applyCarriedPoseAdjustment(matrices, isDragCarried(carried));
 	}
 
@@ -119,29 +119,29 @@ public final class CarryAttachedRenderMath {
 	}
 
 	private static float getEntityHeightScale(Entity entity) {
-		float height = entity.getHeight();
+		float height = entity.getBbHeight();
 		if (height <= 0.0F) {
 			return 1.0F;
 		}
 		return height / REFERENCE_PLAYER_HEIGHT;
 	}
 
-	public static Vec3d getAttachedBaseWorldPos(Entity carrier, float tickProgress) {
+	public static Vec3 getAttachedBaseWorldPos(Entity carrier, float tickProgress) {
 		return getAttachedBaseWorldPos(carrier, null, tickProgress);
 	}
 
-	public static Vec3d getAttachedBaseWorldPos(Entity carrier, Entity carried, float tickProgress) {
-		MatrixStack matrices = createCarrierWorldMatrix(carrier, tickProgress);
+	public static Vec3 getAttachedBaseWorldPos(Entity carrier, Entity carried, float tickProgress) {
+		PoseStack matrices = createCarrierWorldMatrix(carrier, tickProgress);
 		applyAttachedTransform(matrices, carrier, carried);
 		return transformLocalPoint(matrices, 0.0F, 0.0F, 0.0F);
 	}
 
-	public static Vec3d getCarriedCameraHeadWorldPos(Entity carrier, float tickProgress) {
+	public static Vec3 getCarriedCameraHeadWorldPos(Entity carrier, float tickProgress) {
 		return getCarriedCameraHeadWorldPos(carrier, null, tickProgress);
 	}
 
-	public static Vec3d getCarriedCameraHeadWorldPos(Entity carrier, Entity carried, float tickProgress) {
-		MatrixStack matrices = createCarrierWorldMatrix(carrier, tickProgress);
+	public static Vec3 getCarriedCameraHeadWorldPos(Entity carrier, Entity carried, float tickProgress) {
+		PoseStack matrices = createCarrierWorldMatrix(carrier, tickProgress);
 		applyAttachedTransform(matrices, carrier, carried);
 		applyCarriedModelHorizontalTransform(matrices, 1.0F, isDragCarried(carried));
 		boolean dragPose = isDragCarried(carried);
@@ -162,15 +162,15 @@ public final class CarryAttachedRenderMath {
 	}
 
 	public static CarriedCameraOrientation getCarriedLocalViewCameraOrientation(Entity carrier, Entity carried, float tickProgress, float localYawDegrees, float localPitchDegrees) {
-		MatrixStack matrices = createConfiguredCarriedViewMatrix(carrier, carried, tickProgress, localYawDegrees, localPitchDegrees);
+		PoseStack matrices = createConfiguredCarriedViewMatrix(carrier, carried, tickProgress, localYawDegrees, localPitchDegrees);
 		Vector3f modelForward = transformLocalDirection(matrices, 0.0F, 0.0F, -1.0F);
 
-		Quaternionf rotation = new Matrix4f(matrices.peek().getPositionMatrix())
+		Quaternionf rotation = new Matrix4f(matrices.last().pose())
 				.getUnnormalizedRotation(new Quaternionf())
 				.normalize();
 
 		float yaw = (float) Math.toDegrees(Math.atan2(-modelForward.x, modelForward.z));
-		float horizontalLength = MathHelper.sqrt(modelForward.x * modelForward.x + modelForward.z * modelForward.z);
+		float horizontalLength = Mth.sqrt(modelForward.x * modelForward.x + modelForward.z * modelForward.z);
 		float pitch = (float) Math.toDegrees(Math.atan2(-modelForward.y, horizontalLength));
 		Vector3f horizontalPlane = new Vector3f(CAMERA_LOCAL_FORWARD).rotate(rotation).normalize();
 		Vector3f verticalPlane = new Vector3f(CAMERA_LOCAL_UP).rotate(rotation).normalize();
@@ -210,11 +210,11 @@ public final class CarryAttachedRenderMath {
 		));
 	}
 
-	private static MatrixStack createConfiguredCarriedViewMatrix(Entity carrier, float tickProgress, float localYawDegrees, float localPitchDegrees) {
+	private static PoseStack createConfiguredCarriedViewMatrix(Entity carrier, float tickProgress, float localYawDegrees, float localPitchDegrees) {
 		return createConfiguredCarriedViewMatrix(carrier, null, tickProgress, localYawDegrees, localPitchDegrees);
 	}
 
-	private static MatrixStack createConfiguredCarriedViewMatrix(Entity carrier, Entity carried, float tickProgress, float localYawDegrees, float localPitchDegrees) {
+	private static PoseStack createConfiguredCarriedViewMatrix(Entity carrier, Entity carried, float tickProgress, float localYawDegrees, float localPitchDegrees) {
 		float baseHeadYaw = getCarriedBaseHeadYaw(carried);
 		float baseHeadPitch = getCarriedBaseHeadPitch(carried);
 		float baseHeadRoll = getCarriedBaseHeadRoll(carried);
@@ -237,11 +237,11 @@ public final class CarryAttachedRenderMath {
 	}
 
 	public static CarriedHeadWorldRotation getCarriedHeadWorldRotation(Entity carrier, Entity carried, float tickProgress, float headYawRadians, float headPitchRadians, float headRollRadians) {
-		MatrixStack matrices = createCarriedHeadParentMatrix(carrier, carried, tickProgress);
+		PoseStack matrices = createCarriedHeadParentMatrix(carrier, carried, tickProgress);
 		applyModelPartRotation(matrices, headPitchRadians, headYawRadians, headRollRadians);
 		Vector3f forward = transformLocalDirection(matrices, 0.0F, 0.0F, -1.0F);
 		float yaw = (float) Math.toDegrees(Math.atan2(-forward.x, forward.z));
-		float horizontalLength = MathHelper.sqrt(forward.x * forward.x + forward.z * forward.z);
+		float horizontalLength = Mth.sqrt(forward.x * forward.x + forward.z * forward.z);
 		float pitch = (float) Math.toDegrees(Math.atan2(-forward.y, horizontalLength));
 		return new CarriedHeadWorldRotation(yaw, pitch);
 	}
@@ -259,11 +259,11 @@ public final class CarryAttachedRenderMath {
 				baseHeadYawRadians,
 				baseHeadPitchRadians,
 				baseHeadRollRadians
-		).peek().getPositionMatrix()).invert();
+		).last().pose()).invert();
 		Vector4f localForward4 = inverseBaseHeadMatrix.transform(worldForward);
 		Vector3f localForward = new Vector3f(localForward4.x, localForward4.y, localForward4.z).normalize();
 		float yawDegrees = (float) Math.toDegrees(Math.atan2(localForward.x, localForward.z));
-		float localHorizontalLength = MathHelper.sqrt(localForward.x * localForward.x + localForward.z * localForward.z);
+		float localHorizontalLength = Mth.sqrt(localForward.x * localForward.x + localForward.z * localForward.z);
 		float pitchDegrees = (float) Math.toDegrees(Math.atan2(localForward.y, localHorizontalLength));
 		return new HeadViewOffset(yawDegrees, pitchDegrees);
 	}
@@ -283,12 +283,12 @@ public final class CarryAttachedRenderMath {
 				baseHeadPitchRadians,
 				baseHeadRollRadians
 		);
-		float clampedYawDegrees = MathHelper.clamp(
+		float clampedYawDegrees = Mth.clamp(
 				offset.yawDegrees(),
 				-CarryPoseTuning.CARRIED_VIEW_YAW_LIMIT_DEGREES,
 				CarryPoseTuning.CARRIED_VIEW_YAW_LIMIT_DEGREES
 		);
-		float clampedPitchDegrees = MathHelper.clamp(
+		float clampedPitchDegrees = Mth.clamp(
 				offset.pitchDegrees(),
 				-CarryPoseTuning.CARRIED_VIEW_PITCH_UP_LIMIT_DEGREES,
 				CarryPoseTuning.CARRIED_VIEW_PITCH_DOWN_LIMIT_DEGREES
@@ -301,10 +301,10 @@ public final class CarryAttachedRenderMath {
 				baseHeadYawRadians,
 				baseHeadPitchRadians,
 				baseHeadRollRadians
-		).peek().getPositionMatrix().transform(localForward);
+		).last().pose().transform(localForward);
 		Vector3f normalizedForward = new Vector3f(worldForward.x, worldForward.y, worldForward.z).normalize();
 		float yaw = (float) Math.toDegrees(Math.atan2(-normalizedForward.x, normalizedForward.z));
-		float horizontalLength = MathHelper.sqrt(normalizedForward.x * normalizedForward.x + normalizedForward.z * normalizedForward.z);
+		float horizontalLength = Mth.sqrt(normalizedForward.x * normalizedForward.x + normalizedForward.z * normalizedForward.z);
 		float pitch = (float) Math.toDegrees(Math.atan2(-normalizedForward.y, horizontalLength));
 		return new WorldViewRotation(yaw, pitch);
 	}
@@ -316,18 +316,18 @@ public final class CarryAttachedRenderMath {
 	public static HeadModelRotation getCarriedHeadModelRotationForWorldView(Entity carrier, Entity carried, float tickProgress, float viewYawDegrees, float viewPitchDegrees) {
 		Vector4f worldForward = getWorldForwardVector(viewYawDegrees, viewPitchDegrees);
 
-		Matrix4f inverseHeadParentMatrix = new Matrix4f(createCarriedRenderedHeadParentMatrix(carrier, carried, tickProgress).peek().getPositionMatrix()).invert();
+		Matrix4f inverseHeadParentMatrix = new Matrix4f(createCarriedRenderedHeadParentMatrix(carrier, carried, tickProgress).last().pose()).invert();
 		Vector4f localForward4 = inverseHeadParentMatrix.transform(worldForward);
 		Vector3f localForward = new Vector3f(localForward4.x, localForward4.y, localForward4.z).normalize();
 		localForward.rotateZ(-getCarriedBaseHeadRoll(carried));
 		float headYawRadians = (float) Math.atan2(-localForward.x, -localForward.z);
-		float localHorizontalLength = MathHelper.sqrt(localForward.x * localForward.x + localForward.z * localForward.z);
+		float localHorizontalLength = Mth.sqrt(localForward.x * localForward.x + localForward.z * localForward.z);
 		float headPitchRadians = (float) Math.atan2(localForward.y, localHorizontalLength);
 		return new HeadModelRotation(headYawRadians, headPitchRadians);
 	}
 
-	private static MatrixStack createCarriedViewMatrix(Entity carrier, Entity carried, float tickProgress, float baseHeadYawRadians, float baseHeadPitchRadians, float baseHeadRollRadians, float centerYawDegrees, float centerPitchDegrees, float localYawDegrees, float localPitchDegrees) {
-		MatrixStack matrices = createCarriedDefaultViewBaseMatrix(
+	private static PoseStack createCarriedViewMatrix(Entity carrier, Entity carried, float tickProgress, float baseHeadYawRadians, float baseHeadPitchRadians, float baseHeadRollRadians, float centerYawDegrees, float centerPitchDegrees, float localYawDegrees, float localPitchDegrees) {
+		PoseStack matrices = createCarriedDefaultViewBaseMatrix(
 				carrier,
 				carried,
 				tickProgress,
@@ -335,49 +335,49 @@ public final class CarryAttachedRenderMath {
 				baseHeadPitchRadians,
 				baseHeadRollRadians
 		);
-		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(centerYawDegrees));
-		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(centerPitchDegrees));
-		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(localYawDegrees));
-		matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(localPitchDegrees));
+		matrices.mulPose(Axis.YP.rotationDegrees(centerYawDegrees));
+		matrices.mulPose(Axis.XP.rotationDegrees(centerPitchDegrees));
+		matrices.mulPose(Axis.YP.rotationDegrees(localYawDegrees));
+		matrices.mulPose(Axis.XP.rotationDegrees(localPitchDegrees));
 		return matrices;
 	}
 
-	private static MatrixStack createCarriedDefaultViewBaseMatrix(Entity carrier, Entity carried, float tickProgress, float headYawRadians, float headPitchRadians, float headRollRadians) {
-		MatrixStack matrices = createCarriedBaseHeadMatrix(carrier, carried, tickProgress, headYawRadians, headPitchRadians, headRollRadians);
+	private static PoseStack createCarriedDefaultViewBaseMatrix(Entity carrier, Entity carried, float tickProgress, float headYawRadians, float headPitchRadians, float headRollRadians) {
+		PoseStack matrices = createCarriedBaseHeadMatrix(carrier, carried, tickProgress, headYawRadians, headPitchRadians, headRollRadians);
 		applyDefaultViewRotation(matrices, isDragCarried(carried));
 		return matrices;
 	}
 
-	private static MatrixStack createCarriedBaseHeadMatrix(Entity carrier, float tickProgress, float headYawRadians, float headPitchRadians, float headRollRadians) {
+	private static PoseStack createCarriedBaseHeadMatrix(Entity carrier, float tickProgress, float headYawRadians, float headPitchRadians, float headRollRadians) {
 		return createCarriedBaseHeadMatrix(carrier, null, tickProgress, headYawRadians, headPitchRadians, headRollRadians);
 	}
 
-	private static MatrixStack createCarriedBaseHeadMatrix(Entity carrier, Entity carried, float tickProgress, float headYawRadians, float headPitchRadians, float headRollRadians) {
-		MatrixStack matrices = createCarriedHeadParentMatrix(carrier, carried, tickProgress);
+	private static PoseStack createCarriedBaseHeadMatrix(Entity carrier, Entity carried, float tickProgress, float headYawRadians, float headPitchRadians, float headRollRadians) {
+		PoseStack matrices = createCarriedHeadParentMatrix(carrier, carried, tickProgress);
 		applyModelPartRotation(matrices, headPitchRadians, headYawRadians, headRollRadians);
 		return matrices;
 	}
 
-	private static void applyModelPartRotation(MatrixStack matrices, float pitchRadians, float yawRadians, float rollRadians) {
+	private static void applyModelPartRotation(PoseStack matrices, float pitchRadians, float yawRadians, float rollRadians) {
 		if (pitchRadians == 0.0F && yawRadians == 0.0F && rollRadians == 0.0F) {
 			return;
 		}
-		matrices.multiply(new Quaternionf().rotationZYX(rollRadians, yawRadians, pitchRadians));
+		matrices.mulPose(new Quaternionf().rotationZYX(rollRadians, yawRadians, pitchRadians));
 	}
 
-	private static MatrixStack createCarriedHeadParentMatrix(Entity carrier, float tickProgress) {
+	private static PoseStack createCarriedHeadParentMatrix(Entity carrier, float tickProgress) {
 		return createCarriedHeadParentMatrix(carrier, null, tickProgress);
 	}
 
-	private static MatrixStack createCarriedHeadParentMatrix(Entity carrier, Entity carried, float tickProgress) {
-		MatrixStack matrices = createCarrierWorldMatrix(carrier, tickProgress);
+	private static PoseStack createCarriedHeadParentMatrix(Entity carrier, Entity carried, float tickProgress) {
+		PoseStack matrices = createCarrierWorldMatrix(carrier, tickProgress);
 		applyAttachedTransform(matrices, carrier, carried);
 		applyCarriedModelHorizontalTransform(matrices, 1.0F, isDragCarried(carried));
 		return matrices;
 	}
 
-	private static MatrixStack createCarriedRenderedHeadParentMatrix(Entity carrier, Entity carried, float tickProgress) {
-		MatrixStack matrices = createCarrierWorldMatrix(carrier, tickProgress);
+	private static PoseStack createCarriedRenderedHeadParentMatrix(Entity carrier, Entity carried, float tickProgress) {
+		PoseStack matrices = createCarrierWorldMatrix(carrier, tickProgress);
 		applyAttachedTransform(matrices, carrier, carried);
 		float baseScale = getEntityRenderBaseScale(carried);
 		applyCarriedPlayerRenderModelTransform(matrices, baseScale);
@@ -385,9 +385,9 @@ public final class CarryAttachedRenderMath {
 		return matrices;
 	}
 
-	public static void applyCarriedPlayerRenderModelTransform(MatrixStack matrices, float baseScale) {
+	public static void applyCarriedPlayerRenderModelTransform(PoseStack matrices, float baseScale) {
 		matrices.scale(baseScale, baseScale, baseScale);
-		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0F));
+		matrices.mulPose(Axis.YP.rotationDegrees(180.0F));
 		matrices.scale(-1.0F, -1.0F, 1.0F);
 		matrices.translate(0.0F, -1.501F, 0.0F);
 	}
@@ -399,25 +399,25 @@ public final class CarryAttachedRenderMath {
 		return 1.0F;
 	}
 
-	public static MatrixStack createAttachedViewMatrix(Entity carrier, float tickProgress, Vec3d cameraPos, Matrix4f positionMatrix) {
+	public static PoseStack createAttachedViewMatrix(Entity carrier, float tickProgress, Vec3 cameraPos, Matrix4f positionMatrix) {
 		return createAttachedViewMatrix(carrier, null, tickProgress, cameraPos, positionMatrix);
 	}
 
-	public static MatrixStack createAttachedViewMatrix(Entity carrier, Entity carried, float tickProgress, Vec3d cameraPos, Matrix4f positionMatrix) {
-		Vec3d carrierPos = carrier.getLerpedPos(tickProgress);
-		MatrixStack matrices = new MatrixStack();
-		matrices.multiplyPositionMatrix(positionMatrix);
+	public static PoseStack createAttachedViewMatrix(Entity carrier, Entity carried, float tickProgress, Vec3 cameraPos, Matrix4f positionMatrix) {
+		Vec3 carrierPos = carrier.getPosition(tickProgress);
+		PoseStack matrices = new PoseStack();
+		matrices.mulPose(positionMatrix);
 		matrices.translate(carrierPos.x - cameraPos.x, carrierPos.y - cameraPos.y, carrierPos.z - cameraPos.z);
 		applyCarrierYaw(matrices, carrier, tickProgress);
 		applyAttachedTransform(matrices, carrier, carried);
 		return matrices;
 	}
 
-	public static void applyCarriedModelHorizontalTransform(MatrixStack matrices, float baseScale) {
+	public static void applyCarriedModelHorizontalTransform(PoseStack matrices, float baseScale) {
 		applyCarriedModelHorizontalTransform(matrices, baseScale, false);
 	}
 
-	public static void applyCarriedModelHorizontalTransform(MatrixStack matrices, float baseScale, boolean dragPose) {
+	public static void applyCarriedModelHorizontalTransform(PoseStack matrices, float baseScale, boolean dragPose) {
 		float pivotY = CARRIED_MODEL_PIVOT_Y / baseScale;
 		matrices.translate(0.0F, pivotY, 0.0F);
 		if (dragPose) {
@@ -428,7 +428,7 @@ public final class CarryAttachedRenderMath {
 		matrices.translate(0.0F, -pivotY, 0.0F);
 	}
 
-	private static void applyCarriedPoseAdjustment(MatrixStack matrices, boolean dragPose) {
+	private static void applyCarriedPoseAdjustment(PoseStack matrices, boolean dragPose) {
 		float offsetX = CarryPoseTuning.getCarriedPoseOffsetX(dragPose);
 		float offsetY = CarryPoseTuning.getCarriedPoseOffsetY(dragPose);
 		float offsetZ = CarryPoseTuning.getCarriedPoseOffsetZ(dragPose);
@@ -439,17 +439,17 @@ public final class CarryAttachedRenderMath {
 			matrices.translate(offsetX, offsetY, offsetZ);
 		}
 		if (yawDegrees != 0.0F) {
-			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(yawDegrees));
+			matrices.mulPose(Axis.YP.rotationDegrees(yawDegrees));
 		}
 		if (pitchDegrees != 0.0F) {
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(pitchDegrees));
+			matrices.mulPose(Axis.XP.rotationDegrees(pitchDegrees));
 		}
 		if (rollDegrees != 0.0F) {
-			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(rollDegrees));
+			matrices.mulPose(Axis.ZP.rotationDegrees(rollDegrees));
 		}
 	}
 
-	private static void applyDefaultViewRotation(MatrixStack matrices, boolean dragPose) {
+	private static void applyDefaultViewRotation(PoseStack matrices, boolean dragPose) {
 		if (!CarryPoseTuning.isDefaultViewTransformEnabled(dragPose)) {
 			return;
 		}
@@ -457,13 +457,13 @@ public final class CarryAttachedRenderMath {
 		float pitchDegrees = CarryPoseTuning.getDefaultViewPitchDegrees(dragPose);
 		float rollDegrees = CarryPoseTuning.getDefaultViewRollDegrees(dragPose);
 		if (yawDegrees != 0.0F) {
-			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(yawDegrees));
+			matrices.mulPose(Axis.YP.rotationDegrees(yawDegrees));
 		}
 		if (pitchDegrees != 0.0F) {
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(pitchDegrees));
+			matrices.mulPose(Axis.XP.rotationDegrees(pitchDegrees));
 		}
 		if (rollDegrees != 0.0F) {
-			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(rollDegrees));
+			matrices.mulPose(Axis.ZP.rotationDegrees(rollDegrees));
 		}
 	}
 
@@ -479,67 +479,67 @@ public final class CarryAttachedRenderMath {
 		return CARRIED_CAMERA_HEAD_LOCAL_Z + (CarryPoseTuning.isDefaultViewTransformEnabled(dragPose) ? CarryPoseTuning.getDefaultViewOffsetZ(dragPose) : 0.0F);
 	}
 
-	public static void applyCarriedModelRotation(MatrixStack matrices) {
+	public static void applyCarriedModelRotation(PoseStack matrices) {
 		if (CARRIED_MODEL_ROTATION_Y_DEGREES != 0.0F) {
-			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(CARRIED_MODEL_ROTATION_Y_DEGREES));
+			matrices.mulPose(Axis.YP.rotationDegrees(CARRIED_MODEL_ROTATION_Y_DEGREES));
 		}
 		if (CARRIED_MODEL_ROTATION_X_DEGREES != 0.0F) {
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(CARRIED_MODEL_ROTATION_X_DEGREES));
+			matrices.mulPose(Axis.XP.rotationDegrees(CARRIED_MODEL_ROTATION_X_DEGREES));
 		}
 		if (CARRIED_MODEL_ROTATION_Z_DEGREES != 0.0F) {
-			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(CARRIED_MODEL_ROTATION_Z_DEGREES));
+			matrices.mulPose(Axis.ZP.rotationDegrees(CARRIED_MODEL_ROTATION_Z_DEGREES));
 		}
 	}
 
-	public static void applyDragCarriedModelRotation(MatrixStack matrices) {
+	public static void applyDragCarriedModelRotation(PoseStack matrices) {
 		if (DRAG_CARRIED_MODEL_ROTATION_Y_DEGREES != 0.0F) {
-			matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(DRAG_CARRIED_MODEL_ROTATION_Y_DEGREES));
+			matrices.mulPose(Axis.YP.rotationDegrees(DRAG_CARRIED_MODEL_ROTATION_Y_DEGREES));
 		}
 		if (DRAG_CARRIED_MODEL_ROTATION_X_DEGREES != 0.0F) {
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(DRAG_CARRIED_MODEL_ROTATION_X_DEGREES));
+			matrices.mulPose(Axis.XP.rotationDegrees(DRAG_CARRIED_MODEL_ROTATION_X_DEGREES));
 		}
 		if (DRAG_CARRIED_MODEL_ROTATION_Z_DEGREES != 0.0F) {
-			matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(DRAG_CARRIED_MODEL_ROTATION_Z_DEGREES));
+			matrices.mulPose(Axis.ZP.rotationDegrees(DRAG_CARRIED_MODEL_ROTATION_Z_DEGREES));
 		}
 		if (DRAG_CARRIED_MODEL_FACE_AXIS_FIX_X_DEGREES != 0.0F) {
-			matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(DRAG_CARRIED_MODEL_FACE_AXIS_FIX_X_DEGREES));
+			matrices.mulPose(Axis.XP.rotationDegrees(DRAG_CARRIED_MODEL_FACE_AXIS_FIX_X_DEGREES));
 		}
 	}
 
-	public static MatrixStack createCarrierWorldMatrix(Entity carrier, float tickProgress) {
-		MatrixStack matrices = new MatrixStack();
-		Vec3d carrierPos = carrier.getLerpedPos(tickProgress);
+	public static PoseStack createCarrierWorldMatrix(Entity carrier, float tickProgress) {
+		PoseStack matrices = new PoseStack();
+		Vec3 carrierPos = carrier.getPosition(tickProgress);
 		matrices.translate(carrierPos.x, carrierPos.y, carrierPos.z);
 		applyCarrierYaw(matrices, carrier, tickProgress);
 		return matrices;
 	}
 
 	// 把抱人者矩阵旋转到“躯干朝向”，不要使用头部/视角 yaw；否则抱人者转头时被抱者模型会跟着甩动。
-	public static void applyCarrierYaw(MatrixStack matrices, Entity carrier, float tickProgress) {
-		matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0F - getCarrierBodyYaw(carrier, tickProgress)));
+	public static void applyCarrierYaw(PoseStack matrices, Entity carrier, float tickProgress) {
+		matrices.mulPose(Axis.YP.rotationDegrees(180.0F - getCarrierBodyYaw(carrier, tickProgress)));
 	}
 
 	private static float getCarrierBodyYaw(Entity carrier, float tickProgress) {
 		if (carrier instanceof LivingEntity livingCarrier) {
-			return MathHelper.lerpAngleDegrees(tickProgress, livingCarrier.lastBodyYaw, livingCarrier.bodyYaw);
+			return Mth.rotLerp(tickProgress, livingCarrier.yBodyRotO, livingCarrier.yBodyRot);
 		}
-		return carrier.getLerpedYaw(tickProgress);
+		return carrier.getYRot(tickProgress);
 	}
 
-	public static Vec3d transformLocalPoint(MatrixStack matrices, float localX, float localY, float localZ) {
-		Matrix4f matrix = matrices.peek().getPositionMatrix();
+	public static Vec3 transformLocalPoint(PoseStack matrices, float localX, float localY, float localZ) {
+		Matrix4f matrix = matrices.last().pose();
 		Vector3f point = matrix.transformPosition(localX, localY, localZ, new Vector3f());
-		return new Vec3d(point.x, point.y, point.z);
+		return new Vec3(point.x, point.y, point.z);
 	}
 
 	private static Vector4f getWorldForwardVector(float viewYawDegrees, float viewPitchDegrees) {
 		float viewYawRadians = (float) Math.toRadians(viewYawDegrees);
 		float viewPitchRadians = (float) Math.toRadians(viewPitchDegrees);
-		float horizontalLength = MathHelper.cos(viewPitchRadians);
+		float horizontalLength = Mth.cos(viewPitchRadians);
 		return new Vector4f(
-				-MathHelper.sin(viewYawRadians) * horizontalLength,
-				-MathHelper.sin(viewPitchRadians),
-				MathHelper.cos(viewYawRadians) * horizontalLength,
+				-Mth.sin(viewYawRadians) * horizontalLength,
+				-Mth.sin(viewPitchRadians),
+				Mth.cos(viewYawRadians) * horizontalLength,
 				0.0F
 		);
 	}
@@ -547,17 +547,17 @@ public final class CarryAttachedRenderMath {
 	private static Vector4f getLocalForwardVector(float yawDegrees, float pitchDegrees) {
 		float yawRadians = (float) Math.toRadians(yawDegrees);
 		float pitchRadians = (float) Math.toRadians(pitchDegrees);
-		float horizontalLength = MathHelper.cos(pitchRadians);
+		float horizontalLength = Mth.cos(pitchRadians);
 		return new Vector4f(
-				-MathHelper.sin(yawRadians) * horizontalLength,
-				-MathHelper.sin(pitchRadians),
-				-MathHelper.cos(yawRadians) * horizontalLength,
+				-Mth.sin(yawRadians) * horizontalLength,
+				-Mth.sin(pitchRadians),
+				-Mth.cos(yawRadians) * horizontalLength,
 				0.0F
 		);
 	}
 
-	private static Vector3f transformLocalDirection(MatrixStack matrices, float localX, float localY, float localZ) {
-		Matrix4f matrix = matrices.peek().getPositionMatrix();
+	private static Vector3f transformLocalDirection(PoseStack matrices, float localX, float localY, float localZ) {
+		Matrix4f matrix = matrices.last().pose();
 		Vector4f direction = matrix.transform(new Vector4f(localX, localY, localZ, 0.0F));
 		return new Vector3f(direction.x, direction.y, direction.z).normalize();
 	}
@@ -566,8 +566,8 @@ public final class CarryAttachedRenderMath {
 		return carried != null && CarryPoseClientState.isDragCarried(carried.getId());
 	}
 
-	private static DebugTransform createDebugTransform(MatrixStack matrices) {
-		Matrix4f matrix = new Matrix4f(matrices.peek().getPositionMatrix());
+	private static DebugTransform createDebugTransform(PoseStack matrices) {
+		Matrix4f matrix = new Matrix4f(matrices.last().pose());
 		Quaternionf rotation = matrix.getUnnormalizedRotation(new Quaternionf()).normalize();
 		return new DebugTransform(
 				transformLocalPoint(matrices, 0.0F, 0.0F, 0.0F),
@@ -591,7 +591,7 @@ public final class CarryAttachedRenderMath {
 	public record CarriedCameraOrientation(float yawDegrees, float pitchDegrees, Quaternionf rotation, Vector3f horizontalPlane, Vector3f verticalPlane, Vector3f diagonalPlane) {
 	}
 
-	public record DebugTransform(Vec3d position, Vector3f right, Vector3f up, Vector3f forward, Quaternionf rotation, Matrix4f matrix) {
+	public record DebugTransform(Vec3 position, Vector3f right, Vector3f up, Vector3f forward, Quaternionf rotation, Matrix4f matrix) {
 	}
 
 	public record HeadModelRotation(float yawRadians, float pitchRadians) {

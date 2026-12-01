@@ -5,7 +5,7 @@ import com.kuilunfuzhe.monvhua.network.floating.FloatingEnergySyncS2CPacket;
 import com.kuilunfuzhe.monvhua.network.floating.FullWitchTagSyncS2CPacket;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.level.ServerPlayer;
 
 public class ServerTickHandler {
 
@@ -14,7 +14,7 @@ public class ServerTickHandler {
     public static void register() {
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             // 能量消耗和回复
-            for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                 floating.tickEnergy(player);
             }
 
@@ -22,18 +22,18 @@ public class ServerTickHandler {
             syncTick++;
             if (syncTick >= 5) {
                 syncTick = 0;
-                for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+                for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                     double current = floating.getEnergy(player);
                     double max = floating.getMaxEnergy();
-                    boolean hasFloatingTag = player.getCommandTags().contains("Floating");
-                    boolean floatingActive = floating.isFloatingServer(player.getUuid());
+                    boolean hasFloatingTag = player.getTags().contains("Floating");
+                    boolean floatingActive = floating.isFloatingServer(player.getUUID());
 
                     // 同步能量（现在包含标签）
                     ServerPlayNetworking.send(player, new FloatingEnergySyncS2CPacket(current, max, hasFloatingTag, floatingActive));
 
                     // 同步标签（原有逻辑保留）
                     ServerPlayNetworking.send(player, new FullWitchTagSyncS2CPacket(
-                            player.getCommandTags().contains("MonvhuaFull"),
+                            player.getTags().contains("MonvhuaFull"),
                             floating.hasFullWitchFlight(player),
                             hasFloatingTag
                     ));

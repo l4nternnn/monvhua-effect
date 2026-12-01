@@ -3,7 +3,7 @@ package com.kuilunfuzhe.monvhua.features.portal.client;
 import com.kuilunfuzhe.monvhua.features.portal.PortalClipPlane;
 import com.kuilunfuzhe.monvhua.features.portal.PortalViewConfig;
 import com.kuilunfuzhe.monvhua.features.portal.PortalViewTransform;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 
@@ -19,7 +19,7 @@ final class PortalProjectionSet {
     static PortalProjectionSet create(Matrix4f mainProjection,
                                       float aspect,
                                       boolean matchMainProjection,
-                                      Vec3d cameraPosition,
+                                      Vec3 cameraPosition,
                                       Quaternionf cameraRotation,
                                       PortalViewTransform.Aperture aperture,
                                       PortalClipPlane clipPlane) {

@@ -51,14 +51,13 @@ import com.kuilunfuzhe.monvhua.renderer.picturerender.AnchorButtonRenderer;
 import com.kuilunfuzhe.monvhua.renderer.picturerender.BackTextureRenderer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.toast.SystemToast;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.Vec3d;
-
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.toasts.SystemToast;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 import java.util.UUID;
 
 /**
@@ -69,21 +68,21 @@ public class ClientPacketHandler {
     private static volatile int lastNotifiedStage = 1;
 
     private static void showStageUpgradeToast(String magicName, int newStage) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        SystemToast.show(client.getToastManager(), SystemToast.Type.NARRATOR_TOGGLE,
-                Text.literal("§6" + magicName),
-                Text.literal("阶段 §a" + newStage));
+        Minecraft client = Minecraft.getInstance();
+        SystemToast.addOrUpdate(client.getToastManager(), SystemToast.SystemToastId.NARRATOR_TOGGLE,
+                Component.literal("§6" + magicName),
+                Component.literal("阶段 §a" + newStage));
     }
 
-    private static String currentStageToastMagicName(MinecraftClient client) {
+    private static String currentStageToastMagicName(Minecraft client) {
         if (client == null || client.player == null) {
             return null;
         }
-        String main = stageToastMagicName(client.player.getMainHandStack());
+        String main = stageToastMagicName(client.player.getMainHandItem());
         if (main != null) {
             return main;
         }
-        return stageToastMagicName(client.player.getOffHandStack());
+        return stageToastMagicName(client.player.getOffhandItem());
     }
 
     private static String stageToastMagicName(ItemStack stack) {
@@ -151,12 +150,12 @@ public class ClientPacketHandler {
         });
 
         ClientPlayNetworking.registerGlobalReceiver(ClairvoyanceGazeAlertS2C.ID, (packet, context) -> {
-            context.client().execute(() -> ClairvoyanceGazeAlertClient.receive(packet.type(), packet.watcherName(), packet.count(), packet.durationTicks()));
+            context.client().execute(() -> ClairvoyanceGazeAlertClient.receive(packet.alertType(), packet.watcherName(), packet.count(), packet.durationTicks()));
         });
 
         ClientPlayNetworking.registerGlobalReceiver(OpenUIS2C.ID, (packet, context) -> {
             context.client().execute(() -> {
-                if (context.client().currentScreen instanceof com.kuilunfuzhe.monvhua.gui.evil_eyes.Evil_eyesScreen) context.client().setScreen(null);
+                if (context.client().screen instanceof com.kuilunfuzhe.monvhua.gui.evil_eyes.Evil_eyesScreen) context.client().setScreen(null);
                 else context.client().setScreen(new com.kuilunfuzhe.monvhua.gui.evil_eyes.Evil_eyesScreen());
             });
         });
@@ -178,7 +177,7 @@ public class ClientPacketHandler {
                     com.kuilunfuzhe.monvhua.gui.evil_eyes.Evil_eyesScreen.updateMarkedList(Evil_EyesClient.localMarkedEntities);
                     return;
                 }
-                long expire = context.client().world != null ? context.client().world.getTime() + 60 : System.currentTimeMillis() / 50 + 60;
+                long expire = context.client().level != null ? context.client().level.getGameTime() + 60 : System.currentTimeMillis() / 50 + 60;
                 Evil_EyesClient.receiveMarkedEntity(uuid, expire, packet.entityName(), packet.entityTag());
                 com.kuilunfuzhe.monvhua.gui.evil_eyes.Evil_eyesScreen.updateMarkedList(Evil_EyesClient.localMarkedEntities);
             });
@@ -229,9 +228,9 @@ public class ClientPacketHandler {
         // 7. 标记粒子效果
         ClientPlayNetworking.registerGlobalReceiver(MarkParticleS2CPacket.ID, (packet, context) -> {
             context.client().execute(() -> {
-                Vec3d pos = packet.pos();
-                if (context.client().world != null) {
-                    context.client().particleManager.addParticle(ParticleTypes.ENCHANT, pos.x, pos.y, pos.z, 0, 0.5, 0);
+                Vec3 pos = packet.pos();
+                if (context.client().level != null) {
+                    context.client().particleEngine.createParticle(ParticleTypes.ENCHANT, pos.x, pos.y, pos.z, 0, 0.5, 0);
                 }
             });
         });
@@ -313,10 +312,10 @@ public class ClientPacketHandler {
         // 11. 粒子效果（静态点）
         ClientPlayNetworking.registerGlobalReceiver(ParticlePacket.ID, (packet, context) -> {
             context.client().execute(() -> {
-                if (context.client().world != null) {
-                    Vec3d pos = new Vec3d(packet.x(), packet.y(), packet.z());
+                if (context.client().level != null) {
+                    Vec3 pos = new Vec3(packet.x(), packet.y(), packet.z());
                     for (int i = 0; i < 20; i++) {
-                        context.client().particleManager.addParticle(ParticleTypes.END_ROD, pos.x, pos.y + 0.5, pos.z, 0.5, 0.5, 0.5);
+                        context.client().particleEngine.createParticle(ParticleTypes.END_ROD, pos.x, pos.y + 0.5, pos.z, 0.5, 0.5, 0.5);
                     }
                 }
             });
@@ -330,13 +329,13 @@ public class ClientPacketHandler {
         // 13. 锚点粒子接收（同时缓存位置）
         ClientPlayNetworking.registerGlobalReceiver(AnchorParticleS2C.ID, (packet, context) -> {
             context.client().execute(() -> {
-                MinecraftClient client = context.client();
-                if (client.world == null) return;
-                Vec3d pos = packet.pos();
-                if (packet.type() == 0) {
-                    client.particleManager.addParticle(ParticleTypes.PORTAL, pos.x, pos.y, pos.z, 0, 0.1, 0);
+                Minecraft client = context.client();
+                if (client.level == null) return;
+                Vec3 pos = packet.pos();
+                if (packet.particleType() == 0) {
+                    client.particleEngine.createParticle(ParticleTypes.PORTAL, pos.x, pos.y, pos.z, 0, 0.1, 0);
                 } else {
-                    client.particleManager.addParticle(ParticleTypes.WHITE_SMOKE, pos.x, pos.y, pos.z, 0, 0.05, 0);
+                    client.particleEngine.createParticle(ParticleTypes.WHITE_SMOKE, pos.x, pos.y, pos.z, 0, 0.05, 0);
                 }
                 UUID standId = packet.standId();
                 AnchorButtonRenderer.AnchorInfo info = AnchorButtonRenderer.anchors.get(standId);
@@ -355,7 +354,7 @@ public class ClientPacketHandler {
                 int newStage = packet.stage();
                 MonvhuaModClient.currentPlayerStage = newStage;
                 GravityClient.setCurrentStage(newStage);
-                MinecraftClient client = context.client();
+                Minecraft client = context.client();
                 if (client.player != null) {
                     String magicName = currentStageToastMagicName(client);
                     if (magicName != null) {
@@ -371,15 +370,15 @@ public class ClientPacketHandler {
         // 15. 爆炸粒子接收
         ClientPlayNetworking.registerGlobalReceiver(ExplosionParticleS2C.ID, (packet, context) -> {
             context.client().execute(() -> {
-                MinecraftClient client = context.client();
-                if (client.world == null) return;
-                Vec3d pos = packet.pos();
+                Minecraft client = context.client();
+                if (client.level == null) return;
+                Vec3 pos = packet.pos();
                 for (int i = 0; i < 20; i++) {
-                    double ox = (client.world.random.nextDouble() - 0.5) * 1.5;
-                    double oy = (client.world.random.nextDouble() - 0.5) * 1.5;
-                    double oz = (client.world.random.nextDouble() - 0.5) * 1.5;
-                    client.particleManager.addParticle(ParticleTypes.EXPLOSION, pos.x + ox, pos.y + oy, pos.z + oz, 0, 0, 0);
-                    client.particleManager.addParticle(ParticleTypes.POOF, pos.x + ox, pos.y + oy, pos.z + oz, 0, 0, 0);
+                    double ox = (client.level.random.nextDouble() - 0.5) * 1.5;
+                    double oy = (client.level.random.nextDouble() - 0.5) * 1.5;
+                    double oz = (client.level.random.nextDouble() - 0.5) * 1.5;
+                    client.particleEngine.createParticle(ParticleTypes.EXPLOSION, pos.x + ox, pos.y + oy, pos.z + oz, 0, 0, 0);
+                    client.particleEngine.createParticle(ParticleTypes.POOF, pos.x + ox, pos.y + oy, pos.z + oz, 0, 0, 0);
                 }
             });
         });
@@ -469,8 +468,8 @@ public class ClientPacketHandler {
      * @param newStage 新的阶段编号
      */
     private static void showStageUpgradeToast(int newStage) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        SystemToast.show(client.getToastManager(), SystemToast.Type.NARRATOR_TOGGLE, Text.literal("§6千里眼"), Text.literal("阶段提升至 §a" + newStage));
+        Minecraft client = Minecraft.getInstance();
+        SystemToast.addOrUpdate(client.getToastManager(), SystemToast.SystemToastId.NARRATOR_TOGGLE, Component.literal("§6千里眼"), Component.literal("阶段提升至 §a" + newStage));
     }
 
     private static int jsonInt(JsonObject object, String key, int fallback) {

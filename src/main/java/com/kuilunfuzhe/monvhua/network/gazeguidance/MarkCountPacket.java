@@ -1,19 +1,19 @@
 package com.kuilunfuzhe.monvhua.network.gazeguidance;
 
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.codec.PacketCodecs;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 服务端 -> 客户端：标记数量同步。
  * 服务端通知客户端当前已被标记的实体数量，用于客户端 UI 显示。
  */
-public record MarkCountPacket(int count) implements CustomPayload {
-    public static final Id<MarkCountPacket> ID = new Id<>(Identifier.of("monvhua", "mark_count"));
-    public static final PacketCodec<RegistryByteBuf, MarkCountPacket> CODEC = PacketCodec.tuple(
-            PacketCodecs.INTEGER, MarkCountPacket::count,
+public record MarkCountPacket(int count) implements CustomPacketPayload {
+    public static final Type<MarkCountPacket> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "mark_count"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, MarkCountPacket> CODEC = StreamCodec.composite(
+            ByteBufCodecs.INT, MarkCountPacket::count,
             MarkCountPacket::new
     );
     /**
@@ -22,7 +22,7 @@ public record MarkCountPacket(int count) implements CustomPayload {
     private static boolean registered = false;
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 

@@ -2,14 +2,14 @@ package com.kuilunfuzhe.monvhua.features.area_tip;
 
 import com.kuilunfuzhe.monvhua.features.gravity.GravityAreaSpec;
 import com.kuilunfuzhe.monvhua.item.config.AreaTipConfig;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 import java.util.ArrayList;
@@ -35,8 +35,8 @@ public final class AreaTipAreaRenderer {
     }
 
     public static void render(WorldRenderContext context) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.world == null || client.player == null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null || client.player == null) {
             return;
         }
         boolean holdingStick = AreaTipClient.isHoldingAreaTipStick(client);
@@ -51,11 +51,11 @@ public final class AreaTipAreaRenderer {
             return;
         }
 
-        MatrixStack matrices = context.matrixStack();
-        Vec3d camera = context.camera().getPos();
-        VertexConsumer vertices = context.consumers().getBuffer(RenderLayer.getLines());
-        Matrix4f matrix = matrices.peek().getPositionMatrix();
-        long time = client.world.getTime();
+        PoseStack matrices = context.matrixStack();
+        Vec3 camera = context.camera().getPosition();
+        VertexConsumer vertices = context.consumers().getBuffer(RenderType.lines());
+        Matrix4f matrix = matrices.last().pose();
+        long time = client.level.getGameTime();
         for (RenderGroup group : areaGroups) {
             renderGroup(vertices, matrix, camera, group, time);
         }
@@ -98,7 +98,7 @@ public final class AreaTipAreaRenderer {
         return cachedAreaGroups;
     }
 
-    private static RenderGroup previewGroup(MinecraftClient client, boolean holdingStick) {
+    private static RenderGroup previewGroup(Minecraft client, boolean holdingStick) {
         if (!holdingStick) {
             cachedPreviewKey = null;
             cachedPreviewGroup = null;
@@ -194,14 +194,14 @@ public final class AreaTipAreaRenderer {
             if (target.size() >= MAX_BLOCKS_PER_COLOR) {
                 return;
             }
-            target.add(pos.toImmutable());
+            target.add(pos.immutable());
         }
     }
 
     private static List<LineSegment> buildEdges(Set<BlockPos> blocks) {
         List<LineSegment> edges = new ArrayList<>();
-        BlockPos.Mutable scratchA = new BlockPos.Mutable();
-        BlockPos.Mutable scratchB = new BlockPos.Mutable();
+        BlockPos.MutableBlockPos scratchA = new BlockPos.MutableBlockPos();
+        BlockPos.MutableBlockPos scratchB = new BlockPos.MutableBlockPos();
         for (BlockPos pos : blocks) {
             if (!isBoundary(pos, blocks, scratchA)) {
                 continue;
@@ -267,7 +267,7 @@ public final class AreaTipAreaRenderer {
         edges.add(new LineSegment(x1, y1, z1, x2, y2, z2, normalX, normalY, normalZ));
     }
 
-    private static boolean isBoundary(BlockPos pos, Set<BlockPos> blocks, BlockPos.Mutable scratch) {
+    private static boolean isBoundary(BlockPos pos, Set<BlockPos> blocks, BlockPos.MutableBlockPos scratch) {
         for (Direction direction : Direction.values()) {
             if (!containsOffset(blocks, pos, direction, scratch)) {
                 return true;
@@ -276,16 +276,16 @@ public final class AreaTipAreaRenderer {
         return false;
     }
 
-    private static boolean containsOffset(Set<BlockPos> blocks, BlockPos pos, Direction direction, BlockPos.Mutable scratch) {
+    private static boolean containsOffset(Set<BlockPos> blocks, BlockPos pos, Direction direction, BlockPos.MutableBlockPos scratch) {
         return containsOffset(blocks, pos.getX(), pos.getY(), pos.getZ(), direction, scratch);
     }
 
     private static boolean containsOffset(Set<BlockPos> blocks, int x, int y, int z,
-                                          Direction direction, BlockPos.Mutable scratch) {
+                                          Direction direction, BlockPos.MutableBlockPos scratch) {
         scratch.set(
-                x + direction.getOffsetX(),
-                y + direction.getOffsetY(),
-                z + direction.getOffsetZ()
+                x + direction.getStepX(),
+                y + direction.getStepY(),
+                z + direction.getStepZ()
         );
         return blocks.contains(scratch);
     }
@@ -318,7 +318,7 @@ public final class AreaTipAreaRenderer {
         return new LineSegment(x1, y1, z1, x2, y2, z2, normalX, normalY, normalZ);
     }
 
-    private static void renderGroup(VertexConsumer vertices, Matrix4f matrix, Vec3d camera, RenderGroup group, long time) {
+    private static void renderGroup(VertexConsumer vertices, Matrix4f matrix, Vec3 camera, RenderGroup group, long time) {
         for (LineSegment edge : group.edges()) {
             float x1 = (float) (edge.x1() - camera.x);
             float y1 = (float) (edge.y1() - camera.y);
@@ -328,8 +328,8 @@ public final class AreaTipAreaRenderer {
             float z2 = (float) (edge.z2() - camera.z);
             int colorA = flowingColor(group.color(), group.bounds(), edge.x1(), edge.y1(), edge.z1(), time);
             int colorB = flowingColor(group.color(), group.bounds(), edge.x2(), edge.y2(), edge.z2(), time);
-            vertices.vertex(matrix, x1, y1, z1).color(colorA).normal(edge.normalX(), edge.normalY(), edge.normalZ());
-            vertices.vertex(matrix, x2, y2, z2).color(colorB).normal(edge.normalX(), edge.normalY(), edge.normalZ());
+            vertices.addVertex(matrix, x1, y1, z1).setColor(colorA).setNormal(edge.normalX(), edge.normalY(), edge.normalZ());
+            vertices.addVertex(matrix, x2, y2, z2).setColor(colorB).setNormal(edge.normalX(), edge.normalY(), edge.normalZ());
         }
     }
 
@@ -355,9 +355,9 @@ public final class AreaTipAreaRenderer {
             return maxAlongEdge ? max : min;
         }
         if (axis == face.getAxis()) {
-            return face.getDirection() == Direction.AxisDirection.POSITIVE ? max : min;
+            return face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? max : min;
         }
-        return side.getDirection() == Direction.AxisDirection.POSITIVE ? max : min;
+        return side.getAxisDirection() == Direction.AxisDirection.POSITIVE ? max : min;
     }
 
     private static Direction.Axis remainingAxis(Direction.Axis first, Direction.Axis second) {
@@ -378,7 +378,7 @@ public final class AreaTipAreaRenderer {
 
     private record PreviewKey(BlockPos center, int color, com.kuilunfuzhe.monvhua.features.gravity.GravityAreaSpec spec) {
         private PreviewKey {
-            center = center.toImmutable();
+            center = center.immutable();
         }
     }
 

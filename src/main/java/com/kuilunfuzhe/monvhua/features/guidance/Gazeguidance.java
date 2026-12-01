@@ -11,29 +11,29 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.command.argument.EntityAnchorArgumentType;
-import net.minecraft.command.argument.EntityArgumentType;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityType;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.decoration.ArmorStandEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.particle.ParticleEffect;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.scoreboard.Scoreboard;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.command.CommandManager;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.RaycastContext;
-import net.minecraft.world.World;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.scores.Scoreboard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -80,13 +80,13 @@ public class Gazeguidance {
 		else return 7;
 	}
 
-	private static int getPlayerStage(PlayerEntity player) {
-		Scoreboard scoreboard = player.getWorld().getScoreboard();
-		var objective = scoreboard.getNullableObjective("monvhua");
+	private static int getPlayerStage(Player player) {
+		Scoreboard scoreboard = player.level().getScoreboard();
+		var objective = scoreboard.getObjective("monvhua");
 		if (objective == null) return 1;
-		var score = scoreboard.getScore(player, objective);
+		var score = scoreboard.getPlayerScoreInfo(player, objective);
 		if (score == null) return 1;
-		int rawScore = Math.max(0, Math.min(100, score.getScore()));
+		int rawScore = Math.max(0, Math.min(100, score.value()));
 		return getStageFromScore(rawScore);
 	}
 
@@ -99,8 +99,8 @@ public class Gazeguidance {
 		return GazeConfig.getInstance().getMaxMarks(stage);
 	}
 
-	private static void sendStageIfChanged(ServerPlayerEntity player, int newStage) {
-		UUID uuid = player.getUuid();
+	private static void sendStageIfChanged(ServerPlayer player, int newStage) {
+		UUID uuid = player.getUUID();
 		Integer last = lastSentStage.get(uuid);
 		if (last == null || last != newStage) {
 			lastSentStage.put(uuid, newStage);
@@ -119,48 +119,48 @@ public class Gazeguidance {
 
 		// 命令
 		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
-				dispatcher.register(CommandManager.literal("clairvoyance_千里眼")
-						.then(CommandManager.literal("resetcooldown_重置冷却")
+				dispatcher.register(Commands.literal("clairvoyance_千里眼")
+						.then(Commands.literal("resetcooldown_重置冷却")
 								.executes(context -> {
-									PlayerEntity player = context.getSource().getPlayer();
+									Player player = context.getSource().getPlayer();
 									if (player != null) {
-										lastFocusEndTime.remove(player.getUuid());
-										context.getSource().sendFeedback(() -> Text.literal("§a已重置你的诱导冷却"), false);
+										lastFocusEndTime.remove(player.getUUID());
+										context.getSource().sendSuccess(() -> Component.literal("§a已重置你的诱导冷却"), false);
 									}
 									return 1;
 								})
-								.then(CommandManager.argument("target", EntityArgumentType.player())
-										.requires(source -> source.hasPermissionLevel(2))
+								.then(Commands.argument("target", EntityArgument.player())
+										.requires(source -> source.hasPermission(2))
 										.executes(context -> {
-											PlayerEntity target = EntityArgumentType.getPlayer(context, "target");
-											lastFocusEndTime.remove(target.getUuid());
-											context.getSource().sendFeedback(() -> Text.literal("§a已重置 " + tag_pitch.entityDisplayName(target) + " 的诱导冷却"), false);
+											Player target = EntityArgument.getPlayer(context, "target");
+											lastFocusEndTime.remove(target.getUUID());
+											context.getSource().sendSuccess(() -> Component.literal("§a已重置 " + tag_pitch.entityDisplayName(target) + " 的诱导冷却"), false);
 											return 1;
 										})
 								)
 
 						)
-						.then(CommandManager.literal("clearmarks_清除诱导标记实体")
-								.requires(source -> source.hasPermissionLevel(2))  // 需要 OP 权限（2级）或创造模式可自行调整
+						.then(Commands.literal("clearmarks_清除诱导标记实体")
+								.requires(source -> source.hasPermission(2))  // 需要 OP 权限（2级）或创造模式可自行调整
 								.executes(context -> {
 									playerMarkedEntities.clear();
 									markedEntityOwners.clear();
 									// 广播标记数量清零给所有在线玩家
-									for (ServerPlayerEntity player : context.getSource().getServer().getPlayerManager().getPlayerList()) {
+									for (ServerPlayer player : context.getSource().getServer().getPlayerList().getPlayers()) {
 										syncMarkedState(player);
 									}
-									context.getSource().sendFeedback(() -> Text.literal("§a已清除所有标记实体"), false);
+									context.getSource().sendSuccess(() -> Component.literal("§a已清除所有标记实体"), false);
 									return 1;
 								})
 						)
 
 						// 在 CommandRegistrationCallback 内部添加以下两个 then
-						.then(CommandManager.literal("toggleimages_开关图片")
-								.requires(source -> source.hasPermissionLevel(2))
-								.then(CommandManager.argument("target", EntityArgumentType.player())
+						.then(Commands.literal("toggleimages_开关图片")
+								.requires(source -> source.hasPermission(2))
+								.then(Commands.argument("target", EntityArgument.player())
 										.executes(context -> {
-											ServerPlayerEntity target = EntityArgumentType.getPlayer(context, "target");
-											UUID uuid = target.getUuid();
+											ServerPlayer target = EntityArgument.getPlayer(context, "target");
+											UUID uuid = target.getUUID();
 											// 当前是否被禁用？如果禁用，则要开启；否则要关闭。
 											boolean currentlyDisabled = IMAGES_DISABLED.contains(uuid);
 											boolean newState = currentlyDisabled;  // 新状态：true=开启，false=关闭
@@ -170,18 +170,18 @@ public class Gazeguidance {
 												IMAGES_DISABLED.add(uuid);
 											}
 											ServerPlayNetworking.send(target, new ToggleImagesS2CPacket(newState));
-											context.getSource().sendFeedback(() ->
-													Text.literal("§a已" + (newState ? "开启" : "关闭") + "玩家 " + tag_pitch.entityDisplayName(target) + " 的图片显示"), false);
+											context.getSource().sendSuccess(() ->
+													Component.literal("§a已" + (newState ? "开启" : "关闭") + "玩家 " + tag_pitch.entityDisplayName(target) + " 的图片显示"), false);
 											return 1;
 										})
 								)
 						)
-						.then(CommandManager.literal("toggleparticles_开关粒子")
-								.requires(source -> source.hasPermissionLevel(2))
-								.then(CommandManager.argument("target", EntityArgumentType.player())
+						.then(Commands.literal("toggleparticles_开关粒子")
+								.requires(source -> source.hasPermission(2))
+								.then(Commands.argument("target", EntityArgument.player())
 										.executes(context -> {
-											ServerPlayerEntity target = EntityArgumentType.getPlayer(context, "target");
-											UUID uuid = target.getUuid();
+											ServerPlayer target = EntityArgument.getPlayer(context, "target");
+											UUID uuid = target.getUUID();
 											boolean currentlyDisabled = PARTICLES_DISABLED.contains(uuid);
 											boolean newState = currentlyDisabled;  // 新状态：true=开启，false=关闭
 											if (currentlyDisabled) {
@@ -190,8 +190,8 @@ public class Gazeguidance {
 												PARTICLES_DISABLED.add(uuid);
 											}
 											// 粒子环不需要客户端包，服务端直接判断集合即可
-											context.getSource().sendFeedback(() ->
-													Text.literal("§a已" + (newState ? "开启" : "关闭") + "玩家 " + tag_pitch.entityDisplayName(target) + " 的粒子环显示"), false);
+											context.getSource().sendSuccess(() ->
+													Component.literal("§a已" + (newState ? "开启" : "关闭") + "玩家 " + tag_pitch.entityDisplayName(target) + " 的粒子环显示"), false);
 											return 1;
 										})
 								)
@@ -204,8 +204,8 @@ public class Gazeguidance {
 
 		// 禁止左键破坏方块
 		AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> {
-			ItemStack stack = player.getStackInHand(hand);
-			return stack.getItem() == ModItems.MAGIC_STICK ? ActionResult.FAIL : ActionResult.PASS;
+			ItemStack stack = player.getItemInHand(hand);
+			return stack.getItem() == ModItems.MAGIC_STICK ? InteractionResult.FAIL : InteractionResult.PASS;
 		});
 
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> cleanupPlayerState(handler.player));
@@ -213,22 +213,22 @@ public class Gazeguidance {
 		// 右键长按开始/结束诱导
 		ServerPlayNetworking.registerGlobalReceiver(RightClickActionPacket.ID, (payload, context) -> {
 			context.server().execute(() -> {
-				PlayerEntity player = context.player();
-                    if (player.getCommandTags().contains("Silenced")) { player.sendMessage(net.minecraft.text.Text.literal("§c你难以集中精神"), true); return; }
-				if (player.getMainHandStack().getItem() != ModItems.MAGIC_STICK) return;
+				Player player = context.player();
+                    if (player.getTags().contains("Silenced")) { player.displayClientMessage(net.minecraft.network.chat.Component.literal("§c你难以集中精神"), true); return; }
+				if (player.getMainHandItem().getItem() != ModItems.MAGIC_STICK) return;
 				if (payload.start()) {
-					setTemporaryFocus(player, player.getWorld(), player.isSneaking());
+					setTemporaryFocus(player, player.level(), player.isShiftKeyDown());
 				} else {
 					endFocus(player);
 				}
-				if (player instanceof ServerPlayerEntity serverPlayer) {
+				if (player instanceof ServerPlayer serverPlayer) {
 					PossessionManager.refreshControllerView(serverPlayer);
 				}
 			});
 		});
 		// 客户端请求配置
 		ServerPlayNetworking.registerGlobalReceiver(RequestConfigC2SPacket.ID, (payload, context) -> {
-			ServerPlayerEntity player = context.player();
+			ServerPlayer player = context.player();
 			String json = GazeConfig.getInstance().toJson(); // 需要 GazeConfig 有 toJson()
 			ServerPlayNetworking.send(player, new SyncConfigS2CPacket(json));
 		});
@@ -239,12 +239,12 @@ public class Gazeguidance {
 				GazeConfig newConfig = GazeConfig.fromJson(payload.json());
 				GazeConfig.setInstance(newConfig);
 				// 广播新配置给所有在线玩家（无论模式）
-				for (ServerPlayerEntity player : context.server().getPlayerManager().getPlayerList()) {
+				for (ServerPlayer player : context.server().getPlayerList().getPlayers()) {
 					ServerPlayNetworking.send(player, new SyncConfigS2CPacket(newConfig.toJson()));
 				}
 				// 仅当发起更新的玩家是创造模式时，显示成功提示（通常已经是创造模式，但二次确认）
 				if (context.player() != null && context.player().isCreative()) {
-					context.player().sendMessage(Text.literal("§a配置已更新并同步至所有玩家"), false);
+					context.player().displayClientMessage(Component.literal("§a配置已更新并同步至所有玩家"), false);
 				}
 			});
 		});
@@ -252,43 +252,43 @@ public class Gazeguidance {
 		ServerPlayNetworking.registerGlobalReceiver(MagicPacket.ID, (payload, context) -> {
 			context.server().execute(() -> {
 				var player = context.player();
-				var world = player.getWorld();
-                    if (player.getCommandTags().contains("Silenced")) { player.sendMessage(net.minecraft.text.Text.literal("§c你难以集中精神"), true); return; }
-				var entity = world.getEntityById(payload.entityId());
-				if (entity instanceof LivingEntity target && player.getMainHandStack().getItem() == ModItems.MAGIC_STICK) {
+				var world = player.level();
+                    if (player.getTags().contains("Silenced")) { player.displayClientMessage(net.minecraft.network.chat.Component.literal("§c你难以集中精神"), true); return; }
+				var entity = world.getEntity(payload.entityId());
+				if (entity instanceof LivingEntity target && player.getMainHandItem().getItem() == ModItems.MAGIC_STICK) {
 					double maxRange = 30.0;
-					if (player.squaredDistanceTo(target) > maxRange * maxRange) {
-						player.sendMessage(Text.literal("§c目标过远，无法标记"), true);
+					if (player.distanceToSqr(target) > maxRange * maxRange) {
+						player.displayClientMessage(Component.literal("§c目标过远，无法标记"), true);
 						return;
 					}
 
-					UUID targetUuid = target.getUuid();
+					UUID targetUuid = target.getUUID();
 					int stage = getPlayerStage(player);
 					int maxMarks = getMaxMarkedCount(stage);
 
-					Map<UUID, Long> marks = getMarks(player.getUuid());
+					Map<UUID, Long> marks = getMarks(player.getUUID());
 					if (marks.containsKey(targetUuid)) {
 						// 取消标记
-						removeMark(player.getUuid(), targetUuid);
-						player.sendMessage(Text.literal("§e已取消标记 " + tag_pitch.entityDisplayName(target)), true);
-						if (player instanceof ServerPlayerEntity sp) {
+						removeMark(player.getUUID(), targetUuid);
+						player.displayClientMessage(Component.literal("§e已取消标记 " + tag_pitch.entityDisplayName(target)), true);
+						if (player instanceof ServerPlayer sp) {
 							sendStageIfChanged(sp, stage);
 							syncMarkedState(sp);
 						}
 					} else {
 						UUID owner = markedEntityOwners.get(targetUuid);
-						if (owner != null && !owner.equals(player.getUuid())) {
-							player.sendMessage(Text.literal("§c该实体已被其他玩家标记"), true);
+						if (owner != null && !owner.equals(player.getUUID())) {
+							player.displayClientMessage(Component.literal("§c该实体已被其他玩家标记"), true);
 							return;
 						}
 						if (marks.size() >= maxMarks) {
-							player.sendMessage(Text.literal("§c标记已达上限，无法继续标记"), true);
+							player.displayClientMessage(Component.literal("§c标记已达上限，无法继续标记"), true);
 							return;
 						}
-						long expiryTime = world.getTime() + 1200;
-						addMark(player.getUuid(), targetUuid, expiryTime);
-						player.sendMessage(Text.literal("§a已标记 " + tag_pitch.entityDisplayName(target) + " (持续60秒)"), true);
-						if (player instanceof ServerPlayerEntity sp) {
+						long expiryTime = world.getGameTime() + 1200;
+						addMark(player.getUUID(), targetUuid, expiryTime);
+						player.displayClientMessage(Component.literal("§a已标记 " + tag_pitch.entityDisplayName(target) + " (持续60秒)"), true);
+						if (player instanceof ServerPlayer sp) {
 							sendStageIfChanged(sp, stage);
 							syncMarkedState(sp);
 						}
@@ -300,8 +300,8 @@ public class Gazeguidance {
 
 		// 每 tick 处理
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
-			for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-				FocusState state = playerFocusStates.get(player.getUuid());
+			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+				FocusState state = playerFocusStates.get(player.getUUID());
 				if (state == null) continue;
 
 				int newStage = getPlayerStage(player);
@@ -313,52 +313,52 @@ public class Gazeguidance {
 					continue;
 				}
 
-				boolean valid = player.getMainHandStack().getItem() == ModItems.MAGIC_STICK;
-				if (valid && state.focusType() == FocusType.SELF && !player.isSneaking()) {
+				boolean valid = player.getMainHandItem().getItem() == ModItems.MAGIC_STICK;
+				if (valid && state.focusType() == FocusType.SELF && !player.isShiftKeyDown()) {
 					valid = false;
 				}
 				if (!valid) {
 					endFocus(player);
-					player.sendMessage(Text.literal("§c诱导条件不满足，已结束"), true);
+					player.displayClientMessage(Component.literal("§c诱导条件不满足，已结束"), true);
 				}
 			}
 
 			cleanupExpiredMarks(server);
 
-			if (server.getTicks() % 5 == 0) {
+			if (server.getTickCount() % 5 == 0) {
 				autoMarkEntitiesLookingAtHolders(server);
 			}
 
 			// 能量管理：各玩家独立
-			for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-				FocusState state = playerFocusStates.get(player.getUuid());
+			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+				FocusState state = playerFocusStates.get(player.getUUID());
 				if (state == null) continue;
 				Entity focus = findEntity(server, state.focusEntityId());
 				if (focus == null || !focus.isAlive()) continue;
 
 				int stage = getPlayerStage(player);
-				int markedCount = getMarkCount(player.getUuid());
+				int markedCount = getMarkCount(player.getUUID());
 				double drainRate = GazeConfig.getInstance().getEnergyDrain(stage);
 				double energyCost = markedCount * drainRate / 20.0;
-				double currentEnergy = playerEnergy.getOrDefault(player.getUuid(), GazeConfig.getInstance().maxEnergy);
+				double currentEnergy = playerEnergy.getOrDefault(player.getUUID(), GazeConfig.getInstance().maxEnergy);
 				currentEnergy -= energyCost;
 				if (currentEnergy <= 0) {
 					endFocus(player);
-					player.sendMessage(Text.literal("§c能量耗尽，诱导结束"), true);
+					player.displayClientMessage(Component.literal("§c能量耗尽，诱导结束"), true);
 				} else {
-					playerEnergy.put(player.getUuid(), currentEnergy);
+					playerEnergy.put(player.getUUID(), currentEnergy);
 				}
 			}
 
 			// 能量回复
 			for (Map.Entry<UUID, Double> entry : playerEnergy.entrySet()) {
-				ServerPlayerEntity p = server.getPlayerManager().getPlayer(entry.getKey());
+				ServerPlayer p = server.getPlayerList().getPlayer(entry.getKey());
 				if (p == null) continue;
-				if (!playerFocusStates.containsKey(p.getUuid())) {
+				if (!playerFocusStates.containsKey(p.getUUID())) {
 					double regenRate = GazeConfig.getInstance().getEnergyRegen(getPlayerStage(p));
 					double newEnergy = entry.getValue() + regenRate / 20.0;
 					if (newEnergy > GazeConfig.getInstance().maxEnergy) newEnergy = GazeConfig.getInstance().maxEnergy;
-					playerEnergy.put(p.getUuid(), newEnergy);
+					playerEnergy.put(p.getUUID(), newEnergy);
 				}
 			}
 
@@ -366,9 +366,9 @@ public class Gazeguidance {
 			globalEnergySyncTick++;
 			if (globalEnergySyncTick >= 5) {
 				globalEnergySyncTick = 0;
-				for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-					if (player.getMainHandStack().getItem() == ModItems.MAGIC_STICK) {
-						double current = playerEnergy.getOrDefault(player.getUuid(), GazeConfig.getInstance().maxEnergy);
+				for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+					if (player.getMainHandItem().getItem() == ModItems.MAGIC_STICK) {
+						double current = playerEnergy.getOrDefault(player.getUUID(), GazeConfig.getInstance().maxEnergy);
 						double max = GazeConfig.getInstance().maxEnergy;
 						ServerPlayNetworking.send(player, new EnergySyncPacket(current, max));
 					}
@@ -380,13 +380,13 @@ public class Gazeguidance {
 			particleTickCounter++;
 			if (particleTickCounter >= 15) {
 				particleTickCounter = 0;
-				for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-					Map<UUID, Long> marks = playerMarkedEntities.get(player.getUuid());
+				for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+					Map<UUID, Long> marks = playerMarkedEntities.get(player.getUUID());
 					if (marks == null || marks.isEmpty()) continue;
 					for (UUID uuid : marks.keySet()) {
 						Entity e = findEntity(server, uuid);
 						if (e instanceof LivingEntity living && living.isAlive()) {
-							ServerPlayNetworking.send(player, new MarkParticleS2CPacket(living.getPos()));
+							ServerPlayNetworking.send(player, new MarkParticleS2CPacket(living.position()));
 						}
 					}
 				}
@@ -397,20 +397,20 @@ public class Gazeguidance {
 
 
 			// 吸引逻辑
-			for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-				FocusState state = playerFocusStates.get(player.getUuid());
+			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+				FocusState state = playerFocusStates.get(player.getUUID());
 				if (state == null) continue;
 				Entity focus = findEntity(server, state.focusEntityId());
 				if (focus == null || !focus.isAlive()) continue;
-				Vec3d focusPos = focus.getPos();
+				Vec3 focusPos = focus.position();
 				double attractRadius = getAttractRadiusFromStage(getPlayerStage(player));
-				Map<UUID, Long> marks = playerMarkedEntities.get(player.getUuid());
+				Map<UUID, Long> marks = playerMarkedEntities.get(player.getUUID());
 				if (marks == null || marks.isEmpty()) continue;
 				for (UUID uuid : marks.keySet()) {
 					Entity e = findEntity(server, uuid);
-					if (e instanceof LivingEntity living && living.isAlive() && !living.getUuid().equals(state.focusEntityId())) {
-						if (living.getPos().squaredDistanceTo(focusPos) <= attractRadius * attractRadius) {
-							living.lookAt(EntityAnchorArgumentType.EntityAnchor.EYES, focusPos);
+					if (e instanceof LivingEntity living && living.isAlive() && !living.getUUID().equals(state.focusEntityId())) {
+						if (living.position().distanceToSqr(focusPos) <= attractRadius * attractRadius) {
+							living.lookAt(EntityAnchorArgument.Anchor.EYES, focusPos);
 						}
 					}
 				}
@@ -423,13 +423,13 @@ public class Gazeguidance {
 
 			//==============生成环================//
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
-			if (server.getTicks() % 10 != 0) return; // 每 10 tick 生成一次
-			World world = server.getWorld(World.OVERWORLD);
-			if (!(world instanceof ServerWorld serverWorld)) return;
-			long tick = server.getTicks();
-			for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+			if (server.getTickCount() % 10 != 0) return; // 每 10 tick 生成一次
+			Level world = server.getLevel(Level.OVERWORLD);
+			if (!(world instanceof ServerLevel serverWorld)) return;
+			long tick = server.getTickCount();
+			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 				// 1. 检查粒子显示开关是否被禁用
-				if (PARTICLES_DISABLED.contains(player.getUuid())) continue;
+				if (PARTICLES_DISABLED.contains(player.getUUID())) continue;
 				// 2. 获取玩家阶段，只有 stage 7 才显示粒子环（与图片逻辑对齐）
 				int stage = getPlayerStage(player);
 				if (stage != 7) continue;
@@ -447,13 +447,13 @@ public class Gazeguidance {
 
 		// 每秒检查所有玩家阶段变化，并推送 StrengthPacket 给手持魔法棒的玩家
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
-			if (server.getTicks() % 20 != 0) return; // 每秒一次
-			for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-				ItemStack mainHand = player.getMainHandStack();
+			if (server.getTickCount() % 20 != 0) return; // 每秒一次
+			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+				ItemStack mainHand = player.getMainHandItem();
 				if (mainHand.getItem() != ModItems.MAGIC_STICK) continue; // 只处理手持魔法棒的玩家
 
 				int newStage = getPlayerStage(player);
-				UUID uuid = player.getUuid();
+				UUID uuid = player.getUUID();
 				Integer lastStage = lastSentStage.get(uuid);
 				if (lastStage == null || lastStage != newStage) {
 					// 阶段变化，发送 StrengthPacket
@@ -467,109 +467,109 @@ public class Gazeguidance {
 	}
 
 	// 结束诱导
-	private static void endFocus(PlayerEntity player) {
-		FocusState state = playerFocusStates.remove(player.getUuid());
+	private static void endFocus(Player player) {
+		FocusState state = playerFocusStates.remove(player.getUUID());
 		if (state == null) {
 			return;
 		}
 
-		Long startTime = focusStartTime.get(player.getUuid());
+		Long startTime = focusStartTime.get(player.getUUID());
 		long duration = 0;
 		if (startTime != null) {
-			duration = player.getWorld().getTime() - startTime;
-			focusStartTime.remove(player.getUuid());
+			duration = player.level().getGameTime() - startTime;
+			focusStartTime.remove(player.getUUID());
 		}
 		if (duration >= 40) {
-			lastFocusEndTime.put(player.getUuid(), player.getWorld().getTime());
-			player.sendMessage(Text.literal("§e诱导结束，进入5秒冷却"), true);
+			lastFocusEndTime.put(player.getUUID(), player.level().getGameTime());
+			player.displayClientMessage(Component.literal("§e诱导结束，进入5秒冷却"), true);
 		} else {
-			player.sendMessage(Text.literal("§7诱导结束（持续时间过短，无冷却）"), true);
+			player.displayClientMessage(Component.literal("§7诱导结束（持续时间过短，无冷却）"), true);
 		}
 
 		if (state.focusType() == FocusType.STATIC) {
 			Entity old = findEntity(player.getServer(), state.focusEntityId());
-			if (old instanceof ArmorStandEntity) old.discard();
+			if (old instanceof ArmorStand) old.discard();
 		}
 
-		clearMarksForPlayer(player.getUuid());
+		clearMarksForPlayer(player.getUUID());
 
-		if (player instanceof ServerPlayerEntity sp) {
+		if (player instanceof ServerPlayer sp) {
 			ServerPlayNetworking.send(sp, new FocusStatusPacket(false));
 			syncMarkedState(sp);
 		}
 	}
 
-	private static void cleanupPlayerState(PlayerEntity player) {
-		FocusState state = playerFocusStates.remove(player.getUuid());
+	private static void cleanupPlayerState(Player player) {
+		FocusState state = playerFocusStates.remove(player.getUUID());
 		if (state != null && state.focusType() == FocusType.STATIC) {
 			Entity old = findEntity(player.getServer(), state.focusEntityId());
-			if (old instanceof ArmorStandEntity) old.discard();
+			if (old instanceof ArmorStand) old.discard();
 		}
-		clearMarksForPlayer(player.getUuid());
-		focusStartTime.remove(player.getUuid());
-		lastSentStage.remove(player.getUuid());
+		clearMarksForPlayer(player.getUUID());
+		focusStartTime.remove(player.getUUID());
+		lastSentStage.remove(player.getUUID());
 	}
 
-	private static void setTemporaryFocus(PlayerEntity player, World world, boolean self) {
-		long now = world.getTime();
-		Long lastEnd = lastFocusEndTime.get(player.getUuid());
+	private static void setTemporaryFocus(Player player, Level world, boolean self) {
+		long now = world.getGameTime();
+		Long lastEnd = lastFocusEndTime.get(player.getUUID());
 		if (lastEnd != null && now - lastEnd < COOLDOWN_TICKS) {
 			long remaining = (COOLDOWN_TICKS - (now - lastEnd)) / 20;
-			player.sendMessage(Text.literal("§c诱导冷却中，还需 " + remaining + " 秒"), true);
+			player.displayClientMessage(Component.literal("§c诱导冷却中，还需 " + remaining + " 秒"), true);
 			return;
 		}
 
-		if (playerFocusStates.containsKey(player.getUuid())) {
-			player.sendMessage(Text.literal("§c你已经有一个诱导焦点，请先结束"), true);
+		if (playerFocusStates.containsKey(player.getUUID())) {
+			player.displayClientMessage(Component.literal("§c你已经有一个诱导焦点，请先结束"), true);
 			return;
 		}
 
-		ServerWorld serverWorld = (ServerWorld) world;
+		ServerLevel serverWorld = (ServerLevel) world;
 
 		// 初始化能量
 		double maxEnergy = GazeConfig.getInstance().maxEnergy;
-		playerEnergy.compute(player.getUuid(), (uuid, energy) ->
+		playerEnergy.compute(player.getUUID(), (uuid, energy) ->
 				energy == null ? maxEnergy : Math.max(0.0, Math.min(energy, maxEnergy)));
 
 		int stage = getPlayerStage(player);
-		if (player instanceof ServerPlayerEntity sp) {
+		if (player instanceof ServerPlayer sp) {
 			sendStageIfChanged(sp, stage);
 		}
 
 		if (self) {
-			playerFocusStates.put(player.getUuid(), new FocusState(player.getUuid(), FocusType.SELF));
-			player.sendMessage(Text.literal("诱导开启 (自己)"), true);
+			playerFocusStates.put(player.getUUID(), new FocusState(player.getUUID(), FocusType.SELF));
+			player.displayClientMessage(Component.literal("诱导开启 (自己)"), true);
 		} else {
 			double placementRange = 20.0;
 			Entity targetEntity = getTargetEntity(player, placementRange);
 			if (targetEntity != null) {
-				playerFocusStates.put(player.getUuid(), new FocusState(targetEntity.getUuid(), FocusType.ENTITY));
-				player.sendMessage(Text.literal("诱导开启 (实体)"), true);
+				playerFocusStates.put(player.getUUID(), new FocusState(targetEntity.getUUID(), FocusType.ENTITY));
+				player.displayClientMessage(Component.literal("诱导开启 (实体)"), true);
 			} else {
-				Vec3d hitPos = getPlayerLookBlockPosition(player, placementRange);
+				Vec3 hitPos = getPlayerLookBlockPosition(player, placementRange);
 				if (hitPos != null) {
-					ArmorStandEntity focus = new ArmorStandEntity(EntityType.ARMOR_STAND, serverWorld);
+					ArmorStand focus = new ArmorStand(EntityType.ARMOR_STAND, serverWorld);
 					focus.setInvisible(true);
 					focus.setInvulnerable(true);
 					focus.setNoGravity(true);
-					focus.setPosition(hitPos.x, hitPos.y, hitPos.z);
-					serverWorld.spawnEntity(focus);
-					playerFocusStates.put(player.getUuid(), new FocusState(focus.getUuid(), FocusType.STATIC));
-					if (player instanceof ServerPlayerEntity sp) {
+					focus.setPos(hitPos.x, hitPos.y, hitPos.z);
+					serverWorld.addFreshEntity(focus);
+					playerFocusStates.put(player.getUUID(), new FocusState(focus.getUUID(), FocusType.STATIC));
+					if (player instanceof ServerPlayer sp) {
 						ServerPlayNetworking.send(sp, new ParticlePacket(hitPos));
 					}
-					player.sendMessage(Text.literal("诱导开启 (静态点)"), true);
+					player.displayClientMessage(Component.literal("诱导开启 (静态点)"), true);
 				} else {
-					player.sendMessage(Text.literal("无法诱导，请对准实体或方块"), true);
+					player.displayClientMessage(Component.literal("无法诱导，请对准实体或方块"), true);
 					return;
 				}
 			}
 		}
-		if (player instanceof ServerPlayerEntity sp) {
+		if (player instanceof ServerPlayer sp) {
 			ServerPlayNetworking.send(sp, new FocusStatusPacket(true));
-			ServerPlayNetworking.send(sp, new EnergySyncPacket(playerEnergy.getOrDefault(player.getUuid(), maxEnergy), maxEnergy));
+			ServerPlayNetworking.send(sp, new EnergySyncPacket(playerEnergy.getOrDefault(player.getUUID(), maxEnergy), maxEnergy));
 		}
-		focusStartTime.put(player.getUuid(), world.getTime());
+		focusStartTime.put(player.getUUID(), world.getGameTime());
 	}
 
 	private static Map<UUID, Long> getMarks(UUID playerUuid) {
@@ -581,9 +581,9 @@ public class Gazeguidance {
 		return marks == null ? 0 : marks.size();
 	}
 
-	private static void syncMarkedState(ServerPlayerEntity player) {
+	private static void syncMarkedState(ServerPlayer player) {
 		List<MarkedListPacket.Entry> entries = new ArrayList<>();
-		Map<UUID, Long> marks = playerMarkedEntities.get(player.getUuid());
+		Map<UUID, Long> marks = playerMarkedEntities.get(player.getUUID());
 		if (marks != null) {
 			for (UUID entityUuid : marks.keySet()) {
 				Entity entity = findEntity(player.getServer(), entityUuid);
@@ -642,7 +642,7 @@ public class Gazeguidance {
 				playerMarkedEntities.remove(playerUuid);
 			}
 			if (removed) {
-				ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerUuid);
+				ServerPlayer player = server.getPlayerList().getPlayer(playerUuid);
 				if (player != null) {
 					syncMarkedState(player);
 				}
@@ -652,55 +652,55 @@ public class Gazeguidance {
 
 	private static void autoMarkEntitiesLookingAtHolders(MinecraftServer server) {
 		long expiryTime = getServerTime(server) + 1200;
-		for (ServerPlayerEntity holder : server.getPlayerManager().getPlayerList()) {
-			if (holder.getMainHandStack().getItem() != ModItems.MAGIC_STICK) continue;
-			if (holder.getCommandTags().contains("Silenced")) continue;
+		for (ServerPlayer holder : server.getPlayerList().getPlayers()) {
+			if (holder.getMainHandItem().getItem() != ModItems.MAGIC_STICK) continue;
+			if (holder.getTags().contains("Silenced")) continue;
 
 			int stage = getPlayerStage(holder);
 			int maxMarks = getMaxMarkedCount(stage);
-			Map<UUID, Long> marks = getMarks(holder.getUuid());
+			Map<UUID, Long> marks = getMarks(holder.getUUID());
 
-			ServerWorld world = holder.getWorld();
-			Box searchBox = holder.getBoundingBox().expand(30.0);
-			for (LivingEntity entity : world.getEntitiesByClass(LivingEntity.class, searchBox,
-					e -> e.isAlive() && !e.getUuid().equals(holder.getUuid()))) {
-				UUID entityUuid = entity.getUuid();
+			ServerLevel world = holder.level();
+			AABB searchBox = holder.getBoundingBox().inflate(30.0);
+			for (LivingEntity entity : world.getEntitiesOfClass(LivingEntity.class, searchBox,
+					e -> e.isAlive() && !e.getUUID().equals(holder.getUUID()))) {
+				UUID entityUuid = entity.getUUID();
 				if (marks.containsKey(entityUuid)) {
-					addMark(holder.getUuid(), entityUuid, expiryTime);
+					addMark(holder.getUUID(), entityUuid, expiryTime);
 					continue;
 				}
 				UUID owner = markedEntityOwners.get(entityUuid);
-				if (owner != null && !owner.equals(holder.getUuid())) continue;
+				if (owner != null && !owner.equals(holder.getUUID())) continue;
 				if (marks.size() >= maxMarks) break;
 				if (!canEntitySeePlayer(entity, holder, 30.0)) continue;
 
-				addMark(holder.getUuid(), entityUuid, expiryTime);
+				addMark(holder.getUUID(), entityUuid, expiryTime);
 				sendStageIfChanged(holder, stage);
 				syncMarkedState(holder);
 			}
 		}
 	}
 
-	private static boolean canEntitySeePlayer(LivingEntity entity, ServerPlayerEntity player, double maxRange) {
-		Vec3d start = entity.getEyePos();
-		Vec3d target = player.getEyePos();
-		if (start.squaredDistanceTo(target) > maxRange * maxRange) {
+	private static boolean canEntitySeePlayer(LivingEntity entity, ServerPlayer player, double maxRange) {
+		Vec3 start = entity.getEyePosition();
+		Vec3 target = player.getEyePosition();
+		if (start.distanceToSqr(target) > maxRange * maxRange) {
 			return false;
 		}
-		Vec3d toPlayer = target.subtract(start).normalize();
-		if (entity.getRotationVec(1.0F).dotProduct(toPlayer) < 0.75D) {
+		Vec3 toPlayer = target.subtract(start).normalize();
+		if (entity.getViewVector(1.0F).dot(toPlayer) < 0.75D) {
 			return false;
 		}
-		BlockHitResult blockHit = entity.getWorld().raycast(new RaycastContext(start, target,
-				RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, entity));
-		return blockHit.getType() == HitResult.Type.MISS || blockHit.getPos().squaredDistanceTo(start) >= target.squaredDistanceTo(start) - 0.01D;
+		BlockHitResult blockHit = entity.level().clip(new ClipContext(start, target,
+				ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, entity));
+		return blockHit.getType() == HitResult.Type.MISS || blockHit.getLocation().distanceToSqr(start) >= target.distanceToSqr(start) - 0.01D;
 	}
 
 	private static Entity findEntity(MinecraftServer server, UUID entityUuid) {
 		if (server == null || entityUuid == null) {
 			return null;
 		}
-		for (ServerWorld world : server.getWorlds()) {
+		for (ServerLevel world : server.getAllLevels()) {
 			Entity entity = world.getEntity(entityUuid);
 			if (entity != null) {
 				return entity;
@@ -710,29 +710,29 @@ public class Gazeguidance {
 	}
 
 	private static long getServerTime(MinecraftServer server) {
-		ServerWorld world = server.getOverworld();
-		return world == null ? server.getTicks() : world.getTime();
+		ServerLevel world = server.overworld();
+		return world == null ? server.getTickCount() : world.getGameTime();
 	}
 
-	private static Entity getTargetEntity(PlayerEntity player, double maxRange) {
-		World world = player.getWorld();
-		Vec3d start = player.getEyePos();
-		Vec3d direction = player.getRotationVec(1.0f);
-		Vec3d end = start.add(direction.multiply(maxRange));
+	private static Entity getTargetEntity(Player player, double maxRange) {
+		Level world = player.level();
+		Vec3 start = player.getEyePosition();
+		Vec3 direction = player.getViewVector(1.0f);
+		Vec3 end = start.add(direction.scale(maxRange));
 
-		BlockHitResult blockHit = world.raycast(new RaycastContext(start, end,
-				RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, player));
-		double blockDistSq = blockHit.getPos().squaredDistanceTo(start);
+		BlockHitResult blockHit = world.clip(new ClipContext(start, end,
+				ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+		double blockDistSq = blockHit.getLocation().distanceToSqr(start);
 
-		Box searchBox = player.getBoundingBox().stretch(direction.multiply(maxRange)).expand(1.0);
+		AABB searchBox = player.getBoundingBox().expandTowards(direction.scale(maxRange)).inflate(1.0);
 		Entity closest = null;
 		double closestDistSq = maxRange * maxRange;
 
-		for (Entity entity : world.getOtherEntities(player, searchBox,
+		for (Entity entity : world.getEntities(player, searchBox,
 				e -> e instanceof LivingEntity && e.isAlive())) {
-			Vec3d hitPos = entity.getBoundingBox().raycast(start, end).orElse(null);
+			Vec3 hitPos = entity.getBoundingBox().clip(start, end).orElse(null);
 			if (hitPos != null) {
-				double distSq = start.squaredDistanceTo(hitPos);
+				double distSq = start.distanceToSqr(hitPos);
 				if (distSq < closestDistSq && distSq < blockDistSq) {
 					closestDistSq = distSq;
 					closest = entity;
@@ -742,13 +742,13 @@ public class Gazeguidance {
 		return closest;
 	}
 
-	private static Vec3d getPlayerLookBlockPosition(PlayerEntity player, double maxDistance) {
-		Vec3d start = player.getEyePos();
-		Vec3d direction = player.getRotationVec(1.0f);
-		Vec3d end = start.add(direction.multiply(maxDistance));
-		BlockHitResult result = player.getWorld().raycast(new RaycastContext(start, end,
-				RaycastContext.ShapeType.OUTLINE, RaycastContext.FluidHandling.NONE, player));
-		return result.getType() == HitResult.Type.BLOCK ? result.getPos() : null;
+	private static Vec3 getPlayerLookBlockPosition(Player player, double maxDistance) {
+		Vec3 start = player.getEyePosition();
+		Vec3 direction = player.getViewVector(1.0f);
+		Vec3 end = start.add(direction.scale(maxDistance));
+		BlockHitResult result = player.level().clip(new ClipContext(start, end,
+				ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+		return result.getType() == HitResult.Type.BLOCK ? result.getLocation() : null;
 	}
 
 
@@ -758,7 +758,7 @@ public class Gazeguidance {
 		public final double radius;            // 三叶草半径（形状大小）
 		public final double sphereRadius;      // 球面半径（环中心到球心的距离）
 		public final double rotationSpeed;     // 自转速度（度/秒）
-		public final ParticleEffect particleEffect;
+		public final ParticleOptions particleEffect;
 		public final int particleCount;
 		public final double speedFactor;       // 速度因子（可忽略）
 		public final double sphereCenterOffsetX;   // 球心 X 轴偏移（相对于玩家腰部）
@@ -770,7 +770,7 @@ public class Gazeguidance {
 		public final boolean onlyForSpecial;    // 是否为特殊名字玩家
 
 		public ParticleRingConfig(String name, double radius, double sphereRadius, double rotationSpeed,
-								  ParticleEffect particleEffect, int particleCount, double speedFactor,
+								  ParticleOptions particleEffect, int particleCount, double speedFactor,
 								  double sphereCenterOffsetX, double sphereCenterOffsetY, double sphereCenterOffsetZ,
 								  float yaw, float pitch, String onlyForPlayer,boolean onlyForSpecial) {
 			this.name = name;
@@ -801,18 +801,18 @@ public class Gazeguidance {
 		// 第三环（绿色，半径1.2，头部高度，顺时针45度/秒）
 		PARTICLE_RINGS.add(new ParticleRingConfig("ice", 2, 2, 0.5, ParticleTypes.END_ROD, 60, 0.0, 0.0f, 0, 0.0f, 180,-10,"Ice_in_North",false));
 	}
-	private static void spawnCustomRingParticle(ServerWorld world, ServerPlayerEntity player, ParticleRingConfig config, long tick) {
+	private static void spawnCustomRingParticle(ServerLevel world, ServerPlayer player, ParticleRingConfig config, long tick) {
 
 
 
 
 		// 1. 球心 = 玩家腰部 + 自定义偏移（绝对坐标）
-		Vec3d playerCenter = player.getPos().add(0, player.getHeight() * 0.5, 0);
-		Vec3d sphereCenter = playerCenter.add(config.sphereCenterOffsetX, config.sphereCenterOffsetY, config.sphereCenterOffsetZ);
+		Vec3 playerCenter = player.position().add(0, player.getBbHeight() * 0.5, 0);
+		Vec3 sphereCenter = playerCenter.add(config.sphereCenterOffsetX, config.sphereCenterOffsetY, config.sphereCenterOffsetZ);
 
 		// 2. 计算玩家水平朝向（忽略俯仰）
-		Vec3d lookVec = player.getRotationVec(1.0f);
-		Vec3d forward = new Vec3d(lookVec.x, 0, lookVec.z).normalize();
+		Vec3 lookVec = player.getViewVector(1.0f);
+		Vec3 forward = new Vec3(lookVec.x, 0, lookVec.z).normalize();
 
 		// 3. 根据玩家水平朝向 + 自定义偏航/俯仰，计算环中心的方向
 		// 使用四元数旋转：先绕Y轴旋转 yaw，再绕新的右轴旋转 pitch
@@ -827,21 +827,21 @@ public class Gazeguidance {
 		// 绕右轴旋转 pitch
 		org.joml.Quaternionf quatPitch = new org.joml.Quaternionf().rotateAxis((float) Math.toRadians(config.pitch), rightVec.x, rightVec.y, rightVec.z);
 		quatPitch.transform(dirVec);
-		Vec3d direction = new Vec3d(dirVec.x, dirVec.y, dirVec.z).normalize();
+		Vec3 direction = new Vec3(dirVec.x, dirVec.y, dirVec.z).normalize();
 
 		// 4. 环中心 = 球心 + 方向 * 球面半径
-		Vec3d ringCenter = sphereCenter.add(direction.multiply(config.sphereRadius));
+		Vec3 ringCenter = sphereCenter.add(direction.scale(config.sphereRadius));
 
 		// 5. 法线方向：从环中心指向球心
-		Vec3d normal = sphereCenter.subtract(ringCenter).normalize();
+		Vec3 normal = sphereCenter.subtract(ringCenter).normalize();
 
 		// 6. 构建局部基向量（使圆环平面垂直于法线）
-		Vec3d worldUp = new Vec3d(0, 1, 0);
-		Vec3d localRight = worldUp.crossProduct(normal).normalize();
-		if (localRight.lengthSquared() < 1e-6) { // 法线平行于世界Y轴时
-			localRight = new Vec3d(1, 0, 0);
+		Vec3 worldUp = new Vec3(0, 1, 0);
+		Vec3 localRight = worldUp.cross(normal).normalize();
+		if (localRight.lengthSqr() < 1e-6) { // 法线平行于世界Y轴时
+			localRight = new Vec3(1, 0, 0);
 		}
-		Vec3d localUp = normal.crossProduct(localRight).normalize();
+		Vec3 localUp = normal.cross(localRight).normalize();
 
 		// 7. 自转角度
 		double angleRad = Math.toRadians((tick / 20.0) * config.rotationSpeed);
@@ -858,7 +858,7 @@ public class Gazeguidance {
 			double y = ringCenter.y + xLocal * localRight.y + yLocal * localUp.y;
 			double z = ringCenter.z + xLocal * localRight.z + yLocal * localUp.z;
 
-			world.spawnParticles(config.particleEffect, x, y, z, 1, 0, 0, 0, 0.0);
+			world.sendParticles(config.particleEffect, x, y, z, 1, 0, 0, 0, 0.0);
 		}
 	}
 }

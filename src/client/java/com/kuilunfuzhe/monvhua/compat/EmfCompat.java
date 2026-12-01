@@ -3,10 +3,9 @@ package com.kuilunfuzhe.monvhua.compat;
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.kuilunfuzhe.monvhua.features.carryentity.CarryPoseClientState;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.model.ModelPart;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.player.PlayerEntity;
-
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -26,7 +25,7 @@ public final class EmfCompat {
 	private static Class<?> emfEntityClass;
 	private static Method emfEntityEntityMethod;
 	private static Field emfEntityEntityField;
-	private static final Map<PlayerEntity, Object> EMF_ENTITIES_BY_PLAYER = new WeakHashMap<>();
+	private static final Map<Player, Object> EMF_ENTITIES_BY_PLAYER = new WeakHashMap<>();
 	private static boolean loggedUpperBodyPauseAvailable;
 
 	private EmfCompat() {
@@ -56,7 +55,7 @@ public final class EmfCompat {
 	}
 
 	private static Boolean shouldForceVanillaPlayerModel(Object emfEntity) {
-		PlayerEntity player = extractPlayer(emfEntity);
+		Player player = extractPlayer(emfEntity);
 		cacheEmfEntity(player, emfEntity);
 		// 被抱者需要整个人采用 vanilla 模型，避免 EMF/ETF 的自定义模型绕开我们的横抱姿势。
 		// 抱人者不能强制 vanilla，也不能调用 EMF pause；抱人者只在 EMF 自定义手臂部件渲染时做临时矩阵覆盖。
@@ -70,7 +69,7 @@ public final class EmfCompat {
 		resumeCarrierAnimations(parts.player());
 	}
 
-	public static void resumeCarrierAnimations(PlayerEntity player) {
+	public static void resumeCarrierAnimations(Player player) {
 		if (!loaded || player == null) {
 			return;
 		}
@@ -102,7 +101,7 @@ public final class EmfCompat {
 		}
 	}
 
-	private static Object asEmfEntity(PlayerEntity player) {
+	private static Object asEmfEntity(Player player) {
 		if (emfEntityClass == null || player == null) {
 			return null;
 		}
@@ -139,19 +138,19 @@ public final class EmfCompat {
 		}
 	}
 
-	private static void cacheEmfEntity(PlayerEntity player, Object emfEntity) {
+	private static void cacheEmfEntity(Player player, Object emfEntity) {
 		if (player == null || emfEntityClass == null || !emfEntityClass.isInstance(emfEntity)) {
 			return;
 		}
 		EMF_ENTITIES_BY_PLAYER.put(player, emfEntity);
 	}
 
-	private static PlayerEntity extractPlayer(Object emfEntity) {
-		if (emfEntity instanceof PlayerEntity player) {
+	private static Player extractPlayer(Object emfEntity) {
+		if (emfEntity instanceof Player player) {
 			return player;
 		}
 		Entity entity = extractEntity(emfEntity);
-		return entity instanceof PlayerEntity player ? player : null;
+		return entity instanceof Player player ? player : null;
 	}
 
 	private static Entity extractEntity(Object emfEntity) {
@@ -219,6 +218,6 @@ public final class EmfCompat {
 		return null;
 	}
 
-	public record PlayerEntityModelParts(PlayerEntity player, ModelPart body, ModelPart rightArm, ModelPart leftArm) {
+	public record PlayerEntityModelParts(Player player, ModelPart body, ModelPart rightArm, ModelPart leftArm) {
 	}
 }

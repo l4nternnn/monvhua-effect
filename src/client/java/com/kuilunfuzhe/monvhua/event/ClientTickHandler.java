@@ -11,7 +11,7 @@ import com.kuilunfuzhe.monvhua.features.hold_hands.HoldHandsClientState;
 import com.kuilunfuzhe.monvhua.client.commandpanel.CommandPanelItemUiState;
 import com.kuilunfuzhe.monvhua.client.imitate.AreaSelectClientManager;
 import com.kuilunfuzhe.monvhua.gui.action.ActionEditorFragment;
-import com.kuilunfuzhe.monvhua.gui.body.bodypose.BodyPoseEditorFragment;
+import com.kuilunfuzhe.monvhua.features.bodypose.editor.BodyPoseEditorFragment;
 import com.kuilunfuzhe.monvhua.gui.CombinedConfigScreen;
 import com.kuilunfuzhe.monvhua.item.gazeguidance.ModItems;
 import com.kuilunfuzhe.monvhua.item.mirror.mirror_of_then_and_now;
@@ -25,15 +25,15 @@ import com.kuilunfuzhe.monvhua.network.SafeClientNetworking;
 //import com.kuilunfuzhe.monvhua.renderer.Font_Render;
 import com.kuilunfuzhe.monvhua.renderer.picturerender.AnchorButtonRenderer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.text.Text;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
 import static com.kuilunfuzhe.monvhua.features.gazeguidance.GazeguidanceClient.getTargetEntity;
 
@@ -54,18 +54,18 @@ public class ClientTickHandler {
             ActionEditorFragment.tickActive();
             BodyPoseEditorFragment.tickWorldPlacementOverlay(client);
             if (client.player == null) return;
-            if (KeyBindingHandler.commandPanelPreviousKey.wasPressed()
+            if (KeyBindingHandler.commandPanelPreviousKey.consumeClick()
                     && CommandPanelItemUiState.isVisible()
-                    && client.currentScreen == null
-                    && client.player.getMainHandStack().isOf(com.kuilunfuzhe.monvhua.item.commandpanel.CommandPanelItems.COMMAND_PANEL)) {
+                    && client.screen == null
+                    && client.player.getMainHandItem().is(com.kuilunfuzhe.monvhua.item.commandpanel.CommandPanelItems.COMMAND_PANEL)) {
                 if (CommandPanelItemUiState.selectPrevious()) {
                     CommandPanelItemUiState.trigger(client.player, "left_switch");
                 }
             }
-            if (KeyBindingHandler.commandPanelNextKey.wasPressed()
+            if (KeyBindingHandler.commandPanelNextKey.consumeClick()
                     && CommandPanelItemUiState.isVisible()
-                    && client.currentScreen == null
-                    && client.player.getMainHandStack().isOf(com.kuilunfuzhe.monvhua.item.commandpanel.CommandPanelItems.COMMAND_PANEL)) {
+                    && client.screen == null
+                    && client.player.getMainHandItem().is(com.kuilunfuzhe.monvhua.item.commandpanel.CommandPanelItems.COMMAND_PANEL)) {
                 if (CommandPanelItemUiState.selectNext()) {
                     CommandPanelItemUiState.trigger(client.player, "right_switch");
                 }
@@ -76,10 +76,10 @@ public class ClientTickHandler {
             if (PaintOverlayClient.consumePaintEditorKeyCooldown()) {
                 return;
             }
-            if (KeyBindingHandler.configKey.wasPressed() && client.player.isCreative()) {
+            if (KeyBindingHandler.configKey.consumeClick() && client.player.isCreative()) {
                 CombinedConfigScreen.open();
             }
-            if (KeyBindingHandler.bodyPoseEditorKey.wasPressed()) {
+            if (KeyBindingHandler.bodyPoseEditorKey.consumeClick()) {
                 if (GravityDebugClient.tryOpenConfig(client)) {
                     return;
                 }
@@ -89,31 +89,31 @@ public class ClientTickHandler {
                     }
                 }
             }
-            if (KeyBindingHandler.bodyPoseWorldPreviewKey.wasPressed() && client.player.isCreative()) {
+            if (KeyBindingHandler.bodyPoseWorldPreviewKey.consumeClick() && client.player.isCreative()) {
                 BodyPoseEditorFragment.toggleWorldPreviewModeFromKey();
             }
-            if (KeyBindingHandler.actionEditorKey.wasPressed() && client.player.isCreative()) {
+            if (KeyBindingHandler.actionEditorKey.consumeClick() && client.player.isCreative()) {
                 ActionEditorFragment.open();
             }
-            if (KeyBindingHandler.markKey.wasPressed()) {
-                ItemStack mainHand = client.player.getMainHandStack();
+            if (KeyBindingHandler.markKey.consumeClick()) {
+                ItemStack mainHand = client.player.getMainHandItem();
 
                 if (mainHand.getItem() == com.kuilunfuzhe.monvhua.item.imitate.ImitateItem.IMITATE_ITEM) {
                     AreaSelectClientManager.markPosition();
                 } else if (mainHand.getItem() == Evil_Eyes.CLAIRVOYANCE_ITEM) {
-                    Vec3d eye = client.player.getEyePos();
-                    Vec3d look = client.player.getRotationVec(1.0f);
-                    Vec3d end = eye.add(look.multiply(50.0));
+                    Vec3 eye = client.player.getEyePosition();
+                    Vec3 look = client.player.getViewVector(1.0f);
+                    Vec3 end = eye.add(look.scale(50.0));
                     double blockDist = 50.0;
                     double entityDist = 50.0;
                     Entity entityTarget = null;
-                    HitResult hit = client.player.raycast(50.0, 0.0f, false);
+                    HitResult hit = client.player.pick(50.0, 0.0f, false);
                     if (hit.getType() == HitResult.Type.BLOCK) {
-                        blockDist = hit.getPos().distanceTo(eye);
+                        blockDist = hit.getLocation().distanceTo(eye);
                     }
-                    for (Entity e : client.world.getEntities()) {
+                    for (Entity e : client.level.entitiesForRendering()) {
                         if (!(e instanceof LivingEntity) || e == client.player) continue;
-                        var boxHit = e.getBoundingBox().raycast(eye, end);
+                        var boxHit = e.getBoundingBox().clip(eye, end);
                         if (boxHit.isPresent()) {
                             double d = eye.distanceTo(boxHit.get());
                             if (d < entityDist) { entityDist = d; entityTarget = e; }
@@ -123,12 +123,12 @@ public class ClientTickHandler {
                         SafeClientNetworking.send(new MarkEntityC2S(entityTarget.getId()));
                     } else if (hit.getType() == HitResult.Type.BLOCK) {
                         BlockHitResult blockHit = (BlockHitResult) hit;
-                        Vec3d pos = blockHit.getPos().add(0, 2.2, 0);
+                        Vec3 pos = blockHit.getLocation().add(0, 2.2, 0);
                         SafeClientNetworking.send(new PlaceParrotC2S(pos));
                         for (int i = 0; i < 30; i++)
-                            client.particleManager.addParticle(ParticleTypes.ENCHANT, pos.x, pos.y, pos.z, 0, 0.5, 0);
+                            client.particleEngine.createParticle(ParticleTypes.ENCHANT, pos.x, pos.y, pos.z, 0, 0.5, 0);
                     } else {
-                        client.player.sendMessage(Text.literal("§c请对准实体或方块表面"), true);
+                        client.player.displayClientMessage(Component.literal("§c请对准实体或方块表面"), true);
                     }
                 } else if (mainHand.getItem() == ModItems.MAGIC_STICK) {
                     Entity target = getTargetEntity(client, 50.0);
@@ -138,11 +138,11 @@ public class ClientTickHandler {
                 } else {
                     if (client.player.isCreative()) {
                         Entity target = getTargetEntity(client, 50.0);
-                        if (target instanceof PlayerEntity) {
+                        if (target instanceof Player) {
                             SafeClientNetworking.send(new OpenOtherInventoryPayload(target.getId()));
 //                            client.player.sendMessage(Text.literal("§a尝试打开目标玩家背包"), true);
                         } else {
-                            client.player.sendMessage(Text.literal("§c请对准一名玩家"), true);
+                            client.player.displayClientMessage(Component.literal("§c请对准一名玩家"), true);
                         }
                     } else {
 //                        client.player.sendMessage(Text.literal("§c查看背包功能未完善喵，仅创造模式才能使用此功能"), true);
@@ -154,10 +154,10 @@ public class ClientTickHandler {
         // Mirror charge right-click detection
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.player == null) return;
-            boolean rightPressed = client.options.useKey.isPressed();
+            boolean rightPressed = client.options.keyUse.isDown();
             if (rightPressed != lastMirrorRightClick) {
                 lastMirrorRightClick = rightPressed;
-                if (client.player.getMainHandStack().getItem() == mirror_of_then_and_now.MIRROR_ITEM) {
+                if (client.player.getMainHandItem().getItem() == mirror_of_then_and_now.MIRROR_ITEM) {
                     SafeClientNetworking.send(new ChargeC2S(rightPressed));
                 }
             }
@@ -174,7 +174,7 @@ public class ClientTickHandler {
         // Carry entity detection (empty hand → non-empty)
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.player == null) return;
-            boolean currentEmpty = client.player.getMainHandStack().isEmpty();
+            boolean currentEmpty = client.player.getMainHandItem().isEmpty();
             if (lastMainHandEmpty && !currentEmpty) {
                 SafeClientNetworking.send(new PlaceCarriedEntityPayload());
             }
@@ -183,7 +183,7 @@ public class ClientTickHandler {
 
         // Anchor cleanup
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (client.world == null) {
+            if (client.level == null) {
                 ThroughClientManager.setInvisible(false, 0);
                 if (!AnchorButtonRenderer.anchors.isEmpty()) AnchorButtonRenderer.anchors.clear();
                 MirrorClientManager.reset();

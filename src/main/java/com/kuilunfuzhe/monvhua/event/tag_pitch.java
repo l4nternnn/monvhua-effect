@@ -1,10 +1,5 @@
 package com.kuilunfuzhe.monvhua.event;
 
-import net.minecraft.entity.Entity;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -12,11 +7,15 @@ import java.util.Map;
 import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.world.entity.Entity;
 
 public final class tag_pitch {
     private static final Map<String, String> TAG_NAMES;
-    private static final Map<String, Text> TAG_COLORED_NAMES;
-    private static final Map<String, Text> NAME_COLORED_NAMES;
+    private static final Map<String, Component> TAG_COLORED_NAMES;
+    private static final Map<String, Component> NAME_COLORED_NAMES;
     private static final Pattern TAG_TOKEN_PATTERN;
     private static final Pattern COLORED_TOKEN_PATTERN;
 
@@ -101,33 +100,33 @@ public final class tag_pitch {
         return result.toString();
     }
 
-    public static Text coloredNameForTag(String tag) {
+    public static Component coloredNameForTag(String tag) {
         String key = keyForTag(tag);
-        Text text = key == null ? null : TAG_COLORED_NAMES.get(key);
+        Component text = key == null ? null : TAG_COLORED_NAMES.get(key);
         if (text != null) {
             return text.copy();
         }
-        return Text.literal("◆ " + nameForTag(tag)).formatted(Formatting.LIGHT_PURPLE);
+        return Component.literal("◆ " + nameForTag(tag)).withStyle(ChatFormatting.LIGHT_PURPLE);
     }
 
-    public static Text coloredNameForName(String name) {
+    public static Component coloredNameForName(String name) {
         if (name == null || name.isBlank()) {
-            return Text.literal("◆ 未知").formatted(Formatting.LIGHT_PURPLE);
+            return Component.literal("◆ 未知").withStyle(ChatFormatting.LIGHT_PURPLE);
         }
         String trimmed = name.trim();
         String key = keyForTag(trimmed);
         if (key != null) {
             return TAG_COLORED_NAMES.get(key).copy();
         }
-        Text text = NAME_COLORED_NAMES.get(trimmed);
+        Component text = NAME_COLORED_NAMES.get(trimmed);
         if (text != null) {
             return text.copy();
         }
-        Text replaced = coloredTextReplacingTags(name);
+        Component replaced = coloredTextReplacingTags(name);
         if (replaced != null) {
             return replaced;
         }
-        return Text.literal("◆ " + replaceTags(name)).formatted(Formatting.LIGHT_PURPLE);
+        return Component.literal("◆ " + replaceTags(name)).withStyle(ChatFormatting.LIGHT_PURPLE);
     }
 
     public static String entityDisplayName(Entity entity) {
@@ -138,7 +137,7 @@ public final class tag_pitch {
         if (entity == null) {
             return fallback;
         }
-        for (String tag : entity.getCommandTags()) {
+        for (String tag : entity.getTags()) {
             String name = rawNameForTag(tag);
             if (name != null && !name.isBlank()) {
                 return name;
@@ -147,15 +146,15 @@ public final class tag_pitch {
         return replaceTags(entity.getName().getString());
     }
 
-    public static Text entityColoredName(Entity entity) {
+    public static Component entityColoredName(Entity entity) {
         return entityColoredName(entity, "未知");
     }
 
-    public static Text entityColoredName(Entity entity, String fallback) {
+    public static Component entityColoredName(Entity entity, String fallback) {
         if (entity == null) {
-            return Text.literal("◆ " + fallback).formatted(Formatting.LIGHT_PURPLE);
+            return Component.literal("◆ " + fallback).withStyle(ChatFormatting.LIGHT_PURPLE);
         }
-        for (String tag : entity.getCommandTags()) {
+        for (String tag : entity.getTags()) {
             String key = keyForTag(tag);
             if (key != null) {
                 return TAG_COLORED_NAMES.get(key).copy();
@@ -168,7 +167,7 @@ public final class tag_pitch {
         if (entity == null) {
             return "";
         }
-        for (String tag : entity.getCommandTags()) {
+        for (String tag : entity.getTags()) {
             String key = keyForTag(tag);
             if (key != null) {
                 return key;
@@ -177,7 +176,7 @@ public final class tag_pitch {
         return "";
     }
 
-    public static Text coloredNameForTagOrName(String tag, String name) {
+    public static Component coloredNameForTagOrName(String tag, String name) {
         if (hasName(tag)) {
             return coloredNameForTag(tag);
         }
@@ -206,25 +205,25 @@ public final class tag_pitch {
         return null;
     }
 
-    private static Map<String, Text> createColoredNames(Map<String, String> names) {
-        Map<String, Text> colored = new LinkedHashMap<>();
+    private static Map<String, Component> createColoredNames(Map<String, String> names) {
+        Map<String, Component> colored = new LinkedHashMap<>();
         colored.put("ema", solid(names.get("ema"), 0xfc8eac));
         colored.put("cero", solid(names.get("cero"), 0x8b0000));
-        colored.put("nnk", Text.literal("◆ ").formatted(Formatting.DARK_GRAY)
-                .append(Text.literal(names.get("nnk")).formatted(Formatting.DARK_GRAY)));
-        colored.put("mago", Text.literal("◆ ").formatted(Formatting.DARK_PURPLE)
-                .append(Text.literal(names.get("mago")).formatted(Formatting.DARK_PURPLE)));
-        colored.put("leiya", Text.literal("◆ ").formatted(Formatting.GOLD)
-                .append(Text.literal(names.get("leiya")).formatted(Formatting.GOLD)));
-        colored.put("milya", Text.literal("◆ ").formatted(Formatting.YELLOW)
-                .append(Text.literal(names.get("milya")).formatted(Formatting.YELLOW)));
+        colored.put("nnk", Component.literal("◆ ").withStyle(ChatFormatting.DARK_GRAY)
+                .append(Component.literal(names.get("nnk")).withStyle(ChatFormatting.DARK_GRAY)));
+        colored.put("mago", Component.literal("◆ ").withStyle(ChatFormatting.DARK_PURPLE)
+                .append(Component.literal(names.get("mago")).withStyle(ChatFormatting.DARK_PURPLE)));
+        colored.put("leiya", Component.literal("◆ ").withStyle(ChatFormatting.GOLD)
+                .append(Component.literal(names.get("leiya")).withStyle(ChatFormatting.GOLD)));
+        colored.put("milya", Component.literal("◆ ").withStyle(ChatFormatting.YELLOW)
+                .append(Component.literal(names.get("milya")).withStyle(ChatFormatting.YELLOW)));
         colored.put("sherry", solid(names.get("sherry"), 0x1e90ff));
         colored.put("yalisa", solid(names.get("yalisa"), 0xB1B7AC));
-        colored.put("noa", Text.literal("◆ ").formatted(Formatting.AQUA)
-                .append(Text.literal("城").formatted(Formatting.AQUA))
-                .append(Text.literal("崎").formatted(Formatting.RED))
-                .append(Text.literal("诺").formatted(Formatting.YELLOW))
-                .append(Text.literal("亚").formatted(Formatting.LIGHT_PURPLE)));
+        colored.put("noa", Component.literal("◆ ").withStyle(ChatFormatting.AQUA)
+                .append(Component.literal("城").withStyle(ChatFormatting.AQUA))
+                .append(Component.literal("崎").withStyle(ChatFormatting.RED))
+                .append(Component.literal("诺").withStyle(ChatFormatting.YELLOW))
+                .append(Component.literal("亚").withStyle(ChatFormatting.LIGHT_PURPLE)));
         colored.put("anan", solid(names.get("anan"), 0x240090));
         colored.put("yuki", solid(names.get("yuki"), 0xe0ffff));
         colored.put("mll", solid(names.get("mll"), 0xddb6ff));
@@ -233,36 +232,36 @@ public final class tag_pitch {
         return colored;
     }
 
-    private static Map<String, Text> createNameColoredNames(Map<String, Text> coloredByTag) {
-        Map<String, Text> colored = new LinkedHashMap<>();
+    private static Map<String, Component> createNameColoredNames(Map<String, Component> coloredByTag) {
+        Map<String, Component> colored = new LinkedHashMap<>();
         for (Map.Entry<String, String> entry : TAG_NAMES.entrySet()) {
-            Text text = coloredByTag.get(entry.getKey());
+            Component text = coloredByTag.get(entry.getKey());
             if (text != null) {
                 colored.put(entry.getValue(), text);
             }
         }
         colored.put("城崎诺亚", coloredByTag.get("noa"));
         colored.put("佐伯米莉亚", coloredByTag.get("milya"));
-        colored.put("典狱长", Text.literal("◆ ").formatted(Formatting.WHITE)
-                .append(Text.literal("典狱长").formatted(Formatting.WHITE)));
+        colored.put("典狱长", Component.literal("◆ ").withStyle(ChatFormatting.WHITE)
+                .append(Component.literal("典狱长").withStyle(ChatFormatting.WHITE)));
         return colored;
     }
 
-    private static Text coloredTextReplacingTags(String text) {
+    private static Component coloredTextReplacingTags(String text) {
         Matcher matcher = COLORED_TOKEN_PATTERN.matcher(text);
-        MutableText result = Text.empty();
+        MutableComponent result = Component.empty();
         int lastEnd = 0;
         boolean matched = false;
         while (matcher.find()) {
             if (matcher.start() > lastEnd) {
-                result.append(Text.literal(text.substring(lastEnd, matcher.start())).formatted(Formatting.LIGHT_PURPLE));
+                result.append(Component.literal(text.substring(lastEnd, matcher.start())).withStyle(ChatFormatting.LIGHT_PURPLE));
             }
-            Text colored = coloredToken(matcher);
+            Component colored = coloredToken(matcher);
             if (colored != null) {
                 result.append(colored.copy());
                 matched = true;
             } else {
-                result.append(Text.literal(matcher.group()).formatted(Formatting.LIGHT_PURPLE));
+                result.append(Component.literal(matcher.group()).withStyle(ChatFormatting.LIGHT_PURPLE));
             }
             lastEnd = matcher.end();
         }
@@ -270,12 +269,12 @@ public final class tag_pitch {
             return null;
         }
         if (lastEnd < text.length()) {
-            result.append(Text.literal(text.substring(lastEnd)).formatted(Formatting.LIGHT_PURPLE));
+            result.append(Component.literal(text.substring(lastEnd)).withStyle(ChatFormatting.LIGHT_PURPLE));
         }
         return result;
     }
 
-    private static Text coloredToken(MatchResult match) {
+    private static Component coloredToken(MatchResult match) {
         String tag = match.group(1);
         if (tag != null) {
             String key = keyForTag(tag);
@@ -284,7 +283,7 @@ public final class tag_pitch {
         return NAME_COLORED_NAMES.get(match.group());
     }
 
-    private static MutableText solid(String name, int color) {
-        return Text.literal("◆ ").withColor(color).append(Text.literal(name).withColor(color));
+    private static MutableComponent solid(String name, int color) {
+        return Component.literal("◆ ").withColor(color).append(Component.literal(name).withColor(color));
     }
 }

@@ -15,34 +15,34 @@ import com.kuilunfuzhe.monvhua.features.portal.client.render.IndependentPortalRe
 import com.kuilunfuzhe.monvhua.mixin.CameraAccessor;
 import com.kuilunfuzhe.monvhua.mixin.EntityRenderDispatcherAccessor;
 import com.kuilunfuzhe.monvhua.mixin.portal.SodiumWorldRendererAccessor;
-import com.kuilunfuzhe.monvhua.network.portal.PortalPackets;
+import com.kuilunfuzhe.monvhua.features.portal.network.PortalPackets;
+import com.mojang.blaze3d.ProjectionType;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.opengl.GlStateManager;
-import com.mojang.blaze3d.systems.ProjectionType;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.Framebuffer;
-import net.minecraft.client.gl.SimpleFramebuffer;
-import net.minecraft.client.render.BufferBuilderStorage;
-import net.minecraft.client.render.Camera;
-import net.minecraft.client.render.RawProjectionMatrix;
-import net.minecraft.client.render.RenderTickCounter;
-import net.minecraft.client.render.WorldRenderer;
-import net.minecraft.client.render.fog.FogRenderer;
-import net.minecraft.client.util.ObjectAllocator;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Camera;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.PerspectiveProjectionMatrixBuffer;
+import net.minecraft.client.renderer.RenderBuffers;
+import net.minecraft.client.renderer.fog.FogRenderer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -82,11 +82,11 @@ public final class PortalFramebufferRenderer {
     private static long lastLiveCandidateFrame = Long.MIN_VALUE / 2L;
     private static final Map<BlockPos, RemoteRequestState> REMOTE_REQUESTS = new LinkedHashMap<>();
     private static boolean remoteTerrainDirty;
-    private static WorldRenderer remoteWorldRenderer;
-    private static BufferBuilderStorage remoteBufferBuilders;
-    private static ClientWorld remoteRendererWorld;
+    private static LevelRenderer remoteWorldRenderer;
+    private static RenderBuffers remoteBufferBuilders;
+    private static ClientLevel remoteRendererWorld;
     private static FogRenderer remoteFogRenderer;
-    private static RawProjectionMatrix remoteProjectionMatrix;
+    private static PerspectiveProjectionMatrixBuffer remoteProjectionMatrix;
     private static final LongOpenHashSet REMOTE_SODIUM_CHUNKS = new LongOpenHashSet();
     private static final LongOpenHashSet QUEUED_REMOTE_SODIUM_CHUNKS = new LongOpenHashSet();
     private static final LongOpenHashSet DIRTY_REMOTE_SODIUM_CHUNKS = new LongOpenHashSet();
@@ -98,28 +98,28 @@ public final class PortalFramebufferRenderer {
     }
 
     public static void requestPreviewCapture(BlockPos portalPos) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.world == null || portalPos == null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null || portalPos == null) {
             return;
         }
-        PENDING_CAPTURES.put(new PortalKey(client.world.getRegistryKey().getValue(), portalPos.toImmutable()), 0);
+        PENDING_CAPTURES.put(new PortalKey(client.level.dimension().location(), portalPos.immutable()), 0);
     }
 
-    public static void offerVisiblePortal(PortalBlockEntity portal, Vec3d cameraPos) {
+    public static void offerVisiblePortal(PortalBlockEntity portal, Vec3 cameraPos) {
         if (RENDERING.get() || portal == null || !portal.isController()
-                || !portal.isActive() || portal.getLinkData() == null || portal.getWorld() == null) {
+                || !portal.isActive() || portal.getLinkData() == null || portal.getLevel() == null) {
             return;
         }
         PortalKey key = keyFor(portal);
-        double distance = Math.max(1.0D, portal.getPortalCenter().squaredDistanceTo(cameraPos));
+        double distance = Math.max(1.0D, portal.getPortalCenter().distanceToSqr(cameraPos));
         double priority = (portal.getPortalWidth() * (double) portal.getPortalHeight()) / distance;
         Candidate candidate = new Candidate(key, portal, priority);
         VISIBLE_CANDIDATES.merge(key, candidate,
                 (left, right) -> right.priority > left.priority ? right : left);
     }
 
-    public static Identifier getTextureIdFor(PortalBlockEntity portal) {
-        if (portal == null || portal.getWorld() == null || RENDERING.get()) {
+    public static ResourceLocation getTextureIdFor(PortalBlockEntity portal) {
+        if (portal == null || portal.getLevel() == null || RENDERING.get()) {
             return null;
         }
         PortalLinkData link = portal.getLinkData();
@@ -133,15 +133,15 @@ public final class PortalFramebufferRenderer {
         }
 
         PortalKey targetKey = new PortalKey(
-                portal.getWorld().getRegistryKey().getValue(),
-                link.targetPos().toImmutable()
+                portal.getLevel().dimension().location(),
+                link.targetPos().immutable()
         );
         RenderSlot preview = PREVIEW_SLOTS.get(targetKey);
         return preview != null && preview.ready ? preview.frontTextureId() : null;
     }
 
     public static boolean shouldUseLiveScreenComposite(PortalBlockEntity portal) {
-        if (portal == null || portal.getWorld() == null || RENDERING.get()) {
+        if (portal == null || portal.getLevel() == null || RENDERING.get()) {
             return false;
         }
         PortalLinkData link = portal.getLinkData();
@@ -154,13 +154,13 @@ public final class PortalFramebufferRenderer {
             return false;
         }
         return lastLiveCandidate != null && key.equals(lastLiveCandidate.key())
-                || lastRequestedSource != null && lastRequestedSource.equals(portal.getPos());
+                || lastRequestedSource != null && lastRequestedSource.equals(portal.getBlockPos());
     }
 
-    public static void renderNearestPortal(RenderTickCounter tickCounter, Camera mainCamera,
+    public static void renderNearestPortal(DeltaTracker tickCounter, Camera mainCamera,
                                            Matrix4f positionMatrix, Matrix4f projectionMatrix) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.world == null || client.player == null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null || client.player == null) {
             VISIBLE_CANDIDATES.clear();
             return;
         }
@@ -168,7 +168,7 @@ public final class PortalFramebufferRenderer {
         Matrix4f mainViewMatrix = new Matrix4f(positionMatrix);
         Matrix4f perspectiveProjection = new Matrix4f(projectionMatrix);
         int viewDistanceChunks = Math.max(
-                client.options.getClampedViewDistance(),
+                client.options.getEffectiveRenderDistance(),
                 PortalRemoteChunkCache.getViewRadius()
         );
         RenderFrame frame = new RenderFrame(
@@ -213,7 +213,7 @@ public final class PortalFramebufferRenderer {
         int remoteViewCandidateIndex = 0;
         if (lastRequestedSource != null) {
             for (int index = 0; index < candidates.size(); index++) {
-                if (lastRequestedSource.equals(candidates.get(index).portal.getPos())) {
+                if (lastRequestedSource.equals(candidates.get(index).portal.getBlockPos())) {
                     remoteViewCandidateIndex = index;
                     break;
                 }
@@ -267,7 +267,7 @@ public final class PortalFramebufferRenderer {
     }
 
     public static void onRemoteViewChanged() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (!RenderSystem.isOnRenderThread()) {
             client.execute(PortalFramebufferRenderer::onRemoteViewChanged);
             return;
@@ -302,8 +302,8 @@ public final class PortalFramebufferRenderer {
         for (long chunkKey : removedChunks) {
             if (REMOTE_SODIUM_CHUNKS.remove(chunkKey)) {
                 sectionManager.onChunkRemoved(
-                        ChunkPos.getPackedX(chunkKey),
-                        ChunkPos.getPackedZ(chunkKey)
+                        ChunkPos.getX(chunkKey),
+                        ChunkPos.getZ(chunkKey)
                 );
                 removedAny = true;
             }
@@ -313,7 +313,7 @@ public final class PortalFramebufferRenderer {
         }
     }
 
-    public static boolean isRemoteWorldRenderer(WorldRenderer renderer) {
+    public static boolean isRemoteWorldRenderer(LevelRenderer renderer) {
         return renderer != null && renderer == remoteWorldRenderer;
     }
 
@@ -326,17 +326,17 @@ public final class PortalFramebufferRenderer {
     }
 
     public static void shutdownRemoteRenderer() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (!RenderSystem.isOnRenderThread()) {
             client.execute(PortalFramebufferRenderer::shutdownRemoteRenderer);
             return;
         }
         try {
             if (remoteWorldRenderer != null) {
-                remoteWorldRenderer.setWorld(null);
-                if (client.world != null) {
-                    client.getEntityRenderDispatcher().setWorld(client.world);
-                    restoreEntityRenderDispatcherCamera(client, client.gameRenderer.getCamera());
+                remoteWorldRenderer.setLevel(null);
+                if (client.level != null) {
+                    client.getEntityRenderDispatcher().setLevel(client.level);
+                    restoreEntityRenderDispatcherCamera(client, client.gameRenderer.getMainCamera());
                 }
                 remoteWorldRenderer.close();
             }
@@ -366,7 +366,7 @@ public final class PortalFramebufferRenderer {
     }
 
     public static void resetAll(boolean clearLastFrames) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (!RenderSystem.isOnRenderThread()) {
             client.execute(() -> resetAll(clearLastFrames));
             return;
@@ -388,17 +388,17 @@ public final class PortalFramebufferRenderer {
         if (sourcePos == null) {
             return;
         }
-        BlockPos immutableSource = sourcePos.toImmutable();
+        BlockPos immutableSource = sourcePos.immutable();
         REMOTE_REQUESTS.remove(immutableSource);
         if (immutableSource.equals(lastRequestedSource)) {
             lastRequestedSource = null;
         }
-        if (lastLiveCandidate != null && immutableSource.equals(lastLiveCandidate.portal().getPos())) {
+        if (lastLiveCandidate != null && immutableSource.equals(lastLiveCandidate.portal().getBlockPos())) {
             lastLiveCandidate = null;
             lastLiveCandidateFrame = Long.MIN_VALUE / 2L;
         }
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.getNetworkHandler() != null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.getConnection() != null) {
             ClientPlayNetworking.send(new PortalPackets.CloseRemoteViewC2S(immutableSource));
         }
     }
@@ -411,13 +411,13 @@ public final class PortalFramebufferRenderer {
     }
 
     private static Candidate recoverLastLiveCandidate(RenderFrame frame) {
-        if (frame == null || frame.client().world == null) {
+        if (frame == null || frame.client().level == null) {
             return null;
         }
 
         PortalBlockEntity portal = null;
         if (lastRequestedSource != null) {
-            BlockEntity blockEntity = frame.client().world.getBlockEntity(lastRequestedSource);
+            BlockEntity blockEntity = frame.client().level.getBlockEntity(lastRequestedSource);
             if (blockEntity instanceof PortalBlockEntity recoveredPortal) {
                 portal = recoveredPortal;
             }
@@ -452,7 +452,7 @@ public final class PortalFramebufferRenderer {
     private static boolean isPortalFrontVisible(RenderFrame frame, PortalBlockEntity portal) {
         PortalFrame portalFrame = portal.getFrame();
         return frame.mainCamera().position().subtract(portalFrame.center())
-                .dotProduct(portalFrame.normal()) > 0.0D;
+                .dot(portalFrame.normal()) > 0.0D;
     }
 
     private static void closeLastRequestedRemoteView() {
@@ -465,17 +465,17 @@ public final class PortalFramebufferRenderer {
         PortalLinkData link = portal == null ? null : portal.getLinkData();
         if (link == null) {
             if (portal != null) {
-                closeRemoteView(portal.getPos());
+                closeRemoteView(portal.getBlockPos());
             }
             return;
         }
-        MinecraftClient client = MinecraftClient.getInstance();
-        TargetPortalView targetView = targetView(client.world, link);
+        Minecraft client = Minecraft.getInstance();
+        TargetPortalView targetView = targetView(client.level, link);
         PortalViewTransform.View view = portalViewTransform(frame, portal, targetView);
         if (view == null) {
             return;
         }
-        BlockPos sourcePos = portal.getPos();
+        BlockPos sourcePos = portal.getBlockPos();
         BlockPos viewCenter = view.remoteViewCenter();
         RemoteRequestState previous = REMOTE_REQUESTS.get(sourcePos);
         boolean sameRequest = previous != null && viewCenter.equals(previous.viewCenter());
@@ -483,19 +483,19 @@ public final class PortalFramebufferRenderer {
                 && frameIndex - previous.frame() < PortalViewConfig.REMOTE_REQUEST_INTERVAL_FRAMES) {
             return;
         }
-        BlockPos immutableSource = sourcePos.toImmutable();
+        BlockPos immutableSource = sourcePos.immutable();
         if (lastRequestedSource != null && !lastRequestedSource.equals(immutableSource)) {
             closeRemoteView(lastRequestedSource);
         }
         lastRequestedSource = immutableSource;
-        BlockPos immutableViewCenter = viewCenter.toImmutable();
+        BlockPos immutableViewCenter = viewCenter.immutable();
         REMOTE_REQUESTS.put(lastRequestedSource, new RemoteRequestState(immutableViewCenter, frameIndex));
         ClientPlayNetworking.send(new PortalPackets.RequestRemoteViewC2S(lastRequestedSource, immutableViewCenter));
     }
 
     private static boolean processPendingCapture(RenderFrame frame) {
-        MinecraftClient client = frame.client();
-        Identifier currentDimension = client.world.getRegistryKey().getValue();
+        Minecraft client = frame.client();
+        ResourceLocation currentDimension = client.level.dimension().location();
         Iterator<Map.Entry<PortalKey, Integer>> iterator = PENDING_CAPTURES.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<PortalKey, Integer> pending = iterator.next();
@@ -503,7 +503,7 @@ public final class PortalFramebufferRenderer {
                 continue;
             }
 
-            BlockEntity blockEntity = client.world.getBlockEntity(pending.getKey().pos);
+            BlockEntity blockEntity = client.level.getBlockEntity(pending.getKey().pos);
             if (!(blockEntity instanceof PortalBlockEntity portal) || !portal.isController()) {
                 int attempts = pending.getValue() + 1;
                 if (attempts >= PortalViewConfig.CAPTURE_RETRY_LIMIT_FRAMES) {
@@ -538,20 +538,20 @@ public final class PortalFramebufferRenderer {
 
     private static void renderLivePortal(RenderFrame frame, PortalBlockEntity sourcePortal,
                                          RenderSlot slot) {
-        MinecraftClient client = frame.client();
+        Minecraft client = frame.client();
         PortalLinkData link = sourcePortal.getLinkData();
         if (link == null) {
             return;
         }
-        PortalRemoteChunkCache.activate(sourcePortal.getPos());
-        TargetPortalView targetView = targetView(client.world, link);
+        PortalRemoteChunkCache.activate(sourcePortal.getBlockPos());
+        TargetPortalView targetView = targetView(client.level, link);
 
         PortalRenderParams params = liveRenderParams(frame, sourcePortal, targetView);
         if (params == null) {
             slot.freeze("missing_view_transform", frameIndex);
             return;
         }
-        SimpleFramebuffer framebuffer = slot.prepare(params.resolution(), true);
+        TextureTarget framebuffer = slot.prepare(params.resolution(), true);
         logLiveViewContract(params, framebuffer, frame);
 
         if (!renderPortalScene(
@@ -569,7 +569,7 @@ public final class PortalFramebufferRenderer {
             return;
         }
 
-        PublishDecision decision = livePublishDecision(client.world, link.targetPos(), params.viewTransform().remoteViewCenter());
+        PublishDecision decision = livePublishDecision(client.level, link.targetPos(), params.viewTransform().remoteViewCenter());
         if (!decision.publish()) {
             slot.freeze(decision.detail(), frameIndex);
             compositeLivePortalArea(frame, sourcePortal, slot, params);
@@ -614,7 +614,7 @@ public final class PortalFramebufferRenderer {
         );
     }
 
-    private static void logLiveViewContract(PortalRenderParams params, SimpleFramebuffer framebuffer, RenderFrame frame) {
+    private static void logLiveViewContract(PortalRenderParams params, TextureTarget framebuffer, RenderFrame frame) {
         if (params == null
                 || frameIndex - lastLiveContractLogFrame < PortalViewConfig.PORTAL_FREEZE_LOG_INTERVAL_TICKS) {
             return;
@@ -624,18 +624,18 @@ public final class PortalFramebufferRenderer {
         PortalFrame targetFrame = targetFrameFor(params.targetView(), params.sourcePortal());
         LocalPortalOffset sourceLocal = localOffset(frame.mainCamera().position(), sourceFrame);
         LocalPortalOffset remoteLocal = localOffset(params.viewTransform().position(), targetFrame);
-        int mainWidth = Math.max(1, frame.client().getFramebuffer().textureWidth);
-        int mainHeight = Math.max(1, frame.client().getFramebuffer().textureHeight);
-        int fboWidth = framebuffer == null ? 0 : framebuffer.textureWidth;
-        int fboHeight = framebuffer == null ? 0 : framebuffer.textureHeight;
+        int mainWidth = Math.max(1, frame.client().getMainRenderTarget().width);
+        int mainHeight = Math.max(1, frame.client().getMainRenderTarget().height);
+        int fboWidth = framebuffer == null ? 0 : framebuffer.width;
+        int fboHeight = framebuffer == null ? 0 : framebuffer.height;
         ScreenBounds bounds = visibleScreenBounds(screenPolygonForPortal(frame, params.sourcePortal(), params.apertureUvs()));
         String screenBounds = bounds == null
                 ? "unknown"
-                : MathHelper.ceil((bounds.maxX() - bounds.minX()) * mainWidth)
-                + "x" + MathHelper.ceil((bounds.maxY() - bounds.minY()) * mainHeight);
+                : Mth.ceil((bounds.maxX() - bounds.minX()) * mainWidth)
+                + "x" + Mth.ceil((bounds.maxY() - bounds.minY()) * mainHeight);
         MonvhuaMod.LOGGER.info(
                 "[Monvhua] Portal live view contract: source={} mode={} displayPath={} textureUv={} projection={} projectionDetail={} requested={}x{} fbo={}x{} main={}x{} screenBoundsPx={} aspect={} sourceLocal={} remoteLocal={} remotePos={} mappedForward={} renderForward={} renderUp={} apertureCenterRay={} remoteCenter={}",
-                params.sourcePortal().getPos(),
+                params.sourcePortal().getBlockPos(),
                 "projective_aperture_texture",
                 "screen_projective_composite",
                 params.textureUvMode(),
@@ -660,25 +660,25 @@ public final class PortalFramebufferRenderer {
         );
     }
 
-    private static LocalPortalOffset localOffset(Vec3d position, PortalFrame frame) {
+    private static LocalPortalOffset localOffset(Vec3 position, PortalFrame frame) {
         if (position == null || frame == null) {
             return null;
         }
-        Vec3d local = position.subtract(frame.center());
+        Vec3 local = position.subtract(frame.center());
         return new LocalPortalOffset(
-                local.dotProduct(frame.widthAxis()),
-                local.dotProduct(frame.heightAxis()),
-                local.dotProduct(frame.normal())
+                local.dot(frame.widthAxis()),
+                local.dot(frame.heightAxis()),
+                local.dot(frame.normal())
         );
     }
 
     private static void renderPreview(RenderFrame frame, PortalBlockEntity portal,
                                       RenderSlot slot, int maximumSide) {
         Resolution resolution = resolutionFor(portal, maximumSide);
-        SimpleFramebuffer framebuffer = slot.prepare(resolution);
-        PortalTransform.Rotation rotation = PortalTransform.rotationFromVector(normal(portal.getFacing()).multiply(-1.0D));
+        TextureTarget framebuffer = slot.prepare(resolution);
+        PortalTransform.Rotation rotation = PortalTransform.rotationFromVector(normal(portal.getFacing()).scale(-1.0D));
         CameraPose pose = new CameraPose(
-                portal.getPortalCenter().add(normal(portal.getFacing()).multiply(0.55D)),
+                portal.getPortalCenter().add(normal(portal.getFacing()).scale(0.55D)),
                 rotation.yaw(),
                 rotation.pitch(),
                 null
@@ -689,7 +689,7 @@ public final class PortalFramebufferRenderer {
         }
     }
 
-    private static boolean renderPortalScene(RenderFrame frame, SimpleFramebuffer targetFramebuffer,
+    private static boolean renderPortalScene(RenderFrame frame, TextureTarget targetFramebuffer,
                                               CameraPose pose, PortalBlockEntity targetAperture,
                                               float aspect, boolean matchMainProjection,
                                               PortalViewTransform.Aperture aperture,
@@ -706,7 +706,7 @@ public final class PortalFramebufferRenderer {
                 targetAperture);
     }
 
-    private static PublishDecision livePublishDecision(ClientWorld world, BlockPos targetPos, BlockPos expectedViewCenter) {
+    private static PublishDecision livePublishDecision(ClientLevel world, BlockPos targetPos, BlockPos expectedViewCenter) {
         if (world == null) {
             return PublishDecision.block("missing_client_world");
         }
@@ -823,7 +823,7 @@ public final class PortalFramebufferRenderer {
     }
 
     private static CameraPose cameraPoseForViewTransform(PortalViewTransform.View view) {
-        Vec3d renderForward = view.forward();
+        Vec3 renderForward = view.forward();
         PortalTransform.Rotation rotation = PortalTransform.rotationFromVector(renderForward);
         return new CameraPose(
                 view.position(),
@@ -833,9 +833,9 @@ public final class PortalFramebufferRenderer {
         );
     }
 
-    private static Vec3d rotateUnit(Quaternionf rotation, float x, float y, float z) {
+    private static Vec3 rotateUnit(Quaternionf rotation, float x, float y, float z) {
         Vector3f vector = new Vector3f(x, y, z).rotate(rotation);
-        return new Vec3d(vector.x, vector.y, vector.z);
+        return new Vec3(vector.x, vector.y, vector.z);
     }
 
     private static PortalFrame targetFrameFor(TargetPortalView targetPortal, PortalBlockEntity sourcePortal) {
@@ -852,21 +852,21 @@ public final class PortalFramebufferRenderer {
 
     private static MainCameraSnapshot snapshotMainCamera(Camera camera) {
         return new MainCameraSnapshot(
-                camera.getPos(),
-                new Quaternionf(camera.getRotation()).normalize()
+                camera.getPosition(),
+                new Quaternionf(camera.rotation()).normalize()
         );
     }
 
-    private static Quaternionf cameraRotation(Vec3d forward, Vec3d up) {
-        Vec3d normalizedForward = forward.normalize();
-        Vec3d normalizedUp = up.normalize();
-        if (normalizedForward.crossProduct(normalizedUp).lengthSquared() < 1.0E-8D) {
-            normalizedUp = new Vec3d(0.0D, 1.0D, 0.0D);
+    private static Quaternionf cameraRotation(Vec3 forward, Vec3 up) {
+        Vec3 normalizedForward = forward.normalize();
+        Vec3 normalizedUp = up.normalize();
+        if (normalizedForward.cross(normalizedUp).lengthSqr() < 1.0E-8D) {
+            normalizedUp = new Vec3(0.0D, 1.0D, 0.0D);
         }
         return new Quaternionf().lookAlong(toVector3f(normalizedForward), toVector3f(normalizedUp)).normalize();
     }
 
-    private static TargetPortalView targetView(ClientWorld world, PortalLinkData link) {
+    private static TargetPortalView targetView(ClientLevel world, PortalLinkData link) {
         if (world != null) {
             BlockEntity blockEntity = world.getBlockEntity(link.targetPos());
             if (blockEntity instanceof PortalBlockEntity portal && portal.isController()) {
@@ -884,24 +884,24 @@ public final class PortalFramebufferRenderer {
         );
     }
 
-    private static boolean renderScene(RenderFrame frame, SimpleFramebuffer targetFramebuffer,
+    private static boolean renderScene(RenderFrame frame, TextureTarget targetFramebuffer,
                                         CameraPose pose, float aspect, boolean matchMainProjection,
                                         PortalViewTransform.Aperture aperture,
                                         PortalClipPlane clipPlane) {
-        MinecraftClient client = frame.client();
-        RenderTickCounter tickCounter = frame.tickCounter();
+        Minecraft client = frame.client();
+        DeltaTracker tickCounter = frame.tickCounter();
 
         GpuTextureView previousColor = RenderSystem.outputColorTextureOverride;
         GpuTextureView previousDepth = RenderSystem.outputDepthTextureOverride;
         GpuBufferSlice previousFog = RenderSystem.getShaderFog();
-        Framebuffer previousFramebuffer = client.getFramebuffer();
+        RenderTarget previousFramebuffer = client.getMainRenderTarget();
         int previousViewportWidth = previousFramebuffer == null
-                ? client.getWindow().getFramebufferWidth()
+                ? client.getWindow().getWidth()
                 : framebufferViewportWidth(previousFramebuffer);
         int previousViewportHeight = previousFramebuffer == null
-                ? client.getWindow().getFramebufferHeight()
+                ? client.getWindow().getHeight()
                 : framebufferViewportHeight(previousFramebuffer);
-        Camera globalCamera = client.gameRenderer.getCamera();
+        Camera globalCamera = client.gameRenderer.getMainCamera();
         CameraState previousCameraState = snapshotCameraState(globalCamera);
         EntityRenderDispatcherAccessor dispatcherAccessor =
                 (EntityRenderDispatcherAccessor) client.getEntityRenderDispatcher();
@@ -913,32 +913,32 @@ public final class PortalFramebufferRenderer {
         RenderSystem.backupProjectionMatrix();
         IrisMirrorCompat.beginMirrorRender();
         PortalFramebufferOverride.set(targetFramebuffer);
-        RenderSystem.outputColorTextureOverride = targetFramebuffer.getColorAttachmentView();
-        RenderSystem.outputDepthTextureOverride = targetFramebuffer.getDepthAttachmentView();
+        RenderSystem.outputColorTextureOverride = targetFramebuffer.getColorTextureView();
+        RenderSystem.outputDepthTextureOverride = targetFramebuffer.getDepthTextureView();
         applyFramebufferViewport(targetFramebuffer);
         try {
-            WorldRenderer sceneRenderer = getRemoteWorldRenderer(client);
+            LevelRenderer sceneRenderer = getRemoteWorldRenderer(client);
             Camera portalCamera = new Camera();
-            portalCamera.update(client.world, client.player, false, false, tickCounter.getTickProgress(false));
+            portalCamera.setup(client.level, client.player, false, false, tickCounter.getGameTimeDeltaPartialTick(false));
             applyCameraPose(portalCamera, pose);
 
             applyCameraPose(globalCamera, pose);
             globalCameraOverridden = true;
 
-            Quaternionf worldToCamera = portalCamera.getRotation().conjugate(new Quaternionf());
+            Quaternionf worldToCamera = portalCamera.rotation().conjugate(new Quaternionf());
             Matrix4f view = new Matrix4f().rotation(worldToCamera);
             PortalProjectionSet projections = PortalProjectionSet.create(
                     frame.perspectiveProjection(),
                     aspect,
                     matchMainProjection,
                     pose.position(),
-                    portalCamera.getRotation(),
+                    portalCamera.rotation(),
                     aperture,
                     clipPlane
             );
             Matrix4f projection = projections.renderProjection();
             RenderSystem.setProjectionMatrix(
-                    getRemoteProjectionMatrix().set(projection),
+                    getRemoteProjectionMatrix().getBuffer(projection),
                     ProjectionType.PERSPECTIVE
             );
 
@@ -946,28 +946,28 @@ public final class PortalFramebufferRenderer {
             try {
                 PortalRemoteChunkCache.forEachLoadedChunk(PortalFramebufferRenderer::queueRemoteSodiumChunk);
                 if (remoteTerrainDirty) {
-                    sceneRenderer.scheduleTerrainUpdate();
+                    sceneRenderer.needsUpdate();
                     remoteTerrainDirty = false;
                 }
                 pumpRemoteSodiumChunks(client, sceneRenderer);
 
-                boolean thickFog = client.world.getDimensionEffects().useThickFog(
-                        MathHelper.floor(pose.position.x),
-                        MathHelper.floor(pose.position.z)
-                ) || client.inGameHud.getBossBarHud().shouldThickenFog();
+                boolean thickFog = client.level.effects().isFoggyAt(
+                        Mth.floor(pose.position.x),
+                        Mth.floor(pose.position.z)
+                ) || client.gui.getBossOverlay().shouldCreateWorldFog();
                 sceneFogRenderer = getRemoteFogRenderer();
-                Vector4f sceneFogColor = sceneFogRenderer.applyFog(
+                Vector4f sceneFogColor = sceneFogRenderer.setupFog(
                         portalCamera,
                         frame.viewDistanceChunks(),
                         thickFog,
                         tickCounter,
-                        client.gameRenderer.getSkyDarkness(tickCounter.getTickProgress(false)),
-                        client.world
+                        client.gameRenderer.getDarkenWorldAmount(tickCounter.getGameTimeDeltaPartialTick(false)),
+                        client.level
                 );
-                GpuBufferSlice sceneFog = sceneFogRenderer.getFogBuffer(FogRenderer.FogType.WORLD);
+                GpuBufferSlice sceneFog = sceneFogRenderer.getBuffer(FogRenderer.FogMode.WORLD);
                 clearPortalFramebuffer(targetFramebuffer, sceneFogColor);
 
-                sceneRenderer.setupFrustum(pose.position, view, projections.cullingProjection());
+                sceneRenderer.prepareCullFrustum(pose.position, view, projections.cullingProjection());
                 portalDhStateInstalled = DhCompat.beginPortalRender(
                         pose.position.x,
                         pose.position.z
@@ -976,8 +976,8 @@ public final class PortalFramebufferRenderer {
                     DhCompat.suspend();
                     dhSuspended = true;
                 }
-                sceneRenderer.render(
-                        ObjectAllocator.TRIVIAL,
+                sceneRenderer.renderLevel(
+                        GraphicsResourceAllocator.UNPOOLED,
                         tickCounter,
                         false,
                         portalCamera,
@@ -1013,7 +1013,7 @@ public final class PortalFramebufferRenderer {
             restoreEntityRenderDispatcherCamera(client,
                     previousDispatcherCamera != null ? previousDispatcherCamera : globalCamera);
             if (sceneFogRenderer != null) {
-                sceneFogRenderer.rotate();
+                sceneFogRenderer.endFrame();
             }
             RenderSystem.restoreProjectionMatrix();
             RenderSystem.setShaderFog(previousFog);
@@ -1025,7 +1025,7 @@ public final class PortalFramebufferRenderer {
         }
     }
 
-    private static void applyFramebufferViewport(Framebuffer framebuffer) {
+    private static void applyFramebufferViewport(RenderTarget framebuffer) {
         if (framebuffer == null) {
             return;
         }
@@ -1041,15 +1041,15 @@ public final class PortalFramebufferRenderer {
         GlStateManager._viewport(0, 0, Math.max(1, width), Math.max(1, height));
     }
 
-    private static int framebufferViewportWidth(Framebuffer framebuffer) {
-        return Math.max(1, framebuffer.viewportWidth > 0 ? framebuffer.viewportWidth : framebuffer.textureWidth);
+    private static int framebufferViewportWidth(RenderTarget framebuffer) {
+        return Math.max(1, framebuffer.viewWidth > 0 ? framebuffer.viewWidth : framebuffer.width);
     }
 
-    private static int framebufferViewportHeight(Framebuffer framebuffer) {
-        return Math.max(1, framebuffer.viewportHeight > 0 ? framebuffer.viewportHeight : framebuffer.textureHeight);
+    private static int framebufferViewportHeight(RenderTarget framebuffer) {
+        return Math.max(1, framebuffer.viewHeight > 0 ? framebuffer.viewHeight : framebuffer.height);
     }
 
-    private static void restoreEntityRenderDispatcherCamera(MinecraftClient client, Camera camera) {
+    private static void restoreEntityRenderDispatcherCamera(Minecraft client, Camera camera) {
         if (client == null || camera == null) {
             return;
         }
@@ -1058,41 +1058,41 @@ public final class PortalFramebufferRenderer {
         dispatcherAccessor.monvhua$setCamera(camera);
     }
 
-    private static void clearPortalFramebuffer(SimpleFramebuffer targetFramebuffer, Vector4f fogColor) {
+    private static void clearPortalFramebuffer(TextureTarget targetFramebuffer, Vector4f fogColor) {
         RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(
-                targetFramebuffer.getColorAttachment(),
+                targetFramebuffer.getColorTexture(),
                 colorToArgb(fogColor),
-                targetFramebuffer.getDepthAttachment(),
+                targetFramebuffer.getDepthTexture(),
                 1.0
         );
     }
 
     private static int colorToArgb(Vector4f color) {
-        int r = MathHelper.clamp(Math.round(color.x() * 255.0F), 0, 255);
-        int g = MathHelper.clamp(Math.round(color.y() * 255.0F), 0, 255);
-        int b = MathHelper.clamp(Math.round(color.z() * 255.0F), 0, 255);
-        int a = MathHelper.clamp(Math.round(color.w() * 255.0F), 0, 255);
+        int r = Mth.clamp(Math.round(color.x() * 255.0F), 0, 255);
+        int g = Mth.clamp(Math.round(color.y() * 255.0F), 0, 255);
+        int b = Mth.clamp(Math.round(color.z() * 255.0F), 0, 255);
+        int a = Mth.clamp(Math.round(color.w() * 255.0F), 0, 255);
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
     private static void compositePortalArea(RenderFrame frame, PortalBlockEntity portal,
-                                            SimpleFramebuffer sourceFramebuffer,
+                                            TextureTarget sourceFramebuffer,
                                             boolean screenAligned) {
         compositePortalArea(frame, portal, sourceFramebuffer, screenAligned, null);
     }
 
     private static void compositePortalArea(RenderFrame frame, PortalBlockEntity portal,
-                                            SimpleFramebuffer sourceFramebuffer,
+                                            TextureTarget sourceFramebuffer,
                                             boolean screenAligned,
                                             PortalApertureProjection.CornerUvs textureUvs) {
-        Framebuffer mainFramebuffer = frame.client().getFramebuffer();
+        RenderTarget mainFramebuffer = frame.client().getMainRenderTarget();
         if (sourceFramebuffer == null || mainFramebuffer == null
-                || sourceFramebuffer.getColorAttachmentView() == null
-                || mainFramebuffer.getColorAttachmentView() == null) {
+                || sourceFramebuffer.getColorTextureView() == null
+                || mainFramebuffer.getColorTextureView() == null) {
             return;
         }
-        if (sourceFramebuffer.getColorAttachment() != null) {
-            sourceFramebuffer.getColorAttachment().setTextureFilter(FilterMode.NEAREST, false);
+        if (sourceFramebuffer.getColorTexture() != null) {
+            sourceFramebuffer.getColorTexture().setTextureFilter(FilterMode.NEAREST, false);
         }
 
         PortalScreenPolygon polygon = screenPolygonForPortal(frame, portal, textureUvs);
@@ -1100,28 +1100,28 @@ public final class PortalFramebufferRenderer {
             return;
         }
 
-        GpuTextureView mainDepth = mainFramebuffer.getDepthAttachmentView();
+        GpuTextureView mainDepth = mainFramebuffer.getDepthTextureView();
         boolean depthTest = mainDepth != null;
         boolean useScreenPositionAsUv = screenAligned;
         GpuBuffer vertexBuffer = getPortalAreaBuffer(polygon, useScreenPositionAsUv);
         try (RenderPass pass = depthTest
                 ? RenderSystem.getDevice().createCommandEncoder().createRenderPass(
                 () -> "Monvhua portal framebuffer area",
-                mainFramebuffer.getColorAttachmentView(),
+                mainFramebuffer.getColorTextureView(),
                 OptionalInt.empty(),
                 mainDepth,
                 OptionalDouble.empty()
         )
                 : RenderSystem.getDevice().createCommandEncoder().createRenderPass(
                 () -> "Monvhua portal framebuffer area",
-                mainFramebuffer.getColorAttachmentView(),
+                mainFramebuffer.getColorTextureView(),
                 OptionalInt.empty()
         )) {
             pass.setPipeline(screenAligned
                     ? PortalRenderPipelines.framebufferScreenArea(depthTest)
                     : PortalRenderPipelines.framebufferArea(depthTest));
             pass.setVertexBuffer(0, vertexBuffer);
-            pass.bindSampler("InSampler", sourceFramebuffer.getColorAttachmentView());
+            pass.bindSampler("InSampler", sourceFramebuffer.getColorTextureView());
             pass.draw(0, polygon.vertexCount());
         }
     }
@@ -1135,7 +1135,7 @@ public final class PortalFramebufferRenderer {
         if (link == null || !link.targetPos().equals(slot.targetPos)) {
             return;
         }
-        SimpleFramebuffer liveFramebuffer = slot.frontFramebuffer();
+        TextureTarget liveFramebuffer = slot.frontFramebuffer();
         if (liveFramebuffer == null) {
             return;
         }
@@ -1148,7 +1148,7 @@ public final class PortalFramebufferRenderer {
         logLiveComposite(params, liveFramebuffer, slot);
     }
 
-    private static void logLiveComposite(PortalRenderParams params, SimpleFramebuffer framebuffer, RenderSlot slot) {
+    private static void logLiveComposite(PortalRenderParams params, TextureTarget framebuffer, RenderSlot slot) {
         if (params == null
                 || frameIndex - lastLiveCompositeLogFrame < PortalViewConfig.PORTAL_FREEZE_LOG_INTERVAL_TICKS) {
             return;
@@ -1156,19 +1156,19 @@ public final class PortalFramebufferRenderer {
         lastLiveCompositeLogFrame = frameIndex;
         MonvhuaMod.LOGGER.info(
                 "[Monvhua] Portal live view composited: source={} displayPath={} textureUv={} requested={}x{} fbo={}x{} frameAge={}",
-                params.sourcePortal().getPos(),
+                params.sourcePortal().getBlockPos(),
                 "screen_projective_composite",
                 params.textureUvMode(),
                 params.resolution().width(),
                 params.resolution().height(),
-                framebuffer.textureWidth,
-                framebuffer.textureHeight,
+                framebuffer.width,
+                framebuffer.height,
                 slot == null ? -1L : slot.publishedFrameAge(frameIndex)
         );
     }
 
     private static void compositeCachedPortalArea(RenderFrame frame, PortalBlockEntity portal, RenderSlot slot) {
-        SimpleFramebuffer cachedFramebuffer = slot.frontFramebuffer();
+        TextureTarget cachedFramebuffer = slot.frontFramebuffer();
         boolean screenAligned = false;
         if (!slot.ready) {
             slot.logCacheSkip("cache_not_ready viewMode=" + (screenAligned ? "screen_aligned" : "aperture"), frameIndex);
@@ -1249,9 +1249,9 @@ public final class PortalFramebufferRenderer {
     private static CameraState snapshotCameraState(Camera camera) {
         CameraAccessor accessor = (CameraAccessor) camera;
         return new CameraState(
-                camera.getPos(),
-                camera.getYaw(),
-                camera.getPitch(),
+                camera.getPosition(),
+                camera.getYRot(),
+                camera.getXRot(),
                 new Quaternionf(accessor.monvhua$getRotation()),
                 new Vector3f(accessor.monvhua$getHorizontalPlane()),
                 new Vector3f(accessor.monvhua$getVerticalPlane()),
@@ -1269,26 +1269,26 @@ public final class PortalFramebufferRenderer {
         accessor.monvhua$getDiagonalPlane().set(state.diagonalPlane());
     }
 
-    private static Vector3f toVector3f(Vec3d vector) {
+    private static Vector3f toVector3f(Vec3 vector) {
         return new Vector3f((float) vector.x, (float) vector.y, (float) vector.z);
     }
 
-    private static WorldRenderer getRemoteWorldRenderer(MinecraftClient client) {
-        if (remoteWorldRenderer != null && remoteRendererWorld == client.world) {
+    private static LevelRenderer getRemoteWorldRenderer(Minecraft client) {
+        if (remoteWorldRenderer != null && remoteRendererWorld == client.level) {
             return remoteWorldRenderer;
         }
         shutdownRemoteRenderer();
         creatingRemoteRenderer = true;
         try {
-            remoteBufferBuilders = new BufferBuilderStorage(PortalViewConfig.REMOTE_BUFFER_BUILDER_COUNT);
-            remoteWorldRenderer = new WorldRenderer(
+            remoteBufferBuilders = new RenderBuffers(PortalViewConfig.REMOTE_BUFFER_BUILDER_COUNT);
+            remoteWorldRenderer = new LevelRenderer(
                     client,
                     client.getEntityRenderDispatcher(),
                     client.getBlockEntityRenderDispatcher(),
                     remoteBufferBuilders
             );
-            remoteRendererWorld = client.world;
-            remoteWorldRenderer.setWorld(client.world);
+            remoteRendererWorld = client.level;
+            remoteWorldRenderer.setLevel(client.level);
             PortalRemoteRenderContext.markRemoteRendererAlive();
         } finally {
             creatingRemoteRenderer = false;
@@ -1305,9 +1305,9 @@ public final class PortalFramebufferRenderer {
         return remoteFogRenderer;
     }
 
-    private static RawProjectionMatrix getRemoteProjectionMatrix() {
+    private static PerspectiveProjectionMatrixBuffer getRemoteProjectionMatrix() {
         if (remoteProjectionMatrix == null) {
-            remoteProjectionMatrix = new RawProjectionMatrix("monvhua portal projection");
+            remoteProjectionMatrix = new PerspectiveProjectionMatrixBuffer("monvhua portal projection");
         }
         return remoteProjectionMatrix;
     }
@@ -1317,7 +1317,7 @@ public final class PortalFramebufferRenderer {
     }
 
     private static void queueRemoteSodiumChunk(int chunkX, int chunkZ, boolean dirty) {
-        long chunkKey = ChunkPos.toLong(chunkX, chunkZ);
+        long chunkKey = ChunkPos.asLong(chunkX, chunkZ);
         if (dirty) {
             DIRTY_REMOTE_SODIUM_CHUNKS.add(chunkKey);
         } else if (REMOTE_SODIUM_CHUNKS.contains(chunkKey)) {
@@ -1328,9 +1328,9 @@ public final class PortalFramebufferRenderer {
         }
     }
 
-    private static void pumpRemoteSodiumChunks(MinecraftClient client, WorldRenderer sceneRenderer) {
+    private static void pumpRemoteSodiumChunks(Minecraft client, LevelRenderer sceneRenderer) {
         if (PENDING_REMOTE_SODIUM_CHUNKS.isEmpty()
-                || remoteRendererWorld != client.world
+                || remoteRendererWorld != client.level
                 || sceneRenderer != remoteWorldRenderer) {
             return;
         }
@@ -1359,9 +1359,9 @@ public final class PortalFramebufferRenderer {
         while (budget-- > 0 && !PENDING_REMOTE_SODIUM_CHUNKS.isEmpty()) {
             long chunkKey = PENDING_REMOTE_SODIUM_CHUNKS.removeFirst();
             QUEUED_REMOTE_SODIUM_CHUNKS.remove(chunkKey);
-            int chunkX = ChunkPos.getPackedX(chunkKey);
-            int chunkZ = ChunkPos.getPackedZ(chunkKey);
-            if (PortalRemoteChunkCache.get(client.world, chunkX, chunkZ) == null) {
+            int chunkX = ChunkPos.getX(chunkKey);
+            int chunkZ = ChunkPos.getZ(chunkKey);
+            if (PortalRemoteChunkCache.get(client.level, chunkX, chunkZ) == null) {
                 DIRTY_REMOTE_SODIUM_CHUNKS.remove(chunkKey);
                 continue;
             }
@@ -1372,10 +1372,10 @@ public final class PortalFramebufferRenderer {
             } else if (DIRTY_REMOTE_SODIUM_CHUNKS.remove(chunkKey)) {
                 sodiumRenderer.scheduleRebuildForChunks(
                         chunkX,
-                        client.world.getBottomSectionCoord(),
+                        client.level.getMinSectionY(),
                         chunkZ,
                         chunkX,
-                        client.world.getTopSectionCoord(),
+                        client.level.getMaxSectionY(),
                         chunkZ,
                         false
                 );
@@ -1384,22 +1384,22 @@ public final class PortalFramebufferRenderer {
         }
     }
 
-    private static void pumpVanillaRemoteChunks(MinecraftClient client, WorldRenderer sceneRenderer) {
+    private static void pumpVanillaRemoteChunks(Minecraft client, LevelRenderer sceneRenderer) {
         int budget = PortalViewConfig.REMOTE_CHUNKS_PER_FRAME;
         while (budget-- > 0 && !PENDING_REMOTE_SODIUM_CHUNKS.isEmpty()) {
             long chunkKey = PENDING_REMOTE_SODIUM_CHUNKS.removeFirst();
             QUEUED_REMOTE_SODIUM_CHUNKS.remove(chunkKey);
-            int chunkX = ChunkPos.getPackedX(chunkKey);
-            int chunkZ = ChunkPos.getPackedZ(chunkKey);
-            for (int sectionY = client.world.getBottomSectionCoord();
-                 sectionY <= client.world.getTopSectionCoord();
+            int chunkX = ChunkPos.getX(chunkKey);
+            int chunkZ = ChunkPos.getZ(chunkKey);
+            for (int sectionY = client.level.getMinSectionY();
+                 sectionY <= client.level.getMaxSectionY();
                  sectionY++) {
-                sceneRenderer.scheduleChunkRender(chunkX, sectionY, chunkZ);
+                sceneRenderer.setSectionDirty(chunkX, sectionY, chunkZ);
             }
         }
     }
 
-    private static void logRemoteRendererState(WorldRenderer sceneRenderer) {
+    private static void logRemoteRendererState(LevelRenderer sceneRenderer) {
         if (frameIndex - lastRemoteRendererStateLogFrame < PortalViewConfig.PORTAL_FREEZE_LOG_INTERVAL_TICKS * 2L
                 || !(sceneRenderer instanceof LevelRendererExtension extension)) {
             return;
@@ -1452,9 +1452,9 @@ public final class PortalFramebufferRenderer {
                 ? defaultPortalUvs()
                 : textureUvs;
         PortalFrame portalFrame = portal.getFrame();
-        Vec3d center = portalFrame.center();
-        Vec3d horizontal = portalFrame.widthAxis();
-        Vec3d vertical = portalFrame.heightAxis();
+        Vec3 center = portalFrame.center();
+        Vec3 horizontal = portalFrame.widthAxis();
+        Vec3 vertical = portalFrame.heightAxis();
         double halfWidth = Math.max(
                 0.01D,
                 portal.getPortalWidth() * 0.5D - PortalViewConfig.PORTAL_SURFACE_HORIZONTAL_INSET
@@ -1470,28 +1470,28 @@ public final class PortalFramebufferRenderer {
         PortalApertureProjection.CornerUv topLeftUv = uvs.topLeft();
         cameraVertices.add(cameraVertexForPortalCorner(
                 frame,
-                center.subtract(horizontal.multiply(halfWidth)).subtract(vertical.multiply(halfHeight)),
+                center.subtract(horizontal.scale(halfWidth)).subtract(vertical.scale(halfHeight)),
                 portalUNumerator(bottomLeftUv),
                 portalVNumerator(bottomLeftUv),
                 bottomLeftUv.textureW()
         ));
         cameraVertices.add(cameraVertexForPortalCorner(
                 frame,
-                center.add(horizontal.multiply(halfWidth)).subtract(vertical.multiply(halfHeight)),
+                center.add(horizontal.scale(halfWidth)).subtract(vertical.scale(halfHeight)),
                 portalUNumerator(bottomRightUv),
                 portalVNumerator(bottomRightUv),
                 bottomRightUv.textureW()
         ));
         cameraVertices.add(cameraVertexForPortalCorner(
                 frame,
-                center.add(horizontal.multiply(halfWidth)).add(vertical.multiply(halfHeight)),
+                center.add(horizontal.scale(halfWidth)).add(vertical.scale(halfHeight)),
                 portalUNumerator(topRightUv),
                 portalVNumerator(topRightUv),
                 topRightUv.textureW()
         ));
         cameraVertices.add(cameraVertexForPortalCorner(
                 frame,
-                center.subtract(horizontal.multiply(halfWidth)).add(vertical.multiply(halfHeight)),
+                center.subtract(horizontal.scale(halfWidth)).add(vertical.scale(halfHeight)),
                 portalUNumerator(topLeftUv),
                 portalVNumerator(topLeftUv),
                 topLeftUv.textureW()
@@ -1554,7 +1554,7 @@ public final class PortalFramebufferRenderer {
                 : uv.vNumerator();
     }
 
-    private static PortalCameraVertex cameraVertexForPortalCorner(RenderFrame frame, Vec3d corner,
+    private static PortalCameraVertex cameraVertexForPortalCorner(RenderFrame frame, Vec3 corner,
                                                                   float uNumerator, float vNumerator, float textureW) {
         Vector4f camera = new Vector4f(
                 (float) (corner.x - frame.mainCamera().position().x),
@@ -1602,14 +1602,14 @@ public final class PortalFramebufferRenderer {
         float denominator = end.cameraZ() - start.cameraZ();
         float t = Math.abs(denominator) < 1.0E-6F
                 ? 0.0F
-                : MathHelper.clamp((nearZ - start.cameraZ()) / denominator, 0.0F, 1.0F);
+                : Mth.clamp((nearZ - start.cameraZ()) / denominator, 0.0F, 1.0F);
         return new PortalCameraVertex(
-                MathHelper.lerp(t, start.cameraX(), end.cameraX()),
-                MathHelper.lerp(t, start.cameraY(), end.cameraY()),
+                Mth.lerp(t, start.cameraX(), end.cameraX()),
+                Mth.lerp(t, start.cameraY(), end.cameraY()),
                 nearZ,
-                MathHelper.lerp(t, start.uNumerator(), end.uNumerator()),
-                MathHelper.lerp(t, start.vNumerator(), end.vNumerator()),
-                MathHelper.lerp(t, start.textureW(), end.textureW())
+                Mth.lerp(t, start.uNumerator(), end.uNumerator()),
+                Mth.lerp(t, start.vNumerator(), end.vNumerator()),
+                Mth.lerp(t, start.textureW(), end.textureW())
         );
     }
 
@@ -1645,13 +1645,13 @@ public final class PortalFramebufferRenderer {
         float denominator = end.textureW() - start.textureW();
         float t = Math.abs(denominator) < 1.0E-6F
                 ? 0.0F
-                : MathHelper.clamp((nearTextureW - start.textureW()) / denominator, 0.0F, 1.0F);
+                : Mth.clamp((nearTextureW - start.textureW()) / denominator, 0.0F, 1.0F);
         return new PortalCameraVertex(
-                MathHelper.lerp(t, start.cameraX(), end.cameraX()),
-                MathHelper.lerp(t, start.cameraY(), end.cameraY()),
-                MathHelper.lerp(t, start.cameraZ(), end.cameraZ()),
-                MathHelper.lerp(t, start.uNumerator(), end.uNumerator()),
-                MathHelper.lerp(t, start.vNumerator(), end.vNumerator()),
+                Mth.lerp(t, start.cameraX(), end.cameraX()),
+                Mth.lerp(t, start.cameraY(), end.cameraY()),
+                Mth.lerp(t, start.cameraZ(), end.cameraZ()),
+                Mth.lerp(t, start.uNumerator(), end.uNumerator()),
+                Mth.lerp(t, start.vNumerator(), end.vNumerator()),
                 nearTextureW
         );
     }
@@ -1679,7 +1679,7 @@ public final class PortalFramebufferRenderer {
                 ndcY * 0.5F + 0.5F,
                 clip.x,
                 clip.y,
-                MathHelper.clamp(ndcZ, -0.9999F, 0.9999F) * clip.w,
+                Mth.clamp(ndcZ, -0.9999F, 0.9999F) * clip.w,
                 clip.w,
                 vertex.uNumerator(),
                 vertex.vNumerator(),
@@ -1713,13 +1713,13 @@ public final class PortalFramebufferRenderer {
 
     private static Resolution resolutionForLivePortal(RenderFrame frame, PortalBlockEntity portal,
                                                       PortalApertureProjection.CornerUvs textureUvs) {
-        Framebuffer mainFramebuffer = frame.client().getFramebuffer();
+        RenderTarget mainFramebuffer = frame.client().getMainRenderTarget();
         if (mainFramebuffer == null) {
             return resolutionFor(portal, frame.maximumSurfaceResolution());
         }
 
-        int mainWidth = Math.max(1, mainFramebuffer.textureWidth);
-        int mainHeight = Math.max(1, mainFramebuffer.textureHeight);
+        int mainWidth = Math.max(1, mainFramebuffer.width);
+        int mainHeight = Math.max(1, mainFramebuffer.height);
         int liveMaximumSide = Math.max(frame.maximumSurfaceResolution(), Math.max(mainWidth, mainHeight));
         Resolution base = resolutionFor(portal, liveMaximumSide);
         PortalScreenPolygon polygon = screenPolygonForPortal(frame, portal, textureUvs);
@@ -1731,11 +1731,11 @@ public final class PortalFramebufferRenderer {
         double scale = Math.max(0.1D, PortalViewConfig.SURFACE_RESOLUTION_SCALE);
         int requiredWidth = quantizeResolution(Math.max(
                 PortalViewConfig.MIN_SURFACE_RESOLUTION,
-                MathHelper.ceil((bounds.maxX() - bounds.minX()) * mainWidth * scale)
+                Mth.ceil((bounds.maxX() - bounds.minX()) * mainWidth * scale)
         ));
         int requiredHeight = quantizeResolution(Math.max(
                 PortalViewConfig.MIN_SURFACE_RESOLUTION,
-                MathHelper.ceil((bounds.maxY() - bounds.minY()) * mainHeight * scale)
+                Mth.ceil((bounds.maxY() - bounds.minY()) * mainHeight * scale)
         ));
 
         float aspect = portal.getPortalWidth() / (float) portal.getPortalHeight();
@@ -1754,8 +1754,8 @@ public final class PortalFramebufferRenderer {
         float minY = 1.0F;
         float maxY = 0.0F;
         for (PortalScreenVertex vertex : polygon.vertices()) {
-            float x = MathHelper.clamp(vertex.x(), 0.0F, 1.0F);
-            float y = MathHelper.clamp(vertex.y(), 0.0F, 1.0F);
+            float x = Mth.clamp(vertex.x(), 0.0F, 1.0F);
+            float y = Mth.clamp(vertex.y(), 0.0F, 1.0F);
             minX = Math.min(minX, x);
             maxX = Math.max(maxX, x);
             minY = Math.min(minY, y);
@@ -1770,9 +1770,9 @@ public final class PortalFramebufferRenderer {
     private static int requiredMaximumSideForAspect(float aspect, int requiredWidth, int requiredHeight) {
         float safeAspect = Math.max(0.05F, aspect);
         if (safeAspect >= 1.0F) {
-            return Math.max(requiredWidth, MathHelper.ceil(requiredHeight * safeAspect));
+            return Math.max(requiredWidth, Mth.ceil(requiredHeight * safeAspect));
         }
-        return Math.max(requiredHeight, MathHelper.ceil(requiredWidth / safeAspect));
+        return Math.max(requiredHeight, Mth.ceil(requiredWidth / safeAspect));
     }
 
     private static Resolution resolutionFor(PortalBlockEntity portal, int maximumSide) {
@@ -1793,21 +1793,21 @@ public final class PortalFramebufferRenderer {
     }
 
     private static Resolution resolutionForLiveScreenView(RenderFrame frame) {
-        Framebuffer mainFramebuffer = frame.client().getFramebuffer();
-        int width = Math.max(PortalViewConfig.MIN_SURFACE_RESOLUTION, mainFramebuffer.textureWidth);
-        int height = Math.max(PortalViewConfig.MIN_SURFACE_RESOLUTION, mainFramebuffer.textureHeight);
+        RenderTarget mainFramebuffer = frame.client().getMainRenderTarget();
+        int width = Math.max(PortalViewConfig.MIN_SURFACE_RESOLUTION, mainFramebuffer.width);
+        int height = Math.max(PortalViewConfig.MIN_SURFACE_RESOLUTION, mainFramebuffer.height);
         return new Resolution(width, height);
     }
 
     private static float windowAspect(RenderFrame frame) {
-        int width = Math.max(1, frame.client().getWindow().getFramebufferWidth());
-        int height = Math.max(1, frame.client().getWindow().getFramebufferHeight());
+        int width = Math.max(1, frame.client().getWindow().getWidth());
+        int height = Math.max(1, frame.client().getWindow().getHeight());
         return width / (float) height;
     }
 
     private static int quantizeResolution(int resolution) {
         int step = Math.max(1, PortalViewConfig.SURFACE_RESOLUTION_STEP);
-        return Math.max(step, MathHelper.ceil(resolution / (float) step) * step);
+        return Math.max(step, Mth.ceil(resolution / (float) step) * step);
     }
 
     private static void trimSlots(Map<PortalKey, RenderSlot> slots, int maximumSize) {
@@ -1848,24 +1848,24 @@ public final class PortalFramebufferRenderer {
 
     private static PortalKey keyFor(PortalBlockEntity portal) {
         return new PortalKey(
-                portal.getWorld().getRegistryKey().getValue(),
-                portal.getPos().toImmutable()
+                portal.getLevel().dimension().location(),
+                portal.getBlockPos().immutable()
         );
     }
 
-    private static void logRenderFailure(MinecraftClient client, String stage, RuntimeException exception) {
-        int tick = client.player == null ? 0 : client.player.age;
+    private static void logRenderFailure(Minecraft client, String stage, RuntimeException exception) {
+        int tick = client.player == null ? 0 : client.player.tickCount;
         if (tick - lastFailureLogTick >= 100 || lastFailureLogTick == Integer.MIN_VALUE) {
             lastFailureLogTick = tick;
             MonvhuaMod.LOGGER.warn("[Monvhua] Failed to render {}; keeping the last valid portal frame", stage, exception);
         }
     }
 
-    private static Vec3d normal(Direction direction) {
+    private static Vec3 normal(Direction direction) {
         return PortalTransform.normal(direction);
     }
 
-    private record PortalKey(Identifier dimension, BlockPos pos) {
+    private record PortalKey(ResourceLocation dimension, BlockPos pos) {
     }
 
     private record Candidate(PortalKey key, PortalBlockEntity portal, double priority) {
@@ -1874,25 +1874,25 @@ public final class PortalFramebufferRenderer {
     private record RemoteRequestState(BlockPos viewCenter, long frame) {
     }
 
-    private record RenderFrame(MinecraftClient client, RenderTickCounter tickCounter,
+    private record RenderFrame(Minecraft client, DeltaTracker tickCounter,
                                MainCameraSnapshot mainCamera, Matrix4f mainViewMatrix,
                                Matrix4f perspectiveProjection,
                                int viewDistanceChunks, int renderBudget,
                                int maximumSurfaceResolution) {
     }
 
-    private record MainCameraSnapshot(Vec3d position, Quaternionf rotation) {
+    private record MainCameraSnapshot(Vec3 position, Quaternionf rotation) {
     }
 
-    private record CameraPose(Vec3d position, float yaw, float pitch, Quaternionf rotation) {
+    private record CameraPose(Vec3 position, float yaw, float pitch, Quaternionf rotation) {
     }
 
-    private record CameraState(Vec3d position, float yaw, float pitch, Quaternionf rotation,
+    private record CameraState(Vec3 position, float yaw, float pitch, Quaternionf rotation,
                                Vector3f horizontalPlane, Vector3f verticalPlane,
                                Vector3f diagonalPlane) {
     }
 
-    private record TargetPortalView(Vec3d center, Direction facing, PortalBlockEntity portal) {
+    private record TargetPortalView(Vec3 center, Direction facing, PortalBlockEntity portal) {
     }
 
     private record PortalRenderParams(PortalBlockEntity sourcePortal, TargetPortalView targetView,
@@ -1944,13 +1944,13 @@ public final class PortalFramebufferRenderer {
     }
 
     private static final class RenderSlot {
-        private final MinecraftClient client;
+        private final Minecraft client;
         private final PortalKey key;
         private final String kind;
         private BufferHandle buffer;
         private boolean ready;
         private BlockPos targetPos;
-        private Vec3d lastCameraPosition;
+        private Vec3 lastCameraPosition;
         private Quaternionf lastCameraRotation;
         private PortalApertureProjection.CornerUvs lastApertureUvs;
         private long lastPublishedFrame = Long.MIN_VALUE / 2L;
@@ -1959,17 +1959,17 @@ public final class PortalFramebufferRenderer {
         private long lastStatusLogFrame = Long.MIN_VALUE / 2L;
         private long lastCacheSkipLogFrame = Long.MIN_VALUE / 2L;
 
-        private RenderSlot(MinecraftClient client, PortalKey key, String kind) {
+        private RenderSlot(Minecraft client, PortalKey key, String kind) {
             this.client = client;
             this.key = key;
             this.kind = kind;
         }
 
-        private SimpleFramebuffer prepare(Resolution requestedResolution) {
+        private TextureTarget prepare(Resolution requestedResolution) {
             return prepare(requestedResolution, true);
         }
 
-        private SimpleFramebuffer prepare(Resolution requestedResolution, boolean stabilize) {
+        private TextureTarget prepare(Resolution requestedResolution, boolean stabilize) {
             if (buffer == null) {
                 buffer = new BufferHandle(textureId());
             }
@@ -1989,7 +1989,7 @@ public final class PortalFramebufferRenderer {
                              PortalApertureProjection.CornerUvs apertureUvs) {
             buffer.publish(client);
             ready = true;
-            this.targetPos = targetPos == null ? null : targetPos.toImmutable();
+            this.targetPos = targetPos == null ? null : targetPos.immutable();
             this.lastApertureUvs = apertureUvs;
             lastAttemptFrame = renderedFrame;
             lastPublishedFrame = renderedFrame;
@@ -2023,7 +2023,7 @@ public final class PortalFramebufferRenderer {
             double maxDelta = Math.max(0.0D, screenAligned
                     ? PortalViewConfig.SCREEN_ALIGNED_MAX_CACHED_PORTAL_POSITION_DELTA
                     : PortalViewConfig.MAX_CACHED_PORTAL_POSITION_DELTA);
-            double positionDeltaSq = frame.mainCamera().position().squaredDistanceTo(lastCameraPosition);
+            double positionDeltaSq = frame.mainCamera().position().distanceToSqr(lastCameraPosition);
             if (positionDeltaSq > maxDelta * maxDelta) {
                 return "cached_camera_position_delta delta=" + Math.sqrt(positionDeltaSq)
                         + " maxDelta=" + maxDelta
@@ -2036,7 +2036,7 @@ public final class PortalFramebufferRenderer {
             if (!Float.isFinite(dot)) {
                 return "cached_camera_rotation_invalid viewMode=" + viewMode;
             }
-            float rotationDelta = 1.0F - MathHelper.clamp(dot, 0.0F, 1.0F);
+            float rotationDelta = 1.0F - Mth.clamp(dot, 0.0F, 1.0F);
             if (rotationDelta > maxRotationDelta) {
                 return "cached_camera_rotation_delta delta=" + rotationDelta
                         + " maxDelta=" + maxRotationDelta
@@ -2074,11 +2074,11 @@ public final class PortalFramebufferRenderer {
                     kind, key.pos, ready, reason);
         }
 
-        private Identifier frontTextureId() {
+        private ResourceLocation frontTextureId() {
             return buffer == null ? null : buffer.textureId;
         }
 
-        private SimpleFramebuffer frontFramebuffer() {
+        private TextureTarget frontFramebuffer() {
             return buffer == null ? null : buffer.frontFramebuffer();
         }
 
@@ -2086,10 +2086,10 @@ public final class PortalFramebufferRenderer {
             return frame - lastPublishedFrame;
         }
 
-        private Identifier textureId() {
+        private ResourceLocation textureId() {
             String dimension = Integer.toUnsignedString(key.dimension.hashCode(), 36);
             String position = Long.toUnsignedString(key.pos.asLong(), 36);
-            return Identifier.of(
+            return ResourceLocation.fromNamespaceAndPath(
                     "monvhua",
                     "dynamic/portal_" + kind + "/" + dimension + "_" + position
             );
@@ -2110,82 +2110,82 @@ public final class PortalFramebufferRenderer {
     }
 
     private static final class BufferHandle {
-        private final Identifier textureId;
+        private final ResourceLocation textureId;
         private PortalFramebufferTexture texture;
-        private SimpleFramebuffer frontFramebuffer;
-        private SimpleFramebuffer backFramebuffer;
+        private TextureTarget frontFramebuffer;
+        private TextureTarget backFramebuffer;
 
-        private BufferHandle(Identifier textureId) {
+        private BufferHandle(ResourceLocation textureId) {
             this.textureId = textureId;
         }
 
-        private SimpleFramebuffer ensureBack(MinecraftClient client, int width, int height) {
-            if (backFramebuffer == null || backFramebuffer.textureWidth != width || backFramebuffer.textureHeight != height) {
+        private TextureTarget ensureBack(Minecraft client, int width, int height) {
+            if (backFramebuffer == null || backFramebuffer.width != width || backFramebuffer.height != height) {
                 if (backFramebuffer != null) {
-                    backFramebuffer.delete();
+                    backFramebuffer.destroyBuffers();
                 }
-                backFramebuffer = new SimpleFramebuffer("monvhua_portal_slot_back", width, height, true);
+                backFramebuffer = new TextureTarget("monvhua_portal_slot_back", width, height, true);
             }
             if (texture == null) {
                 texture = new PortalFramebufferTexture();
                 texture.setFramebuffer(frontFramebuffer);
-                client.getTextureManager().registerTexture(textureId, texture);
+                client.getTextureManager().register(textureId, texture);
             }
             return backFramebuffer;
         }
 
-        private void publish(MinecraftClient client) {
+        private void publish(Minecraft client) {
             if (backFramebuffer == null) {
                 return;
             }
-            SimpleFramebuffer previousFront = frontFramebuffer;
+            TextureTarget previousFront = frontFramebuffer;
             frontFramebuffer = backFramebuffer;
             backFramebuffer = previousFront;
             if (texture == null) {
                 texture = new PortalFramebufferTexture();
-                client.getTextureManager().registerTexture(textureId, texture);
+                client.getTextureManager().register(textureId, texture);
             }
             texture.setFramebuffer(frontFramebuffer);
         }
 
-        private SimpleFramebuffer frontFramebuffer() {
+        private TextureTarget frontFramebuffer() {
             return frontFramebuffer;
         }
 
         private Resolution stabilize(Resolution requested) {
-            SimpleFramebuffer stableFramebuffer = backFramebuffer != null ? backFramebuffer : frontFramebuffer;
+            TextureTarget stableFramebuffer = backFramebuffer != null ? backFramebuffer : frontFramebuffer;
             if (stableFramebuffer == null) {
                 return requested;
             }
-            if (requested.width > stableFramebuffer.textureWidth
-                    || requested.height > stableFramebuffer.textureHeight) {
+            if (requested.width > stableFramebuffer.width
+                    || requested.height > stableFramebuffer.height) {
                 return requested;
             }
-            double widthChange = Math.abs(requested.width - stableFramebuffer.textureWidth)
-                    / (double) Math.max(1, stableFramebuffer.textureWidth);
-            double heightChange = Math.abs(requested.height - stableFramebuffer.textureHeight)
-                    / (double) Math.max(1, stableFramebuffer.textureHeight);
+            double widthChange = Math.abs(requested.width - stableFramebuffer.width)
+                    / (double) Math.max(1, stableFramebuffer.width);
+            double heightChange = Math.abs(requested.height - stableFramebuffer.height)
+                    / (double) Math.max(1, stableFramebuffer.height);
             if (Math.max(widthChange, heightChange) <= PortalViewConfig.SURFACE_RESIZE_HYSTERESIS) {
-                return new Resolution(stableFramebuffer.textureWidth, stableFramebuffer.textureHeight);
+                return new Resolution(stableFramebuffer.width, stableFramebuffer.height);
             }
             return requested;
         }
 
-        private void close(MinecraftClient client) {
+        private void close(Minecraft client) {
             if (texture != null) {
                 if (client != null) {
-                    client.getTextureManager().destroyTexture(textureId);
+                    client.getTextureManager().release(textureId);
                 } else {
                     texture.close();
                 }
                 texture = null;
             }
             if (frontFramebuffer != null) {
-                frontFramebuffer.delete();
+                frontFramebuffer.destroyBuffers();
                 frontFramebuffer = null;
             }
             if (backFramebuffer != null) {
-                backFramebuffer.delete();
+                backFramebuffer.destroyBuffers();
                 backFramebuffer = null;
             }
         }

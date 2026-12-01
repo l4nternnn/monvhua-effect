@@ -11,11 +11,10 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.BlockPos;
-
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
@@ -56,14 +55,14 @@ public final class TextAreaHudClient {
         loadCounts();
         ClientCommandRegistrationCallback.EVENT.register(TextAreaHudClient::registerCommands);
         HudRenderCallback.EVENT.register((context, tickCounter) -> {
-            MinecraftClient client = MinecraftClient.getInstance();
+            Minecraft client = Minecraft.getInstance();
             if (client.player == null || TextGroupEditFragment.isActive()) {
                 return;
             }
             renderPlaybackSessions(context, client);
         });
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (pendingEditorParent != null && client.currentScreen == null) {
+            if (pendingEditorParent != null && client.screen == null) {
                 Screen parent = pendingEditorParent;
                 pendingEditorParent = null;
                 TextGroupEditFragment.open(parent);
@@ -79,13 +78,13 @@ public final class TextAreaHudClient {
         dispatcher.register(ClientCommandManager.literal("monvhua-textarea-reset_文字区域重置")
                 .executes(context -> {
                     resetPlaybackCounts();
-                    context.getSource().sendFeedback(Text.literal("§a文字区域播放次数已刷新"));
+                    context.getSource().sendFeedback(Component.literal("§a文字区域播放次数已刷新"));
                     return 1;
                 }));
         dispatcher.register(ClientCommandManager.literal("monvhua-text-reset_文字重置")
                 .executes(context -> {
                     resetPlaybackCounts();
-                    context.getSource().sendFeedback(Text.literal("§a文字区域播放次数已刷新"));
+                    context.getSource().sendFeedback(Component.literal("§a文字区域播放次数已刷新"));
                     return 1;
                 }));
     }
@@ -93,7 +92,7 @@ public final class TextAreaHudClient {
     public static void openEditorAfterWorldFrame(Screen parent) {
         AreaTipClient.requestSync();
         pendingEditorParent = parent;
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         client.execute(() -> client.setScreen(null));
     }
 
@@ -104,12 +103,12 @@ public final class TextAreaHudClient {
     }
 
     public static void resetPlaybackCounts() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client.player == null) {
             PASS_COUNTS.clear();
             PLAY_COUNTS.clear();
         } else {
-            String prefix = client.player.getUuid().toString() + ":";
+            String prefix = client.player.getUUID().toString() + ":";
             PASS_COUNTS.keySet().removeIf(key -> key.startsWith(prefix));
             PLAY_COUNTS.keySet().removeIf(key -> key.startsWith(prefix));
         }
@@ -117,8 +116,8 @@ public final class TextAreaHudClient {
         resetPlayback();
     }
 
-    private static void updateAreaPlayback(MinecraftClient client) {
-        if (client.world == null) {
+    private static void updateAreaPlayback(Minecraft client) {
+        if (client.level == null) {
             PLAYBACKS.clear();
             resetPresence();
             return;
@@ -127,7 +126,7 @@ public final class TextAreaHudClient {
             resetPlayback();
         }
         refreshAreaIndex();
-        long now = client.world.getTime();
+        long now = client.level.getGameTime();
         boolean stalePresence = lastPresenceTick >= 0L && now - lastPresenceTick > PRESENCE_STALE_TICKS;
         if (stalePresence) {
             insideAreaId = null;
@@ -147,12 +146,12 @@ public final class TextAreaHudClient {
         }
     }
 
-    private static AreaTipClient.AreaView currentArea(MinecraftClient client) {
-        BlockPos playerBlock = client.player.getBlockPos();
+    private static AreaTipClient.AreaView currentArea(Minecraft client) {
+        BlockPos playerBlock = client.player.blockPosition();
         if (playerBlock.equals(lastCheckedBlock)) {
             return lastCheckedArea;
         }
-        lastCheckedBlock = playerBlock.toImmutable();
+        lastCheckedBlock = playerBlock.immutable();
         lastCheckedArea = areaIndex.areaAt(playerBlock).orElse(null);
         return lastCheckedArea;
     }
@@ -175,7 +174,7 @@ public final class TextAreaHudClient {
         lastPresenceTick = -1L;
     }
 
-    private static void startPlayback(MinecraftClient client, AreaTipClient.AreaView area) {
+    private static void startPlayback(Minecraft client, AreaTipClient.AreaView area) {
         AreaTipConfig.GroupConfig group = AreaTipConfig.getInstance().findGroup(area.groupId()).orElse(null);
         if (group == null || !group.hudVisible || group.hudTexts == null || group.hudTexts.isEmpty()) {
             return;
@@ -207,15 +206,15 @@ public final class TextAreaHudClient {
             saveCounts();
         }
         if (!entryIds.isEmpty()) {
-            PLAYBACKS.add(new PlaybackSession(area.id(), area.groupId(), client.world.getTime(), Set.copyOf(entryIds)));
+            PLAYBACKS.add(new PlaybackSession(area.id(), area.groupId(), client.level.getGameTime(), Set.copyOf(entryIds)));
         }
     }
 
-    private static void renderPlaybackSessions(net.minecraft.client.gui.DrawContext context, MinecraftClient client) {
-        if (client.world == null || PLAYBACKS.isEmpty()) {
+    private static void renderPlaybackSessions(net.minecraft.client.gui.GuiGraphics context, Minecraft client) {
+        if (client.level == null || PLAYBACKS.isEmpty()) {
             return;
         }
-        long now = client.world.getTime();
+        long now = client.level.getGameTime();
         Iterator<PlaybackSession> iterator = PLAYBACKS.iterator();
         while (iterator.hasNext()) {
             PlaybackSession session = iterator.next();
@@ -246,8 +245,8 @@ public final class TextAreaHudClient {
         return duration;
     }
 
-    private static String countKey(MinecraftClient client, String entryId) {
-        String playerId = client.player == null ? "unknown" : client.player.getUuid().toString();
+    private static String countKey(Minecraft client, String entryId) {
+        String playerId = client.player == null ? "unknown" : client.player.getUUID().toString();
         return playerId + ":" + entryId;
     }
 

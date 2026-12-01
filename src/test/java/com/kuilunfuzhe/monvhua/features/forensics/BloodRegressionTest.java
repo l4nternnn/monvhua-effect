@@ -2,22 +2,23 @@ package com.kuilunfuzhe.monvhua.features.forensics;
 
 import com.google.gson.JsonParser;
 import com.kuilunfuzhe.monvhua.features.forensics.blood.*;
-import com.kuilunfuzhe.monvhua.network.forensics.BloodTracePackets;
+import com.kuilunfuzhe.monvhua.features.forensics.network.BloodTracePackets;
 import io.netty.buffer.Unpooled;
-import net.minecraft.Bootstrap;
 import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.*;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.registry.DynamicRegistryManager;
-import net.minecraft.util.math.*;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.server.Bootstrap;
 import org.junit.jupiter.api.Test;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class BloodRegressionTest {
-    private static void bootstrap() { SharedConstants.createGameVersion(); Bootstrap.initialize(); }
-    private static NbtCompound wound(String part, double factor, float damage) {
-        NbtCompound hit = new NbtCompound(); hit.putString("id", UUID.randomUUID().toString()); hit.putString("part", part);
+    private static void bootstrap() { SharedConstants.tryDetectVersion(); Bootstrap.bootStrap(); }
+    private static CompoundTag wound(String part, double factor, float damage) {
+        CompoundTag hit = new CompoundTag(); hit.putString("id", UUID.randomUUID().toString()); hit.putString("part", part);
         hit.putDouble("bleeding_factor", factor); hit.putFloat("amount", damage); return hit;
     }
     private static BloodPatch patch(String id, BlockPos pos, int revision) {
@@ -60,7 +61,7 @@ public class BloodRegressionTest {
 
     @Test public void corpseSharesConserveVolumeAcrossSplitMergeAndReload() {
         bootstrap();
-        NbtCompound corpse = new NbtCompound(); NbtCompound ledger = BloodRules.ledger(corpse);
+        CompoundTag corpse = new CompoundTag(); CompoundTag ledger = BloodRules.ledger(corpse);
         BloodRules.remember(ledger, wound("unknown", 1, 20), 100);
         BloodRules.freeze(corpse, 100, true);
         int initial = BloodRules.remaining(ledger, "all"); assertEquals(80, initial);
@@ -69,7 +70,7 @@ public class BloodRegressionTest {
         assertEquals(initial - 7 - 18, BloodRules.remaining(ledger, "all"));
         BloodRules.freeze(corpse, 120, true);
         assertEquals(initial - 25, BloodRules.remaining(ledger, "all"), "replacing or merging never reinitializes balances");
-        NbtCompound restored = NbtCompound.CODEC.parse(NbtOps.INSTANCE, NbtCompound.CODEC.encodeStart(NbtOps.INSTANCE, corpse).getOrThrow()).getOrThrow();
+        CompoundTag restored = CompoundTag.CODEC.parse(NbtOps.INSTANCE, CompoundTag.CODEC.encodeStart(NbtOps.INSTANCE, corpse).getOrThrow()).getOrThrow();
         assertEquals(initial - 25, BloodRules.remaining(restored.getCompoundOrEmpty("blood"), "all"));
         BloodRules.consume(restored.getCompoundOrEmpty("blood"), "all", Integer.MAX_VALUE);
         assertEquals(0, BloodRules.remaining(restored.getCompoundOrEmpty("blood"), "all"));
@@ -77,17 +78,17 @@ public class BloodRegressionTest {
     }
 
     @Test public void recentWoundsDecayAndLegacyCorpsesStayDry() {
-        NbtCompound legacy = new NbtCompound(); BloodRules.freeze(legacy, 100, true); assertFalse(legacy.contains("blood"));
-        NbtCompound corpse = new NbtCompound(); var ledger = BloodRules.ledger(corpse);
+        CompoundTag legacy = new CompoundTag(); BloodRules.freeze(legacy, 100, true); assertFalse(legacy.contains("blood"));
+        CompoundTag corpse = new CompoundTag(); var ledger = BloodRules.ledger(corpse);
         BloodRules.remember(ledger, wound("torso", 1, 10), 0);
         BloodRules.freeze(corpse, 600, true);
         assertEquals(20, BloodRules.remaining(ledger, "torso"));
         assertTrue(BloodRules.active(ledger, 2999));
         assertFalse(BloodRules.active(ledger, 3000));
-        NbtCompound old = new NbtCompound(); var oldLedger = BloodRules.ledger(old);
+        CompoundTag old = new CompoundTag(); var oldLedger = BloodRules.ledger(old);
         BloodRules.remember(oldLedger, wound("torso", 1, 10), 0); BloodRules.freeze(old, 1200, true);
         assertEquals(0, BloodRules.remaining(oldLedger, "all"));
-        NbtCompound gravity = new NbtCompound(); var gravityLedger = BloodRules.ledger(gravity);
+        CompoundTag gravity = new CompoundTag(); var gravityLedger = BloodRules.ledger(gravity);
         BloodRules.remember(gravityLedger, wound("torso", 1, 10), 0); BloodRules.freeze(gravity, 1, false);
         assertEquals(0, BloodRules.remaining(gravityLedger, "all"));
     }
@@ -100,14 +101,14 @@ public class BloodRegressionTest {
         BloodRules.freeze(store.corpse(id), 1, true);
         BloodRules.consume(store.corpse(id).getCompoundOrEmpty("blood"), "all", 9);
         store.ensureLivingLife(player);
-        assertEquals(120, BloodRules.ledger(store.life(player)).getInt("impact_remaining", -1));
-        assertEquals(4, store.corpse(id).getCompoundOrEmpty("blood").getInt("impact_remaining", -1));
+        assertEquals(120, BloodRules.ledger(store.life(player)).getIntOr("impact_remaining", -1));
+        assertEquals(4, store.corpse(id).getCompoundOrEmpty("blood").getIntOr("impact_remaining", -1));
         assertEquals(31, BloodRules.remaining(store.corpse(id).getCompoundOrEmpty("blood"), "all"));
     }
 
     @Test public void projectileSnapshotRetainsItsResolvedRule() {
-        NbtCompound data = new NbtCompound(); data.putString("profile", "test:bow"); data.putString("mode", "shoot");
-        NbtList components = new NbtList(); NbtCompound c = new NbtCompound(); c.putString("kind", "puncture"); c.putDouble("weight", 1); components.add(c);
+        CompoundTag data = new CompoundTag(); data.putString("profile", "test:bow"); data.putString("mode", "shoot");
+        ListTag components = new ListTag(); CompoundTag c = new CompoundTag(); c.putString("kind", "puncture"); c.putDouble("weight", 1); components.add(c);
         data.put("components", components); data.putBoolean("external_bleeding", false); data.putDouble("bleeding_factor", .25);
         var selection = ProjectileEvidence.selection(data.copy());
         assertNotNull(selection); assertFalse(selection.definition().externalBleeding()); assertEquals(.25, selection.definition().bleedingFactor());
@@ -134,15 +135,15 @@ public class BloodRegressionTest {
     @Test public void surfaceCoordinatesAndInspectionShareTheSameFootprint() {
         for (Direction face : Direction.values()) {
             var p = new BloodPatch("sample", new BlockPos(-2, 7, 3), face, .5f, .5f, .2f, 0, 81, 1);
-            assertEquals(0, p.right().dotProduct(p.down()), 1e-9);
+            assertEquals(0, p.right().dot(p.down()), 1e-9);
             assertEquals(1, p.right().length(), 1e-9); assertEquals(1, p.down().length(), 1e-9);
-            assertTrue(p.covers(p.center())); assertFalse(p.covers(p.center().add(p.right().multiply(.3))));
+            assertTrue(p.covers(p.center())); assertFalse(p.covers(p.center().add(p.right().scale(.3))));
             assertEquals(p, BloodPatch.read(p.write()));
         }
     }
 
     @Test public void publicPacketsCannotLeakSourceAndStayBelowByteLimit() {
-        bootstrap(); RegistryByteBuf buffer = new RegistryByteBuf(Unpooled.buffer(), DynamicRegistryManager.EMPTY);
+        bootstrap(); RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
         try {
             List<BloodPatch> patches = new ArrayList<>();
             for (int i = 0; i < BloodTracePackets.MAX_PATCHES; i++) patches.add(entry(patch(UUID.randomUUID().toString(), new BlockPos(i, 1, -1), 1)).patch().treated("\u00ff".repeat(256),1));
@@ -158,7 +159,7 @@ public class BloodRegressionTest {
 
     @Test public void supportAndCollisionHooksActuallyApply() {
         bootstrap();
-        assertTrue(Arrays.stream(net.minecraft.world.World.class.getDeclaredMethods()).anyMatch(m -> m.getName().contains("bloodSupportChanged")));
-        assertTrue(Arrays.stream(net.minecraft.entity.projectile.ProjectileEntity.class.getDeclaredMethods()).anyMatch(m -> m.getName().contains("beforeCollision")));
+        assertTrue(Arrays.stream(net.minecraft.world.level.Level.class.getDeclaredMethods()).anyMatch(m -> m.getName().contains("bloodSupportChanged")));
+        assertTrue(Arrays.stream(net.minecraft.world.entity.projectile.Projectile.class.getDeclaredMethods()).anyMatch(m -> m.getName().contains("beforeCollision")));
     }
 }

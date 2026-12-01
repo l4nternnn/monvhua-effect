@@ -1,56 +1,57 @@
 package com.kuilunfuzhe.monvhua.features.forensics;
 
 import com.kuilunfuzhe.monvhua.features.block.body.BodyPartManager;
-import net.minecraft.entity.decoration.DisplayEntity.ItemDisplayEntity;
-import net.minecraft.entity.decoration.InteractionEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.NbtComponent;
-import net.minecraft.util.math.*;
-import net.minecraft.nbt.NbtCompound;
+import com.mojang.math.Transformation;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Display.ItemDisplay;
+import net.minecraft.world.entity.Interaction;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.phys.Vec3;
 
 /** Validates a detached candidate before changing a live carrier's root and tracked data. */
 public final class CorpsePoseService {
     private CorpsePoseService() {}
-    public static void validateGeometry(ItemDisplayEntity candidate,NbtCompound data,Vec3d origin) {
-        var world=(ServerWorld)candidate.getWorld();
+    public static void validateGeometry(ItemDisplay candidate,CompoundTag data,Vec3 origin) {
+        var world=(ServerLevel)candidate.level();
         if(!CorpsePoseGeometry.clear(world,candidate,data,origin)||!CorpsePoseGeometry.supported(world,candidate,data,origin))
             throw new IllegalArgumentException("终态与当前地形碰撞或无支撑");
         if(CorpseGeometrySync.bounds(CorpseGeometrySync.placement(candidate,data),data)==null)
             throw new IllegalArgumentException("无效终态范围");
     }
-    public static void commitStatic(ItemDisplayEntity display,NbtCompound data) {
+    public static void commitStatic(ItemDisplay display,CompoundTag data) {
         if(CorpseGeometrySync.bounds(CorpseGeometrySync.placement(display,data),data)==null)throw new IllegalArgumentException("无效姿态范围");
-        var stack=display.getItemStack().copy();stack.set(DataComponentTypes.CUSTOM_DATA,NbtComponent.of(data));
+        var stack=display.getItemStack().copy();stack.set(DataComponents.CUSTOM_DATA,CustomData.of(data));
         display.setItemStack(stack);CorpseGeometrySync.update(display);
         com.kuilunfuzhe.monvhua.features.forensics.physics.CorpseSeparationService.recordObject(display);
     }
-    public static void applyGenerated(ItemDisplayEntity display,CorpsePoseRecord record,Vec3d origin) {
+    public static void applyGenerated(ItemDisplay display,CorpsePoseRecord record,Vec3 origin) {
         if(record.source().equals("frozen_static"))throw new IllegalArgumentException("冻结姿态必须使用显式静态提交");
         apply(display,record,origin,false);
     }
-    public static void applyFrozen(ItemDisplayEntity display,CorpsePoseRecord record,Vec3d origin){
+    public static void applyFrozen(ItemDisplay display,CorpsePoseRecord record,Vec3 origin){
         if(!record.source().equals("frozen_static"))throw new IllegalArgumentException("不是冻结静态姿态");
         apply(display,record,origin,true);
     }
-    private static void apply(ItemDisplayEntity display,CorpsePoseRecord record,Vec3d origin,boolean frozen){
-        var world=(ServerWorld)display.getWorld();var link=BodyPartManager.DISPLAY_TO_INTERACTION.get(display.getUuid());
-        if(link==null||!(world.getEntity(link) instanceof InteractionEntity))throw new IllegalArgumentException("交互载体未加载");
+    private static void apply(ItemDisplay display,CorpsePoseRecord record,Vec3 origin,boolean frozen){
+        var world=(ServerLevel)display.level();var link=BodyPartManager.DISPLAY_TO_INTERACTION.get(display.getUUID());
+        if(link==null||!(world.getEntity(link) instanceof Interaction))throw new IllegalArgumentException("交互载体未加载");
         if(CorpseCarryService.isCarried(display))throw new IllegalArgumentException("载体正在搬运");
         var stack=display.getItemStack().copy();var data=CorpsePoseRecord.data(stack);
         data.putFloat("corpse_scale",record.scale());data.put(CorpsePoseRecord.KEY,record.encode());data.putLong("corpse_pose_revision",record.revision());data.putString("arm_model",record.armModel());
-        var candidate=net.minecraft.entity.EntityType.ITEM_DISPLAY.create(world,net.minecraft.entity.SpawnReason.TRIGGERED);
+        var candidate=net.minecraft.world.entity.EntityType.ITEM_DISPLAY.create(world,net.minecraft.world.entity.EntitySpawnReason.TRIGGERED);
         if(candidate==null)throw new IllegalArgumentException("无法准备姿态");
-        candidate.setPosition(origin);candidate.setItemStack(stack);
+        candidate.setPos(origin);candidate.setItemStack(stack);
         if(frozen){
             if(!CorpsePoseGeometry.clear(world,candidate,data,origin))throw new IllegalArgumentException("当前冻结姿态与地形碰撞或区块未加载，保留冻结状态");
             if(CorpseGeometrySync.bounds(CorpseGeometrySync.placement(candidate,data),data)==null)throw new IllegalArgumentException("无效静态姿态范围");
         }else validateGeometry(candidate,data,origin);
-        display.setTransformation(new AffineTransformation(new org.joml.Matrix4f()));display.setYaw(0);display.setPitch(0);
-        display.setItemDisplayContext(net.minecraft.item.ItemDisplayContext.NONE);display.setPosition(origin);
+        display.setTransformation(new Transformation(new org.joml.Matrix4f()));display.setYRot(0);display.setXRot(0);
+        display.setItemTransform(net.minecraft.world.item.ItemDisplayContext.NONE);display.setPos(origin);
         commitStatic(display,data);
-        var store=ForensicStore.get(world.getServer());var corpse=store.corpse(Forensics.binding(stack).getString("id",""));
+        var store=ForensicStore.get(world.getServer());var corpse=store.corpse(Forensics.binding(stack).getStringOr("id",""));
         if(!frozen&&!corpse.contains("initial_generated_pose"))corpse.put("initial_generated_pose",record.encode());
-        corpse.putLong("last_pose_revision",record.revision());corpse.putString("last_pose_operation",frozen?"frozen_static":"local_generated");store.markDirty();
+        corpse.putLong("last_pose_revision",record.revision());corpse.putString("last_pose_operation",frozen?"frozen_static":"local_generated");store.setDirty();
     }
 }

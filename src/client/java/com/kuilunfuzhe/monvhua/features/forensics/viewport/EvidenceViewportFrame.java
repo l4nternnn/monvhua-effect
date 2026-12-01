@@ -1,6 +1,6 @@
 package com.kuilunfuzhe.monvhua.features.forensics.viewport;
 
-import net.minecraft.util.math.Box;
+import net.minecraft.world.phys.AABB;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -12,10 +12,10 @@ public final class EvidenceViewportFrame {
     private final org.joml.Quaternionf orientation;
     private final float unitsPerPixel;
     private final int left, top, width, height;
-    public EvidenceViewportFrame(int left,int top,int width,int height,Box bounds,float yaw,float pitch) {
+    public EvidenceViewportFrame(int left,int top,int width,int height,AABB bounds,float yaw,float pitch) {
         this(left,top,width,height,bounds,yaw,pitch,null,1);
     }
-    public EvidenceViewportFrame(int left,int top,int width,int height,Box bounds,float yaw,float pitch,Vector3f target,float zoom) {
+    public EvidenceViewportFrame(int left,int top,int width,int height,AABB bounds,float yaw,float pitch,Vector3f target,float zoom) {
         this(left,top,width,height,bounds,orientation(yaw,pitch),target,zoom);
     }
     public static org.joml.Quaternionf orientation(float yaw,float pitch) {
@@ -31,12 +31,12 @@ public final class EvidenceViewportFrame {
     public static org.joml.Quaternionf roll(org.joml.Quaternionf current,float degrees) {
         return new org.joml.Quaternionf(current).rotateZ((float)Math.toRadians(degrees)).normalize();
     }
-    public EvidenceViewportFrame(int left,int top,int width,int height,Box bounds,org.joml.Quaternionf orientation,Vector3f target,float zoom) {
+    public EvidenceViewportFrame(int left,int top,int width,int height,AABB bounds,org.joml.Quaternionf orientation,Vector3f target,float zoom) {
         this.left=left;this.top=top;this.width=Math.max(1,width);this.height=Math.max(1,height);
         this.orientation=new org.joml.Quaternionf(orientation);
         center=new Vector3f((float)((bounds.minX+bounds.maxX)/2),(float)((bounds.minY+bounds.maxY)/2),(float)((bounds.minZ+bounds.maxZ)/2));
         if(target!=null)center.set(target);
-        float radius=(float)Math.max(.1,Math.sqrt(bounds.getLengthX()*bounds.getLengthX()+bounds.getLengthY()*bounds.getLengthY()+bounds.getLengthZ()*bounds.getLengthZ())/2);
+        float radius=(float)Math.max(.1,Math.sqrt(bounds.getXsize()*bounds.getXsize()+bounds.getYsize()*bounds.getYsize()+bounds.getZsize()*bounds.getZsize())/2);
         float aspect=(float)this.width/this.height, half=(float)Math.toRadians(20);
         float distance=radius/(float)Math.sin(Math.min(half,Math.atan(Math.tan(half)*aspect)))*1.12f;
         distance*=Math.max(.025f,Math.min(4,zoom));

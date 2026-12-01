@@ -3,12 +3,11 @@ package com.kuilunfuzhe.monvhua.network.area_tip;
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.kuilunfuzhe.monvhua.features.area_tip.AreaTipAreaStore;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -56,7 +55,7 @@ public final class AreaTipPackets {
         public AreaData {
             id = id == null ? UUID.randomUUID() : id;
             groupId = groupId == null ? new UUID(0L, 0L) : groupId;
-            center = center == null ? BlockPos.ORIGIN : center.toImmutable();
+            center = center == null ? BlockPos.ZERO : center.immutable();
             color = 0xFF000000 | (color & 0xFFFFFF);
             blocks = sanitizeBlocks(blocks);
             if (min != null && max != null) {
@@ -70,8 +69,8 @@ public final class AreaTipPackets {
                         Math.max(min.getY(), max.getY()),
                         Math.max(min.getZ(), max.getZ())
                 );
-                min = fixedMin.toImmutable();
-                max = fixedMax.toImmutable();
+                min = fixedMin.immutable();
+                max = fixedMax.immutable();
             } else {
                 min = null;
                 max = null;
@@ -97,9 +96,9 @@ public final class AreaTipPackets {
             return new AreaTipAreaStore.StoredArea(id, groupId, center, shape, half, sizeX, sizeY, sizeZ, color, min, max, blocks);
         }
 
-        private static AreaData read(RegistryByteBuf buf) {
-            UUID id = buf.readUuid();
-            UUID groupId = buf.readUuid();
+        private static AreaData read(RegistryFriendlyByteBuf buf) {
+            UUID id = buf.readUUID();
+            UUID groupId = buf.readUUID();
             BlockPos center = buf.readBlockPos();
             int shape = buf.readVarInt();
             int half = buf.readVarInt();
@@ -114,9 +113,9 @@ public final class AreaTipPackets {
             return new AreaData(id, groupId, center, shape, half, sizeX, sizeY, sizeZ, color, min, max, blocks);
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeUuid(id);
-            buf.writeUuid(groupId);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUUID(id);
+            buf.writeUUID(groupId);
             buf.writeBlockPos(center);
             buf.writeVarInt(shape);
             buf.writeVarInt(half);
@@ -134,17 +133,17 @@ public final class AreaTipPackets {
         }
     }
 
-    public record ConfigS2C(String json) implements CustomPayload {
-        public static final Id<ConfigS2C> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "area_tip_config"));
-        public static final PacketCodec<RegistryByteBuf, ConfigS2C> CODEC = PacketCodec.of(ConfigS2C::write, ConfigS2C::new);
+    public record ConfigS2C(String json) implements CustomPacketPayload {
+        public static final Type<ConfigS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "area_tip_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ConfigS2C> CODEC = StreamCodec.ofMember(ConfigS2C::write, ConfigS2C::new);
         private static boolean registered = false;
 
-        private ConfigS2C(RegistryByteBuf buf) {
-            this(buf.readString(MAX_JSON_LENGTH));
+        private ConfigS2C(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf(MAX_JSON_LENGTH));
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(json, MAX_JSON_LENGTH);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(json, MAX_JSON_LENGTH);
         }
 
         public static void register() {
@@ -155,32 +154,32 @@ public final class AreaTipPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record FullSyncS2C(List<AreaData> areas) implements CustomPayload {
-        public static final Id<FullSyncS2C> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "area_tip_full_sync"));
-        public static final PacketCodec<RegistryByteBuf, FullSyncS2C> CODEC = PacketCodec.of(FullSyncS2C::write, FullSyncS2C::new);
+    public record FullSyncS2C(List<AreaData> areas) implements CustomPacketPayload {
+        public static final Type<FullSyncS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "area_tip_full_sync"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, FullSyncS2C> CODEC = StreamCodec.ofMember(FullSyncS2C::write, FullSyncS2C::new);
         private static boolean registered = false;
 
         public FullSyncS2C {
             areas = List.copyOf(areas.size() > MAX_AREA_UPDATES ? areas.subList(0, MAX_AREA_UPDATES) : areas);
         }
 
-        private FullSyncS2C(RegistryByteBuf buf) {
+        private FullSyncS2C(RegistryFriendlyByteBuf buf) {
             this(readAreas(buf));
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeVarInt(Math.min(areas.size(), MAX_AREA_UPDATES));
             for (int i = 0; i < Math.min(areas.size(), MAX_AREA_UPDATES); i++) {
                 areas.get(i).write(buf);
             }
         }
 
-        private static List<AreaData> readAreas(RegistryByteBuf buf) {
+        private static List<AreaData> readAreas(RegistryFriendlyByteBuf buf) {
             int count = Math.min(buf.readVarInt(), MAX_AREA_UPDATES);
             List<AreaData> areas = new ArrayList<>(count);
             for (int i = 0; i < count; i++) {
@@ -197,21 +196,21 @@ public final class AreaTipPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record AreaUpdateS2C(AreaData area) implements CustomPayload {
-        public static final Id<AreaUpdateS2C> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "area_tip_update"));
-        public static final PacketCodec<RegistryByteBuf, AreaUpdateS2C> CODEC = PacketCodec.of(AreaUpdateS2C::write, AreaUpdateS2C::new);
+    public record AreaUpdateS2C(AreaData area) implements CustomPacketPayload {
+        public static final Type<AreaUpdateS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "area_tip_update"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, AreaUpdateS2C> CODEC = StreamCodec.ofMember(AreaUpdateS2C::write, AreaUpdateS2C::new);
         private static boolean registered = false;
 
-        private AreaUpdateS2C(RegistryByteBuf buf) {
+        private AreaUpdateS2C(RegistryFriendlyByteBuf buf) {
             this(AreaData.read(buf));
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             area.write(buf);
         }
 
@@ -223,14 +222,14 @@ public final class AreaTipPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record RequestConfigC2S() implements CustomPayload {
-        public static final Id<RequestConfigC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "request_area_tip_config"));
-        public static final PacketCodec<RegistryByteBuf, RequestConfigC2S> CODEC = PacketCodec.unit(new RequestConfigC2S());
+    public record RequestConfigC2S() implements CustomPacketPayload {
+        public static final Type<RequestConfigC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "request_area_tip_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RequestConfigC2S> CODEC = StreamCodec.unit(new RequestConfigC2S());
         private static boolean registered = false;
 
         public static void register() {
@@ -241,22 +240,22 @@ public final class AreaTipPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record UpdateConfigC2S(String json) implements CustomPayload {
-        public static final Id<UpdateConfigC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "update_area_tip_config"));
-        public static final PacketCodec<RegistryByteBuf, UpdateConfigC2S> CODEC = PacketCodec.of(UpdateConfigC2S::write, UpdateConfigC2S::new);
+    public record UpdateConfigC2S(String json) implements CustomPacketPayload {
+        public static final Type<UpdateConfigC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "update_area_tip_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, UpdateConfigC2S> CODEC = StreamCodec.ofMember(UpdateConfigC2S::write, UpdateConfigC2S::new);
         private static boolean registered = false;
 
-        private UpdateConfigC2S(RegistryByteBuf buf) {
-            this(buf.readString(MAX_JSON_LENGTH));
+        private UpdateConfigC2S(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf(MAX_JSON_LENGTH));
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(json, MAX_JSON_LENGTH);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(json, MAX_JSON_LENGTH);
         }
 
         public static void register() {
@@ -267,14 +266,14 @@ public final class AreaTipPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record RequestAreasC2S() implements CustomPayload {
-        public static final Id<RequestAreasC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "request_area_tips"));
-        public static final PacketCodec<RegistryByteBuf, RequestAreasC2S> CODEC = PacketCodec.unit(new RequestAreasC2S());
+    public record RequestAreasC2S() implements CustomPacketPayload {
+        public static final Type<RequestAreasC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "request_area_tips"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RequestAreasC2S> CODEC = StreamCodec.unit(new RequestAreasC2S());
         private static boolean registered = false;
 
         public static void register() {
@@ -285,24 +284,24 @@ public final class AreaTipPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
     public record PlaceAreaC2S(UUID groupId, BlockPos center, int shape, int half,
-                               int sizeX, int sizeY, int sizeZ, int color) implements CustomPayload {
-        public static final Id<PlaceAreaC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "place_area_tip"));
-        public static final PacketCodec<RegistryByteBuf, PlaceAreaC2S> CODEC = PacketCodec.of(PlaceAreaC2S::write, PlaceAreaC2S::new);
+                               int sizeX, int sizeY, int sizeZ, int color) implements CustomPacketPayload {
+        public static final Type<PlaceAreaC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "place_area_tip"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, PlaceAreaC2S> CODEC = StreamCodec.ofMember(PlaceAreaC2S::write, PlaceAreaC2S::new);
         private static boolean registered = false;
 
-        private PlaceAreaC2S(RegistryByteBuf buf) {
-            this(buf.readUuid(), buf.readBlockPos(), buf.readVarInt(), buf.readVarInt(),
+        private PlaceAreaC2S(RegistryFriendlyByteBuf buf) {
+            this(buf.readUUID(), buf.readBlockPos(), buf.readVarInt(), buf.readVarInt(),
                     buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readInt());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeUuid(groupId);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUUID(groupId);
             buf.writeBlockPos(center);
             buf.writeVarInt(shape);
             buf.writeVarInt(half);
@@ -320,29 +319,29 @@ public final class AreaTipPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record PlaceBoundsC2S(UUID groupId, BlockPos min, BlockPos max, int color) implements CustomPayload {
-        public static final Id<PlaceBoundsC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "place_area_tip_bounds"));
-        public static final PacketCodec<RegistryByteBuf, PlaceBoundsC2S> CODEC = PacketCodec.of(PlaceBoundsC2S::write, PlaceBoundsC2S::new);
+    public record PlaceBoundsC2S(UUID groupId, BlockPos min, BlockPos max, int color) implements CustomPacketPayload {
+        public static final Type<PlaceBoundsC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "place_area_tip_bounds"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, PlaceBoundsC2S> CODEC = StreamCodec.ofMember(PlaceBoundsC2S::write, PlaceBoundsC2S::new);
         private static boolean registered = false;
 
         public PlaceBoundsC2S {
             groupId = groupId == null ? new UUID(0L, 0L) : groupId;
-            min = min == null ? BlockPos.ORIGIN : min.toImmutable();
-            max = max == null ? min : max.toImmutable();
+            min = min == null ? BlockPos.ZERO : min.immutable();
+            max = max == null ? min : max.immutable();
             color = 0xFF000000 | (color & 0xFFFFFF);
         }
 
-        private PlaceBoundsC2S(RegistryByteBuf buf) {
-            this(buf.readUuid(), buf.readBlockPos(), buf.readBlockPos(), buf.readInt());
+        private PlaceBoundsC2S(RegistryFriendlyByteBuf buf) {
+            this(buf.readUUID(), buf.readBlockPos(), buf.readBlockPos(), buf.readInt());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeUuid(groupId);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUUID(groupId);
             buf.writeBlockPos(min);
             buf.writeBlockPos(max);
             buf.writeInt(color);
@@ -356,28 +355,28 @@ public final class AreaTipPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record DeleteBoundsC2S(UUID groupId, BlockPos min, BlockPos max) implements CustomPayload {
-        public static final Id<DeleteBoundsC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "delete_area_tip_bounds"));
-        public static final PacketCodec<RegistryByteBuf, DeleteBoundsC2S> CODEC = PacketCodec.of(DeleteBoundsC2S::write, DeleteBoundsC2S::new);
+    public record DeleteBoundsC2S(UUID groupId, BlockPos min, BlockPos max) implements CustomPacketPayload {
+        public static final Type<DeleteBoundsC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "delete_area_tip_bounds"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, DeleteBoundsC2S> CODEC = StreamCodec.ofMember(DeleteBoundsC2S::write, DeleteBoundsC2S::new);
         private static boolean registered = false;
 
         public DeleteBoundsC2S {
             groupId = groupId == null ? new UUID(0L, 0L) : groupId;
-            min = min == null ? BlockPos.ORIGIN : min.toImmutable();
-            max = max == null ? min : max.toImmutable();
+            min = min == null ? BlockPos.ZERO : min.immutable();
+            max = max == null ? min : max.immutable();
         }
 
-        private DeleteBoundsC2S(RegistryByteBuf buf) {
-            this(buf.readUuid(), buf.readBlockPos(), buf.readBlockPos());
+        private DeleteBoundsC2S(RegistryFriendlyByteBuf buf) {
+            this(buf.readUUID(), buf.readBlockPos(), buf.readBlockPos());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeUuid(groupId);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUUID(groupId);
             buf.writeBlockPos(min);
             buf.writeBlockPos(max);
         }
@@ -390,14 +389,14 @@ public final class AreaTipPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record PlaceSelectionC2S(UUID groupId, List<BlockPos> blocks, int color) implements CustomPayload {
-        public static final Id<PlaceSelectionC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "place_area_tip_selection"));
-        public static final PacketCodec<RegistryByteBuf, PlaceSelectionC2S> CODEC = PacketCodec.of(PlaceSelectionC2S::write, PlaceSelectionC2S::new);
+    public record PlaceSelectionC2S(UUID groupId, List<BlockPos> blocks, int color) implements CustomPacketPayload {
+        public static final Type<PlaceSelectionC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "place_area_tip_selection"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, PlaceSelectionC2S> CODEC = StreamCodec.ofMember(PlaceSelectionC2S::write, PlaceSelectionC2S::new);
         private static boolean registered = false;
 
         public PlaceSelectionC2S {
@@ -406,12 +405,12 @@ public final class AreaTipPackets {
             color = 0xFF000000 | (color & 0xFFFFFF);
         }
 
-        private PlaceSelectionC2S(RegistryByteBuf buf) {
-            this(buf.readUuid(), readBlocks(buf), buf.readInt());
+        private PlaceSelectionC2S(RegistryFriendlyByteBuf buf) {
+            this(buf.readUUID(), readBlocks(buf), buf.readInt());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeUuid(groupId);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUUID(groupId);
             writeBlocks(buf, blocks);
             buf.writeInt(color);
         }
@@ -424,23 +423,23 @@ public final class AreaTipPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
     public record PlaceSelectionChunkC2S(UUID batchId, UUID groupId, BlockPos min, BlockPos max,
                                          int chunkIndex, int totalChunks, int totalBlocks,
-                                         List<BlockPos> blocks, int color) implements CustomPayload {
-        public static final Id<PlaceSelectionChunkC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "place_area_tip_selection_chunk"));
-        public static final PacketCodec<RegistryByteBuf, PlaceSelectionChunkC2S> CODEC = PacketCodec.of(PlaceSelectionChunkC2S::write, PlaceSelectionChunkC2S::new);
+                                         List<BlockPos> blocks, int color) implements CustomPacketPayload {
+        public static final Type<PlaceSelectionChunkC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "place_area_tip_selection_chunk"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, PlaceSelectionChunkC2S> CODEC = StreamCodec.ofMember(PlaceSelectionChunkC2S::write, PlaceSelectionChunkC2S::new);
         private static boolean registered = false;
 
         public PlaceSelectionChunkC2S {
             batchId = batchId == null ? UUID.randomUUID() : batchId;
             groupId = groupId == null ? new UUID(0L, 0L) : groupId;
-            min = min == null ? BlockPos.ORIGIN : min.toImmutable();
-            max = max == null ? min : max.toImmutable();
+            min = min == null ? BlockPos.ZERO : min.immutable();
+            max = max == null ? min : max.immutable();
             chunkIndex = Math.max(0, chunkIndex);
             totalChunks = Math.max(1, totalChunks);
             totalBlocks = Math.max(0, totalBlocks);
@@ -448,10 +447,10 @@ public final class AreaTipPackets {
             color = 0xFF000000 | (color & 0xFFFFFF);
         }
 
-        private PlaceSelectionChunkC2S(RegistryByteBuf buf) {
+        private PlaceSelectionChunkC2S(RegistryFriendlyByteBuf buf) {
             this(
-                    buf.readUuid(),
-                    buf.readUuid(),
+                    buf.readUUID(),
+                    buf.readUUID(),
                     buf.readBlockPos(),
                     buf.readBlockPos(),
                     buf.readVarInt(),
@@ -462,9 +461,9 @@ public final class AreaTipPackets {
             );
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeUuid(batchId);
-            buf.writeUuid(groupId);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUUID(batchId);
+            buf.writeUUID(groupId);
             buf.writeBlockPos(min);
             buf.writeBlockPos(max);
             buf.writeVarInt(chunkIndex);
@@ -482,14 +481,14 @@ public final class AreaTipPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record DeleteSelectionC2S(UUID groupId, List<BlockPos> blocks) implements CustomPayload {
-        public static final Id<DeleteSelectionC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "delete_area_tip_selection"));
-        public static final PacketCodec<RegistryByteBuf, DeleteSelectionC2S> CODEC = PacketCodec.of(DeleteSelectionC2S::write, DeleteSelectionC2S::new);
+    public record DeleteSelectionC2S(UUID groupId, List<BlockPos> blocks) implements CustomPacketPayload {
+        public static final Type<DeleteSelectionC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "delete_area_tip_selection"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, DeleteSelectionC2S> CODEC = StreamCodec.ofMember(DeleteSelectionC2S::write, DeleteSelectionC2S::new);
         private static boolean registered = false;
 
         public DeleteSelectionC2S {
@@ -497,12 +496,12 @@ public final class AreaTipPackets {
             blocks = sanitizeBlocks(blocks);
         }
 
-        private DeleteSelectionC2S(RegistryByteBuf buf) {
-            this(buf.readUuid(), readBlocks(buf));
+        private DeleteSelectionC2S(RegistryFriendlyByteBuf buf) {
+            this(buf.readUUID(), readBlocks(buf));
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeUuid(groupId);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUUID(groupId);
             writeBlocks(buf, blocks);
         }
 
@@ -514,14 +513,14 @@ public final class AreaTipPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record ResourceUploadStartC2S(String filename, int totalBytes, int totalChunks) implements CustomPayload {
-        public static final Id<ResourceUploadStartC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "area_tip_resource_upload_start"));
-        public static final PacketCodec<RegistryByteBuf, ResourceUploadStartC2S> CODEC = PacketCodec.of(ResourceUploadStartC2S::write, ResourceUploadStartC2S::new);
+    public record ResourceUploadStartC2S(String filename, int totalBytes, int totalChunks) implements CustomPacketPayload {
+        public static final Type<ResourceUploadStartC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "area_tip_resource_upload_start"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ResourceUploadStartC2S> CODEC = StreamCodec.ofMember(ResourceUploadStartC2S::write, ResourceUploadStartC2S::new);
         private static boolean registered = false;
 
         public ResourceUploadStartC2S {
@@ -530,12 +529,12 @@ public final class AreaTipPackets {
             totalChunks = Math.clamp(totalChunks, 0, 100000);
         }
 
-        private ResourceUploadStartC2S(RegistryByteBuf buf) {
-            this(buf.readString(MAX_RESOURCE_NAME_LENGTH), buf.readVarInt(), buf.readVarInt());
+        private ResourceUploadStartC2S(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf(MAX_RESOURCE_NAME_LENGTH), buf.readVarInt(), buf.readVarInt());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(filename, MAX_RESOURCE_NAME_LENGTH);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(filename, MAX_RESOURCE_NAME_LENGTH);
             buf.writeVarInt(totalBytes);
             buf.writeVarInt(totalChunks);
         }
@@ -548,14 +547,14 @@ public final class AreaTipPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record ResourceUploadChunkC2S(String filename, int chunkIndex, int totalChunks, byte[] bytes) implements CustomPayload {
-        public static final Id<ResourceUploadChunkC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "area_tip_resource_upload_chunk"));
-        public static final PacketCodec<RegistryByteBuf, ResourceUploadChunkC2S> CODEC = PacketCodec.of(ResourceUploadChunkC2S::write, ResourceUploadChunkC2S::new);
+    public record ResourceUploadChunkC2S(String filename, int chunkIndex, int totalChunks, byte[] bytes) implements CustomPacketPayload {
+        public static final Type<ResourceUploadChunkC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "area_tip_resource_upload_chunk"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ResourceUploadChunkC2S> CODEC = StreamCodec.ofMember(ResourceUploadChunkC2S::write, ResourceUploadChunkC2S::new);
         private static boolean registered = false;
 
         public ResourceUploadChunkC2S {
@@ -570,12 +569,12 @@ public final class AreaTipPackets {
             }
         }
 
-        private ResourceUploadChunkC2S(RegistryByteBuf buf) {
-            this(buf.readString(MAX_RESOURCE_NAME_LENGTH), buf.readVarInt(), buf.readVarInt(), buf.readByteArray(MAX_RESOURCE_CHUNK_BYTES));
+        private ResourceUploadChunkC2S(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf(MAX_RESOURCE_NAME_LENGTH), buf.readVarInt(), buf.readVarInt(), buf.readByteArray(MAX_RESOURCE_CHUNK_BYTES));
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(filename, MAX_RESOURCE_NAME_LENGTH);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(filename, MAX_RESOURCE_NAME_LENGTH);
             buf.writeVarInt(chunkIndex);
             buf.writeVarInt(totalChunks);
             buf.writeByteArray(bytes);
@@ -589,26 +588,26 @@ public final class AreaTipPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record ResourceDeleteC2S(String filename) implements CustomPayload {
-        public static final Id<ResourceDeleteC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "area_tip_resource_delete"));
-        public static final PacketCodec<RegistryByteBuf, ResourceDeleteC2S> CODEC = PacketCodec.of(ResourceDeleteC2S::write, ResourceDeleteC2S::new);
+    public record ResourceDeleteC2S(String filename) implements CustomPacketPayload {
+        public static final Type<ResourceDeleteC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "area_tip_resource_delete"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ResourceDeleteC2S> CODEC = StreamCodec.ofMember(ResourceDeleteC2S::write, ResourceDeleteC2S::new);
         private static boolean registered = false;
 
         public ResourceDeleteC2S {
             filename = sanitizeResourceName(filename);
         }
 
-        private ResourceDeleteC2S(RegistryByteBuf buf) {
-            this(buf.readString(MAX_RESOURCE_NAME_LENGTH));
+        private ResourceDeleteC2S(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf(MAX_RESOURCE_NAME_LENGTH));
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(filename, MAX_RESOURCE_NAME_LENGTH);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(filename, MAX_RESOURCE_NAME_LENGTH);
         }
 
         public static void register() {
@@ -619,26 +618,26 @@ public final class AreaTipPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record ResourceRequestC2S(String filename) implements CustomPayload {
-        public static final Id<ResourceRequestC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "area_tip_resource_request"));
-        public static final PacketCodec<RegistryByteBuf, ResourceRequestC2S> CODEC = PacketCodec.of(ResourceRequestC2S::write, ResourceRequestC2S::new);
+    public record ResourceRequestC2S(String filename) implements CustomPacketPayload {
+        public static final Type<ResourceRequestC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "area_tip_resource_request"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ResourceRequestC2S> CODEC = StreamCodec.ofMember(ResourceRequestC2S::write, ResourceRequestC2S::new);
         private static boolean registered = false;
 
         public ResourceRequestC2S {
             filename = sanitizeResourceName(filename);
         }
 
-        private ResourceRequestC2S(RegistryByteBuf buf) {
-            this(buf.readString(MAX_RESOURCE_NAME_LENGTH));
+        private ResourceRequestC2S(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf(MAX_RESOURCE_NAME_LENGTH));
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(filename, MAX_RESOURCE_NAME_LENGTH);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(filename, MAX_RESOURCE_NAME_LENGTH);
         }
 
         public static void register() {
@@ -649,14 +648,14 @@ public final class AreaTipPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record ResourceSyncStartS2C(String filename, int totalBytes, int totalChunks) implements CustomPayload {
-        public static final Id<ResourceSyncStartS2C> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "area_tip_resource_sync_start"));
-        public static final PacketCodec<RegistryByteBuf, ResourceSyncStartS2C> CODEC = PacketCodec.of(ResourceSyncStartS2C::write, ResourceSyncStartS2C::new);
+    public record ResourceSyncStartS2C(String filename, int totalBytes, int totalChunks) implements CustomPacketPayload {
+        public static final Type<ResourceSyncStartS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "area_tip_resource_sync_start"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ResourceSyncStartS2C> CODEC = StreamCodec.ofMember(ResourceSyncStartS2C::write, ResourceSyncStartS2C::new);
         private static boolean registered = false;
 
         public ResourceSyncStartS2C {
@@ -665,12 +664,12 @@ public final class AreaTipPackets {
             totalChunks = Math.clamp(totalChunks, 0, 100000);
         }
 
-        private ResourceSyncStartS2C(RegistryByteBuf buf) {
-            this(buf.readString(MAX_RESOURCE_NAME_LENGTH), buf.readVarInt(), buf.readVarInt());
+        private ResourceSyncStartS2C(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf(MAX_RESOURCE_NAME_LENGTH), buf.readVarInt(), buf.readVarInt());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(filename, MAX_RESOURCE_NAME_LENGTH);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(filename, MAX_RESOURCE_NAME_LENGTH);
             buf.writeVarInt(totalBytes);
             buf.writeVarInt(totalChunks);
         }
@@ -683,14 +682,14 @@ public final class AreaTipPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record ResourceSyncChunkS2C(String filename, int chunkIndex, int totalChunks, byte[] bytes) implements CustomPayload {
-        public static final Id<ResourceSyncChunkS2C> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "area_tip_resource_sync_chunk"));
-        public static final PacketCodec<RegistryByteBuf, ResourceSyncChunkS2C> CODEC = PacketCodec.of(ResourceSyncChunkS2C::write, ResourceSyncChunkS2C::new);
+    public record ResourceSyncChunkS2C(String filename, int chunkIndex, int totalChunks, byte[] bytes) implements CustomPacketPayload {
+        public static final Type<ResourceSyncChunkS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "area_tip_resource_sync_chunk"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ResourceSyncChunkS2C> CODEC = StreamCodec.ofMember(ResourceSyncChunkS2C::write, ResourceSyncChunkS2C::new);
         private static boolean registered = false;
 
         public ResourceSyncChunkS2C {
@@ -705,12 +704,12 @@ public final class AreaTipPackets {
             }
         }
 
-        private ResourceSyncChunkS2C(RegistryByteBuf buf) {
-            this(buf.readString(MAX_RESOURCE_NAME_LENGTH), buf.readVarInt(), buf.readVarInt(), buf.readByteArray(MAX_RESOURCE_CHUNK_BYTES));
+        private ResourceSyncChunkS2C(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf(MAX_RESOURCE_NAME_LENGTH), buf.readVarInt(), buf.readVarInt(), buf.readByteArray(MAX_RESOURCE_CHUNK_BYTES));
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(filename, MAX_RESOURCE_NAME_LENGTH);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(filename, MAX_RESOURCE_NAME_LENGTH);
             buf.writeVarInt(chunkIndex);
             buf.writeVarInt(totalChunks);
             buf.writeByteArray(bytes);
@@ -724,26 +723,26 @@ public final class AreaTipPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record ResourceDeleteS2C(String filename) implements CustomPayload {
-        public static final Id<ResourceDeleteS2C> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "area_tip_resource_delete_sync"));
-        public static final PacketCodec<RegistryByteBuf, ResourceDeleteS2C> CODEC = PacketCodec.of(ResourceDeleteS2C::write, ResourceDeleteS2C::new);
+    public record ResourceDeleteS2C(String filename) implements CustomPacketPayload {
+        public static final Type<ResourceDeleteS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "area_tip_resource_delete_sync"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ResourceDeleteS2C> CODEC = StreamCodec.ofMember(ResourceDeleteS2C::write, ResourceDeleteS2C::new);
         private static boolean registered = false;
 
         public ResourceDeleteS2C {
             filename = sanitizeResourceName(filename);
         }
 
-        private ResourceDeleteS2C(RegistryByteBuf buf) {
-            this(buf.readString(MAX_RESOURCE_NAME_LENGTH));
+        private ResourceDeleteS2C(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf(MAX_RESOURCE_NAME_LENGTH));
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(filename, MAX_RESOURCE_NAME_LENGTH);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(filename, MAX_RESOURCE_NAME_LENGTH);
         }
 
         public static void register() {
@@ -754,12 +753,12 @@ public final class AreaTipPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    private static List<BlockPos> readBlocks(RegistryByteBuf buf) {
+    private static List<BlockPos> readBlocks(RegistryFriendlyByteBuf buf) {
         int count = Math.min(buf.readVarInt(), MAX_REGION_BLOCKS);
         List<BlockPos> blocks = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
@@ -768,7 +767,7 @@ public final class AreaTipPackets {
         return sanitizeBlocks(blocks);
     }
 
-    private static void writeBlocks(RegistryByteBuf buf, List<BlockPos> blocks) {
+    private static void writeBlocks(RegistryFriendlyByteBuf buf, List<BlockPos> blocks) {
         List<BlockPos> sanitized = sanitizeBlocks(blocks);
         buf.writeVarInt(sanitized.size());
         for (BlockPos block : sanitized) {
@@ -785,7 +784,7 @@ public final class AreaTipPackets {
             if (block == null) {
                 continue;
             }
-            sanitized.add(block.toImmutable());
+            sanitized.add(block.immutable());
             if (sanitized.size() >= MAX_REGION_BLOCKS) {
                 break;
             }

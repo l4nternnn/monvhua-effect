@@ -2,9 +2,8 @@ package com.kuilunfuzhe.monvhua.features.glitch;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import net.minecraft.util.math.BlockPos;
-
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
 
 /** A normalized, axis-aligned visual plane. Bounds are inclusive block bounds. */
 public record GlitchPlane(UUID id, String name, Axis normal, BlockPos min, BlockPos max,
@@ -25,8 +24,8 @@ public record GlitchPlane(UUID id, String name, Axis normal, BlockPos min, Block
         id = id == null ? UUID.randomUUID() : id;
         name = name == null ? "" : name;
         normal = normal == null ? Axis.Z : normal;
-        min = min == null ? BlockPos.ORIGIN : min.toImmutable();
-        max = max == null ? min : max.toImmutable();
+        min = min == null ? BlockPos.ZERO : min.immutable();
+        max = max == null ? min : max.immutable();
         density = Math.clamp(density, 0.0F, 1.0F);
         refreshTicks = Math.clamp(refreshTicks, 1, 20);
     }

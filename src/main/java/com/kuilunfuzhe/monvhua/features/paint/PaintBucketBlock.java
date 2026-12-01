@@ -3,109 +3,109 @@ package com.kuilunfuzhe.monvhua.features.paint;
 import com.kuilunfuzhe.monvhua.item.paint.PaintBucketItem;
 import com.kuilunfuzhe.monvhua.item.paint.PaintItems;
 import com.kuilunfuzhe.monvhua.network.carryentity.CarryPoseSyncS2CPacket;
-import com.kuilunfuzhe.monvhua.network.paint.PaintOverlayPackets;
+import com.kuilunfuzhe.monvhua.features.paint.network.PaintOverlayPackets;
 import com.mojang.serialization.MapCodec;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockRenderType;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.BlockWithEntity;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.block.entity.BlockEntityTicker;
-import net.minecraft.block.entity.BlockEntityType;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityCollisionHandler;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.item.ItemStack;
-import net.minecraft.particle.DustParticleEffect;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.InsideBlockEffectApplier;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BaseEntityBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityTicker;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-public class PaintBucketBlock extends BlockWithEntity {
+public class PaintBucketBlock extends BaseEntityBlock {
     private static final double KICK_SPEED_SQUARED = 0.0121D;
     private static final double KICK_APPROACH_DOT = 0.01D;
     private static final double KICK_RADIUS_SQUARED = 0.68D * 0.68D;
-    private static final VoxelShape SHAPE = Block.createCuboidShape(2.0D, 0.0D, 2.0D, 14.0D, 14.0D, 14.0D);
-    private static final Map<UUID, Vec3d> LAST_PLAYER_POSITIONS = new ConcurrentHashMap<>();
+    private static final VoxelShape SHAPE = Block.box(2.0D, 0.0D, 2.0D, 14.0D, 14.0D, 14.0D);
+    private static final Map<UUID, Vec3> LAST_PLAYER_POSITIONS = new ConcurrentHashMap<>();
     private static final Map<UUID, CarriedBucket> CARRIED_BUCKETS = new ConcurrentHashMap<>();
 
-    public PaintBucketBlock(AbstractBlock.Settings settings) {
+    public PaintBucketBlock(BlockBehaviour.Properties settings) {
         super(settings);
     }
 
     @Override
-    protected MapCodec<? extends BlockWithEntity> getCodec() {
-        return createCodec(PaintBucketBlock::new);
+    protected MapCodec<? extends BaseEntityBlock> codec() {
+        return simpleCodec(PaintBucketBlock::new);
     }
 
     @Override
-    public BlockRenderType getRenderType(BlockState state) {
-        return BlockRenderType.MODEL;
+    public RenderShape getRenderShape(BlockState state) {
+        return RenderShape.MODEL;
     }
 
     @Override
-    protected VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+    protected VoxelShape getShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
         return SHAPE;
     }
 
     @Override
-    protected VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return VoxelShapes.empty();
+    protected VoxelShape getCollisionShape(BlockState state, BlockGetter world, BlockPos pos, CollisionContext context) {
+        return Shapes.empty();
     }
 
     @Override
-    protected ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player, BlockHitResult hit) {
-        if (!world.isClient() && player instanceof ServerPlayerEntity serverPlayer && player.isSneaking()) {
+    protected InteractionResult useWithoutItem(BlockState state, Level world, BlockPos pos, Player player, BlockHitResult hit) {
+        if (!world.isClientSide() && player instanceof ServerPlayer serverPlayer && player.isShiftKeyDown()) {
             toggleCarry(serverPlayer, pos);
-            return ActionResult.SUCCESS;
+            return InteractionResult.SUCCESS;
         }
-        if (player.getMainHandStack().getItem() == PaintItems.PAINT_BRUSH
-                || player.getMainHandStack().getItem() == PaintItems.PAINT_SPRAY_CAN) {
-            return ActionResult.SUCCESS;
+        if (player.getMainHandItem().getItem() == PaintItems.PAINT_BRUSH
+                || player.getMainHandItem().getItem() == PaintItems.PAINT_SPRAY_CAN) {
+            return InteractionResult.SUCCESS;
         }
-        if (world.isClient() && player.isCreative() && PaintBucketClientBridge.open(pos)) {
-            return ActionResult.SUCCESS;
+        if (world.isClientSide() && player.isCreative() && PaintBucketClientBridge.open(pos)) {
+            return InteractionResult.SUCCESS;
         }
-        return ActionResult.SUCCESS;
+        return InteractionResult.SUCCESS;
     }
 
     @Override
-    public void onPlaced(World world, BlockPos pos, BlockState state, LivingEntity placer, ItemStack itemStack) {
-        if (!world.isClient() && PaintBucketItem.isFilled(itemStack) && world.getBlockEntity(pos) instanceof PaintBucketBlockEntity bucket) {
+    public void setPlacedBy(Level world, BlockPos pos, BlockState state, LivingEntity placer, ItemStack itemStack) {
+        if (!world.isClientSide() && PaintBucketItem.isFilled(itemStack) && world.getBlockEntity(pos) instanceof PaintBucketBlockEntity bucket) {
             bucket.fill(PaintBucketItem.getColor(itemStack));
         }
     }
 
     @Override
-    protected void onEntityCollision(BlockState state, World world, BlockPos pos, Entity entity, EntityCollisionHandler handler) {
-        if (!(world instanceof ServerWorld serverWorld) || !(entity instanceof PlayerEntity player)) {
+    protected void entityInside(BlockState state, Level world, BlockPos pos, Entity entity, InsideBlockEffectApplier handler) {
+        if (!(world instanceof ServerLevel serverWorld) || !(entity instanceof Player player)) {
             return;
         }
         if (!player.isSprinting() || !(world.getBlockEntity(pos) instanceof PaintBucketBlockEntity bucket) || !bucket.isFilled()) {
             return;
         }
-        Vec3d velocity = player.getVelocity();
+        Vec3 velocity = player.getDeltaMovement();
         double horizontalSpeedSquared = velocity.x * velocity.x + velocity.z * velocity.z;
         if (horizontalSpeedSquared < KICK_SPEED_SQUARED) {
             return;
@@ -118,40 +118,40 @@ public class PaintBucketBlock extends BlockWithEntity {
 
     @Nullable
     @Override
-    public BlockEntity createBlockEntity(BlockPos pos, BlockState state) {
+    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
         return new PaintBucketBlockEntity(pos, state);
     }
 
     @Nullable
     @Override
-    public <T extends BlockEntity> BlockEntityTicker<T> getTicker(World world, BlockState state, BlockEntityType<T> type) {
-        return world.isClient() ? null : validateTicker(type, PaintBucketBlockEntities.PAINT_BUCKET_BLOCK_ENTITY, PaintBucketBlockEntity::tick);
+    public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level world, BlockState state, BlockEntityType<T> type) {
+        return world.isClientSide() ? null : createTickerHelper(type, PaintBucketBlockEntities.PAINT_BUCKET_BLOCK_ENTITY, PaintBucketBlockEntity::tick);
     }
 
-    public static void tickKicks(ServerWorld world) {
-        for (PlayerEntity player : world.getPlayers()) {
-            CarriedBucket carried = CARRIED_BUCKETS.get(player.getUuid());
+    public static void tickKicks(ServerLevel world) {
+        for (Player player : world.players()) {
+            CarriedBucket carried = CARRIED_BUCKETS.get(player.getUUID());
             if (carried != null) {
-                player.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 40, 0, false, false, true));
+                player.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 40, 0, false, false, true));
             }
         }
-        for (PlayerEntity player : world.getPlayers()) {
+        for (Player player : world.players()) {
             if (!player.isSprinting()) {
                 recordPosition(player);
                 continue;
             }
-            Vec3d motion = movementSinceLastTick(player);
+            Vec3 motion = movementSinceLastTick(player);
             double horizontalSpeedSquared = motion.x * motion.x + motion.z * motion.z;
             if (horizontalSpeedSquared < KICK_SPEED_SQUARED) {
                 continue;
             }
             double previousX = player.getX() - motion.x;
             double previousZ = player.getZ() - motion.z;
-            BlockPos base = player.getBlockPos();
+            BlockPos base = player.blockPosition();
             for (int y = -1; y <= 1; y++) {
                 for (int x = -1; x <= 1; x++) {
                     for (int z = -1; z <= 1; z++) {
-                        BlockPos pos = base.add(x, y, z);
+                        BlockPos pos = base.offset(x, y, z);
                         if (world.getBlockState(pos).getBlock() != com.kuilunfuzhe.monvhua.item.paint.PaintItems.PAINT_BUCKET_BLOCK) {
                             continue;
                         }
@@ -173,14 +173,14 @@ public class PaintBucketBlock extends BlockWithEntity {
         }
     }
 
-    public static boolean handleDamage(ServerPlayerEntity player) {
-        CarriedBucket carried = CARRIED_BUCKETS.remove(player.getUuid());
-        if (carried == null || !(player.getWorld() instanceof ServerWorld world)) {
+    public static boolean handleDamage(ServerPlayer player) {
+        CarriedBucket carried = CARRIED_BUCKETS.remove(player.getUUID());
+        if (carried == null || !(player.level() instanceof ServerLevel world)) {
             return false;
         }
-        BlockPos placedPos = placeCarriedBucket(world, player.getBlockPos(), carried);
+        BlockPos placedPos = placeCarriedBucket(world, player.blockPosition(), carried);
         syncCarriedBucket(player, null);
-        Vec3d look = player.getRotationVec(1.0F);
+        Vec3 look = player.getViewVector(1.0F);
         double len = Math.sqrt(look.x * look.x + look.z * look.z);
         if (carried.filled() && len > 0.001D) {
             spill(world, placedPos, look.x / len, look.z / len, 0xFF000000 | carried.color());
@@ -192,9 +192,9 @@ public class PaintBucketBlock extends BlockWithEntity {
         return true;
     }
 
-    public static boolean tryPlaceCarried(ServerPlayerEntity player, BlockPos pos) {
-        CarriedBucket carried = CARRIED_BUCKETS.remove(player.getUuid());
-        if (carried == null || !(player.getWorld() instanceof ServerWorld world)) {
+    public static boolean tryPlaceCarried(ServerPlayer player, BlockPos pos) {
+        CarriedBucket carried = CARRIED_BUCKETS.remove(player.getUUID());
+        if (carried == null || !(player.level() instanceof ServerLevel world)) {
             return false;
         }
         placeCarriedBucket(world, pos, carried);
@@ -202,48 +202,48 @@ public class PaintBucketBlock extends BlockWithEntity {
         return true;
     }
 
-    public static void dropCarried(ServerPlayerEntity player) {
-        CarriedBucket carried = CARRIED_BUCKETS.remove(player.getUuid());
-        if (carried == null || !(player.getWorld() instanceof ServerWorld world)) {
+    public static void dropCarried(ServerPlayer player) {
+        CarriedBucket carried = CARRIED_BUCKETS.remove(player.getUUID());
+        if (carried == null || !(player.level() instanceof ServerLevel world)) {
             return;
         }
-        placeCarriedBucket(world, player.getBlockPos(), carried);
+        placeCarriedBucket(world, player.blockPosition(), carried);
         syncCarriedBucket(player, null);
     }
 
-    public static void syncAllCarriedBucketsTo(ServerPlayerEntity receiver) {
+    public static void syncAllCarriedBucketsTo(ServerPlayer receiver) {
         MinecraftServer server = receiver.getServer();
         if (server == null) {
             return;
         }
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-            CarriedBucket carried = CARRIED_BUCKETS.get(player.getUuid());
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            CarriedBucket carried = CARRIED_BUCKETS.get(player.getUUID());
             if (carried != null) {
                 sendCarriedBucket(receiver, player, carried);
             }
         }
     }
 
-    private static void toggleCarry(ServerPlayerEntity player, BlockPos pos) {
-        ServerWorld world = player.getWorld();
-        CarriedBucket carried = CARRIED_BUCKETS.remove(player.getUuid());
+    private static void toggleCarry(ServerPlayer player, BlockPos pos) {
+        ServerLevel world = player.level();
+        CarriedBucket carried = CARRIED_BUCKETS.remove(player.getUUID());
         if (carried != null) {
-            placeCarriedBucket(world, pos.offset(player.getHorizontalFacing()), carried);
+            placeCarriedBucket(world, pos.relative(player.getDirection()), carried);
             syncCarriedBucket(player, null);
             return;
         }
         if (!(world.getBlockEntity(pos) instanceof PaintBucketBlockEntity bucket)) {
             return;
         }
-        CARRIED_BUCKETS.put(player.getUuid(), new CarriedBucket(bucket.isFilled(), bucket.getColor(), bucket.brushLoadState()));
+        CARRIED_BUCKETS.put(player.getUUID(), new CarriedBucket(bucket.isFilled(), bucket.getColor(), bucket.brushLoadState()));
         world.removeBlock(pos, false);
-        player.addStatusEffect(new StatusEffectInstance(StatusEffects.SLOWNESS, 40, 0, false, false, true));
-        syncCarriedBucket(player, CARRIED_BUCKETS.get(player.getUuid()));
+        player.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 40, 0, false, false, true));
+        syncCarriedBucket(player, CARRIED_BUCKETS.get(player.getUUID()));
     }
 
-    private static BlockPos placeCarriedBucket(ServerWorld world, BlockPos pos, CarriedBucket carried) {
-        BlockPos target = world.isAir(pos) ? pos : pos.up();
-        world.setBlockState(target, com.kuilunfuzhe.monvhua.item.paint.PaintItems.PAINT_BUCKET_BLOCK.getDefaultState());
+    private static BlockPos placeCarriedBucket(ServerLevel world, BlockPos pos, CarriedBucket carried) {
+        BlockPos target = world.isEmptyBlock(pos) ? pos : pos.above();
+        world.setBlockAndUpdate(target, com.kuilunfuzhe.monvhua.item.paint.PaintItems.PAINT_BUCKET_BLOCK.defaultBlockState());
         if (world.getBlockEntity(target) instanceof PaintBucketBlockEntity bucket) {
             if (carried.filled()) {
                 bucket.fill(carried.color());
@@ -253,12 +253,12 @@ public class PaintBucketBlock extends BlockWithEntity {
         return target;
     }
 
-    private static void syncCarriedBucket(ServerPlayerEntity carrier, @Nullable CarriedBucket carried) {
+    private static void syncCarriedBucket(ServerPlayer carrier, @Nullable CarriedBucket carried) {
         MinecraftServer server = carrier.getServer();
         if (server == null) {
             return;
         }
-        for (ServerPlayerEntity receiver : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer receiver : server.getPlayerList().getPlayers()) {
             if (carried == null) {
                 ServerPlayNetworking.send(receiver, new CarryPoseSyncS2CPacket(carrier.getId(), CarryPoseSyncS2CPacket.POSE_NONE, -1));
                 ServerPlayNetworking.send(receiver, new PaintOverlayPackets.PaintBucketCarryS2C(carrier.getId(), false, false, 0));
@@ -268,7 +268,7 @@ public class PaintBucketBlock extends BlockWithEntity {
         }
     }
 
-    private static void sendCarriedBucket(ServerPlayerEntity receiver, ServerPlayerEntity carrier, CarriedBucket carried) {
+    private static void sendCarriedBucket(ServerPlayer receiver, ServerPlayer carrier, CarriedBucket carried) {
         ServerPlayNetworking.send(receiver, new CarryPoseSyncS2CPacket(carrier.getId(), CarryPoseSyncS2CPacket.POSE_BUCKET_CARRIER, -1));
         ServerPlayNetworking.send(receiver, new PaintOverlayPackets.PaintBucketCarryS2C(carrier.getId(), true, carried.filled(), carried.color()));
     }
@@ -276,27 +276,27 @@ public class PaintBucketBlock extends BlockWithEntity {
     private record CarriedBucket(boolean filled, int color, PaintBucketBlockEntity.BrushLoadState brushLoadState) {
     }
 
-    private static void recordPosition(PlayerEntity player) {
-        LAST_PLAYER_POSITIONS.put(player.getUuid(), player.getPos());
+    private static void recordPosition(Player player) {
+        LAST_PLAYER_POSITIONS.put(player.getUUID(), player.position());
     }
 
-    private static Vec3d movementSinceLastTick(PlayerEntity player) {
-        Vec3d current = player.getPos();
-        Vec3d previous = LAST_PLAYER_POSITIONS.put(player.getUuid(), current);
-        if (previous == null || previous.squaredDistanceTo(current) > 9.0D) {
-            return Vec3d.ZERO;
+    private static Vec3 movementSinceLastTick(Player player) {
+        Vec3 current = player.position();
+        Vec3 previous = LAST_PLAYER_POSITIONS.put(player.getUUID(), current);
+        if (previous == null || previous.distanceToSqr(current) > 9.0D) {
+            return Vec3.ZERO;
         }
         return current.subtract(previous);
     }
 
-    private static boolean isApproaching(double previousX, double previousZ, BlockPos pos, Vec3d motion) {
+    private static boolean isApproaching(double previousX, double previousZ, BlockPos pos, Vec3 motion) {
         double bucketX = pos.getX() + 0.5D;
         double bucketZ = pos.getZ() + 0.5D;
         double approach = (bucketX - previousX) * motion.x + (bucketZ - previousZ) * motion.z;
         return approach > KICK_APPROACH_DOT;
     }
 
-    private static void kick(ServerWorld world, BlockPos pos, PaintBucketBlockEntity bucket, Vec3d velocity) {
+    private static void kick(ServerLevel world, BlockPos pos, PaintBucketBlockEntity bucket, Vec3 velocity) {
         double length = Math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
         if (length < 0.001D) {
             return;
@@ -308,9 +308,9 @@ public class PaintBucketBlock extends BlockWithEntity {
         bucket.empty();
     }
 
-    private static void spill(ServerWorld world, BlockPos bucketPos, double fX, double fZ, int color) {
-        Random random = world.getRandom();
-        BlockPos floorOrigin = bucketPos.down();
+    private static void spill(ServerLevel world, BlockPos bucketPos, double fX, double fZ, int color) {
+        RandomSource random = world.getRandom();
+        BlockPos floorOrigin = bucketPos.below();
         double blockedDistance = firstBlockedDistance(world, floorOrigin, fX, fZ);
         double maxDistance = blockedDistance < 0.0D ? 4.0D : Math.max(0.0D, blockedDistance - 0.2D);
 
@@ -318,17 +318,17 @@ public class PaintBucketBlock extends BlockWithEntity {
         paintParabolicSplatter(world, bucketPos, floorOrigin, fX, fZ, color, random, maxDistance);
     }
 
-    private static double firstBlockedDistance(ServerWorld world, BlockPos floorOrigin, double fX, double fZ) {
+    private static double firstBlockedDistance(ServerLevel world, BlockPos floorOrigin, double fX, double fZ) {
         for (double distance = 0.75D; distance <= 4.1D; distance += 0.25D) {
-            BlockPos check = offset(floorOrigin, fX * distance, fZ * distance).up();
-            if (!world.isAir(check) && world.getBlockState(check).getBlock() != com.kuilunfuzhe.monvhua.item.paint.PaintItems.PAINT_BUCKET_BLOCK) {
+            BlockPos check = offset(floorOrigin, fX * distance, fZ * distance).above();
+            if (!world.isEmptyBlock(check) && world.getBlockState(check).getBlock() != com.kuilunfuzhe.monvhua.item.paint.PaintItems.PAINT_BUCKET_BLOCK) {
                 return distance;
             }
         }
         return -1.0D;
     }
 
-    private static void paintContinuousFloorSpill(ServerWorld world, BlockPos bucketPos, BlockPos floorOrigin,
+    private static void paintContinuousFloorSpill(ServerLevel world, BlockPos bucketPos, BlockPos floorOrigin,
                                                  double fX, double fZ, int color, int seed, double maxDistance) {
         double originX = bucketPos.getX() + 0.5D;
         double originZ = bucketPos.getZ() + 0.5D;
@@ -339,7 +339,7 @@ public class PaintBucketBlock extends BlockWithEntity {
 
         for (int dxBlock = -range; dxBlock <= range; dxBlock++) {
             for (int dzBlock = -range; dzBlock <= range; dzBlock++) {
-                BlockPos floorPos = findOpenFloor(world, floorOrigin.add(dxBlock, 0, dzBlock), floorOrigin.getY() - 3);
+                BlockPos floorPos = findOpenFloor(world, floorOrigin.offset(dxBlock, 0, dzBlock), floorOrigin.getY() - 3);
                 if (floorPos == null) {
                     continue;
                 }
@@ -363,8 +363,8 @@ public class PaintBucketBlock extends BlockWithEntity {
         }
     }
 
-    private static void paintParabolicSplatter(ServerWorld world, BlockPos bucketPos, BlockPos floorOrigin,
-                                               double fX, double fZ, int color, Random random, double maxDistance) {
+    private static void paintParabolicSplatter(ServerLevel world, BlockPos bucketPos, BlockPos floorOrigin,
+                                               double fX, double fZ, int color, RandomSource random, double maxDistance) {
         double originX = bucketPos.getX() + 0.5D;
         double originY = bucketPos.getY();
         double originZ = bucketPos.getZ() + 0.5D;
@@ -386,7 +386,7 @@ public class PaintBucketBlock extends BlockWithEntity {
                 double worldX = originX + fX * distance + lX * spread * progress;
                 double worldY = originY + parabolicHeight(distance) + (random.nextDouble() - 0.5D) * 0.12D;
                 double worldZ = originZ + fZ * distance + lZ * spread * progress;
-                BlockPos hitPos = BlockPos.ofFloored(worldX, worldY, worldZ);
+                BlockPos hitPos = BlockPos.containing(worldX, worldY, worldZ);
 
                 if (!hitPos.equals(bucketPos) && isSolidPaintTarget(world, hitPos)) {
                     Direction face = impactFace(previousX, previousY, previousZ, worldX, worldY, worldZ);
@@ -409,14 +409,14 @@ public class PaintBucketBlock extends BlockWithEntity {
         }
     }
 
-    private static void paintFallingDrop(ServerWorld world, BlockPos floorOrigin,
+    private static void paintFallingDrop(ServerLevel world, BlockPos floorOrigin,
                                          double originX, double originY, double originZ,
                                          double fX, double fZ, double lX, double lZ,
-                                         double distance, double spread, int color, Random random) {
+                                         double distance, double spread, int color, RandomSource random) {
         double worldX = originX + fX * distance + lX * spread;
         double worldY = originY + parabolicHeight(distance);
         double worldZ = originZ + fZ * distance + lZ * spread;
-        BlockPos column = BlockPos.ofFloored(worldX, floorOrigin.getY(), worldZ);
+        BlockPos column = BlockPos.containing(worldX, floorOrigin.getY(), worldZ);
         BlockPos floorPos = findOpenFloor(world, column, floorOrigin.getY() - 3);
         if (floorPos == null || worldY > floorPos.getY() + 1.22D) {
             return;
@@ -429,25 +429,25 @@ public class PaintBucketBlock extends BlockWithEntity {
     }
 
     @Nullable
-    private static BlockPos findOpenFloor(ServerWorld world, BlockPos start, int minY) {
-        for (BlockPos pos = start; pos.getY() >= minY; pos = pos.down()) {
-            if (isSolidPaintTarget(world, pos) && isOpenAboveForFloorPaint(world, pos.up())) {
+    private static BlockPos findOpenFloor(ServerLevel world, BlockPos start, int minY) {
+        for (BlockPos pos = start; pos.getY() >= minY; pos = pos.below()) {
+            if (isSolidPaintTarget(world, pos) && isOpenAboveForFloorPaint(world, pos.above())) {
                 return pos;
             }
         }
         return null;
     }
 
-    private static boolean isOpenAboveForFloorPaint(ServerWorld world, BlockPos pos) {
-        return world.isAir(pos) || world.getBlockState(pos).getBlock() == com.kuilunfuzhe.monvhua.item.paint.PaintItems.PAINT_BUCKET_BLOCK;
+    private static boolean isOpenAboveForFloorPaint(ServerLevel world, BlockPos pos) {
+        return world.isEmptyBlock(pos) || world.getBlockState(pos).getBlock() == com.kuilunfuzhe.monvhua.item.paint.PaintItems.PAINT_BUCKET_BLOCK;
     }
 
-    private static boolean isSolidPaintTarget(ServerWorld world, BlockPos pos) {
-        return !world.isAir(pos) && world.getBlockState(pos).getBlock() != com.kuilunfuzhe.monvhua.item.paint.PaintItems.PAINT_BUCKET_BLOCK;
+    private static boolean isSolidPaintTarget(ServerLevel world, BlockPos pos) {
+        return !world.isEmptyBlock(pos) && world.getBlockState(pos).getBlock() != com.kuilunfuzhe.monvhua.item.paint.PaintItems.PAINT_BUCKET_BLOCK;
     }
 
     private static BlockPos offset(BlockPos origin, double x, double z) {
-        return BlockPos.ofFloored(origin.getX() + x, origin.getY(), origin.getZ() + z);
+        return BlockPos.containing(origin.getX() + x, origin.getY(), origin.getZ() + z);
     }
 
     private static Direction wallFaceFor(double x, double z) {
@@ -473,9 +473,9 @@ public class PaintBucketBlock extends BlockWithEntity {
         return dz > 0.0D ? Direction.NORTH : Direction.SOUTH;
     }
 
-    private static void paintImpactBlob(ServerWorld world, BlockPos pos, Direction face,
+    private static void paintImpactBlob(ServerLevel world, BlockPos pos, Direction face,
                                         double worldX, double worldY, double worldZ,
-                                        int color, Random random, double distance) {
+                                        int color, RandomSource random, double distance) {
         int[] center = facePixel(pos, face, worldX, worldY, worldZ);
         int radius = distance > 2.2D ? 1 + random.nextInt(2) : 2 + random.nextInt(2);
         int radiusY = face == Direction.UP ? radius : radius + random.nextInt(2);
@@ -532,8 +532,8 @@ public class PaintBucketBlock extends BlockWithEntity {
         return pixel;
     }
 
-    private static void paintWallBlob(ServerWorld world, BlockPos pos, Direction face, int color, Random random, boolean large) {
-        if (world.isAir(pos)) {
+    private static void paintWallBlob(ServerLevel world, BlockPos pos, Direction face, int color, RandomSource random, boolean large) {
+        if (world.isEmptyBlock(pos)) {
             return;
         }
         int radius = large ? 4 + random.nextInt(3) : 3 + random.nextInt(2);
@@ -541,15 +541,15 @@ public class PaintBucketBlock extends BlockWithEntity {
                 radius, radius + random.nextInt(2), color, random);
     }
 
-    private static void paintBlobIfPresent(ServerWorld world, BlockPos pos, Direction face, int centerX, int centerY,
-                                           int radiusX, int radiusY, int color, Random random) {
-        if (world.isAir(pos)) {
+    private static void paintBlobIfPresent(ServerLevel world, BlockPos pos, Direction face, int centerX, int centerY,
+                                           int radiusX, int radiusY, int color, RandomSource random) {
+        if (world.isEmptyBlock(pos)) {
             return;
         }
         PaintOverlayFeature.paintBlob(world, pos, face, centerX, centerY, radiusX, radiusY, color, random.nextInt());
     }
 
-    private static int randomCenter(Random random) {
+    private static int randomCenter(RandomSource random) {
         return 5 + random.nextInt(7);
     }
 
@@ -565,12 +565,12 @@ public class PaintBucketBlock extends BlockWithEntity {
         return ((hash & 31) / 15.5D) - 1.0D;
     }
 
-    private static void spawnSpillParticles(ServerWorld world, BlockPos pos, double fX, double fZ, int color) {
-        DustParticleEffect particle = new DustParticleEffect(color & 0xFFFFFF, 1.2F);
+    private static void spawnSpillParticles(ServerLevel world, BlockPos pos, double fX, double fZ, int color) {
+        DustParticleOptions particle = new DustParticleOptions(color & 0xFFFFFF, 1.2F);
         double x = pos.getX() + 0.5D + fX * 0.25D;
         double y = pos.getY() + 0.65D;
         double z = pos.getZ() + 0.5D + fZ * 0.25D;
-        world.spawnParticles(
+        world.sendParticles(
                 particle,
                 x, y, z,
                 42,

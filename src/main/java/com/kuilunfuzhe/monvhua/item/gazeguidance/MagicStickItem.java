@@ -1,6 +1,6 @@
 package com.kuilunfuzhe.monvhua.item.gazeguidance;
 
-import net.minecraft.item.Item;
+import net.minecraft.world.item.Item;
 
 /**
  * 诱导法杖物品，用于引导视线/指示目标。
@@ -8,7 +8,7 @@ import net.minecraft.item.Item;
  * 下方注释掉的useOnEntity代码为旧版实现（发光效果+粒子特效），暂时保留以备后续参考。
  */
 public class MagicStickItem extends Item {
-    public MagicStickItem(Settings settings) {
+    public MagicStickItem(Properties settings) {
         super(settings);
     }
 

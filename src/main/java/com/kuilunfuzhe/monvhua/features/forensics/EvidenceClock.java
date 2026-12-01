@@ -1,26 +1,26 @@
 package com.kuilunfuzhe.monvhua.features.forensics;
 
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.scoreboard.ScoreHolder;
-import net.minecraft.server.network.ServerPlayerEntity;
 import java.util.Locale;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.scores.ScoreHolder;
 
 /** Read-only snapshot of times:display's clock. Never reconstruct history from current world ticks. */
 public final class EvidenceClock {
     private EvidenceClock() {}
-    public static boolean master(ServerPlayerEntity player){return player.getCommandTags().contains("master");}
-    public static String capture(ServerPlayerEntity player){
-        var board=player.getScoreboard();var time=board.getNullableObjective("TimeRun");var days=board.getNullableObjective("Days");
+    public static boolean master(ServerPlayer player){return player.getTags().contains("master");}
+    public static String capture(ServerPlayer player){
+        var board=player.getScoreboard();var time=board.getObjective("TimeRun");var days=board.getObjective("Days");
         if(time==null||days==null)return "";
-        var holder=ScoreHolder.fromName("GlobalTime");var t=board.getScore(holder,time);var d=board.getScore(holder,days);
-        return t==null||d==null?"":format(t.getScore(),d.getScore());
+        var holder=ScoreHolder.forNameOnly("GlobalTime");var t=board.getPlayerScoreInfo(holder,time);var d=board.getPlayerScoreInfo(holder,days);
+        return t==null||d==null?"":format(t.value(),d.value());
     }
     public static String format(int time,int day){
         if(time<0||time>=43200||day<0)return "";
         int minute=(time/30+360)%1440;
         return String.format(Locale.ROOT,"第%d天 %02d:%02d",day,minute/60,minute%60);
     }
-    public static void stamp(NbtCompound record,ServerPlayerEntity player){
+    public static void stamp(CompoundTag record,ServerPlayer player){
         String time=capture(player);if(!time.isEmpty())record.putString("event_time",time);
     }
     public static String describe(String event,String death){

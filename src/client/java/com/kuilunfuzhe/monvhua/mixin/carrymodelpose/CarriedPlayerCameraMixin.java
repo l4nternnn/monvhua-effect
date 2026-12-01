@@ -3,11 +3,11 @@ package com.kuilunfuzhe.monvhua.mixin.carrymodelpose;
 import com.kuilunfuzhe.monvhua.features.carryentity.CarriedPlayerViewState;
 import com.kuilunfuzhe.monvhua.features.carryentity.CarryAttachedRenderMath;
 import com.kuilunfuzhe.monvhua.features.carryentity.CarryPoseClientState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.Camera;
-import net.minecraft.entity.Entity;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.BlockView;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -17,15 +17,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(Camera.class)
 public abstract class CarriedPlayerCameraMixin {
 	@Shadow
-	protected abstract void setPos(Vec3d pos);
+	protected abstract void setPosition(Vec3 pos);
 
 	@Shadow
 	protected abstract void setRotation(float yaw, float pitch);
 
-	@Inject(method = "update", at = @At("RETURN"))
-	private void monvhua$moveCarriedPlayerCameraToAttachedHead(BlockView area, Entity focusedEntity, boolean thirdPerson, boolean inverseView, float tickProgress, CallbackInfo ci) {
-		MinecraftClient client = MinecraftClient.getInstance();
-		if (thirdPerson || client.world == null || client.player == null || focusedEntity != client.player || !CarryPoseClientState.isCarried(focusedEntity.getId())) {
+	@Inject(method = "setup", at = @At("RETURN"))
+	private void monvhua$moveCarriedPlayerCameraToAttachedHead(BlockGetter area, Entity focusedEntity, boolean thirdPerson, boolean inverseView, float tickProgress, CallbackInfo ci) {
+		Minecraft client = Minecraft.getInstance();
+		if (thirdPerson || client.level == null || client.player == null || focusedEntity != client.player || !CarryPoseClientState.isCarried(focusedEntity.getId())) {
 			return;
 		}
 
@@ -34,13 +34,13 @@ public abstract class CarriedPlayerCameraMixin {
 			return;
 		}
 
-		Entity carrier = client.world.getEntityById(carrierId);
+		Entity carrier = client.level.getEntity(carrierId);
 		if (carrier == null) {
 			return;
 		}
 
 		CarriedPlayerViewState.updateLocalViewRotation(focusedEntity, carrier, tickProgress);
-		setPos(CarryAttachedRenderMath.getCarriedCameraHeadWorldPos(carrier, focusedEntity, tickProgress));
+		setPosition(CarryAttachedRenderMath.getCarriedCameraHeadWorldPos(carrier, focusedEntity, tickProgress));
 		CarryAttachedRenderMath.CarriedCameraOrientation orientation = CarryAttachedRenderMath.getCarriedLocalViewCameraOrientation(
 				carrier,
 				focusedEntity,

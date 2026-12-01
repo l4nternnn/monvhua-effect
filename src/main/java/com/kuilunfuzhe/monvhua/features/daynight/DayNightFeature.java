@@ -6,10 +6,10 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.world.GameRules;
-import net.minecraft.world.World;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.Level;
 import java.io.IOException;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -46,12 +46,12 @@ public final class DayNightFeature {
                 context.server().execute(() -> handle(context.server(),context.player(),packet)));
     }
     private static boolean daylight(MinecraftServer server) {
-        return server.getOverworld().getGameRules().getBoolean(GameRules.DO_DAYLIGHT_CYCLE);
+        return server.overworld().getGameRules().getBoolean(GameRules.RULE_DAYLIGHT);
     }
     private static void start(MinecraftServer server) {
         DayNightState state=STATES.get(server); Runtime rt=RUNTIME.get(server);
         if (state==null || rt==null) return;
-        if (rt.reconcile || (!rt.ready && server.getTicks()%40==0)) {
+        if (rt.reconcile || (!rt.ready && server.getTickCount()%40==0)) {
             rt.reconcile=false;
             rt.error=DayNightLegacyBridge.diagnose(server);
             rt.ready=rt.error.isEmpty();
@@ -60,19 +60,19 @@ public final class DayNightFeature {
                 boolean wasDaylight=daylight(server);
                 rt.ready=DayNightLegacyBridge.enter(server,state.config.enabled());
                 if (same && state.config.enabled() && !wasDaylight)
-                    server.getOverworld().getGameRules().get(GameRules.DO_DAYLIGHT_CYCLE).set(false,server);
+                    server.overworld().getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(false,server);
             }
             if(rt.ready) rt.error="";
             else if(rt.error.isEmpty()) rt.error="数据包未确认控制权交接，请检查适配函数日志";
         }
         rt.kind=0; rt.slept=false;
         if (rt.ready && state.config.enabled()) DayNightLegacyBridge.call(server,"before_mod");
-        rt.before=server.getOverworld().getTimeOfDay(); rt.produced=rt.before;
+        rt.before=server.overworld().getDayTime(); rt.produced=rt.before;
     }
-    public static long nextTime(ServerWorld world,long vanilla) {
+    public static long nextTime(ServerLevel world,long vanilla) {
         DayNightState state=STATES.get(world.getServer()); Runtime rt=RUNTIME.get(world.getServer());
-        if (!world.getRegistryKey().equals(World.OVERWORLD) || state==null || !state.config.enabled()) return vanilla;
-        long now=world.getTimeOfDay();
+        if (!world.dimension().equals(Level.OVERWORLD) || state==null || !state.config.enabled()) return vanilla;
+        long now=world.getDayTime();
         if (rt==null || !rt.ready || DayNightLegacyBridge.paused(world.getServer())) return now;
         boolean seek=state.clock.expected!=Long.MIN_VALUE && state.clock.expected!=now;
         long next=state.clock.advance(now,state.config);
@@ -80,10 +80,10 @@ public final class DayNightFeature {
         rt.kind=rt.slept?4:seek?3:next==now?0:Math.floorDiv(next,24000L)>Math.floorDiv(now,24000L)?2:1;
         return next;
     }
-    public static long sleepTime(ServerWorld world,long proposed) {
+    public static long sleepTime(ServerLevel world,long proposed) {
         DayNightState state=STATES.get(world.getServer()); Runtime rt=RUNTIME.get(world.getServer());
-        if (world.getRegistryKey().equals(World.OVERWORLD) && state!=null && state.config.enabled()) {
-            if (rt==null || !rt.ready || DayNightLegacyBridge.paused(world.getServer())) return world.getTimeOfDay();
+        if (world.dimension().equals(Level.OVERWORLD) && state!=null && state.config.enabled()) {
+            if (rt==null || !rt.ready || DayNightLegacyBridge.paused(world.getServer())) return world.getDayTime();
             rt.slept=true;
         }
         return proposed;
@@ -95,7 +95,7 @@ public final class DayNightFeature {
             // Tick-tag functions can write the legacy score AFTER START_SERVER_TICK.
             // Consume them before publishing the new sun, otherwise skip-night requests get lost.
             DayNightLegacyBridge.call(server,"before_mod");
-            long now=server.getOverworld().getTimeOfDay();
+            long now=server.overworld().getDayTime();
             if (now!=rt.produced) rt.kind=rt.slept?4:3;
             DayNightLegacyBridge.write(server,"#running",daylight(server)&&!DayNightLegacyBridge.paused(server)?1:0);
             DayNightLegacyBridge.write(server,"#kind",rt.kind);
@@ -103,9 +103,9 @@ public final class DayNightFeature {
         }
         int status=(rt.ready?1:0)|(daylight(server)?2:0)|(DayNightLegacyBridge.paused(server)?4:0);
         if (status!=rt.status) { rt.status=status; broadcast(server,null,"",0); }
-        if (server.getTicks()%1200==0) save(server);
+        if (server.getTickCount()%1200==0) save(server);
     }
-    private static void handle(MinecraftServer server,ServerPlayerEntity player,DayNightPackets.Request request) {
+    private static void handle(MinecraftServer server,ServerPlayer player,DayNightPackets.Request request) {
         DayNightState state=STATES.get(server); Runtime rt=RUNTIME.get(server);
         if (state==null || rt==null) { reply(player,"世界配置不可用，请检查日志",2); return; }
         if (request.action()==0) { reply(player,"已读取服务器配置",0); return; }
@@ -115,11 +115,11 @@ public final class DayNightFeature {
             else if(!rt.ready) rt.reconcile=true;
             reply(player,rt.error.isEmpty()?"适配检测通过":"适配检测失败，详见诊断",3);return;
         }
-        if (!player.hasPermissionLevel(2)) { reply(player,"需要管理员权限",2); return; }
+        if (!player.hasPermissions(2)) { reply(player,"需要管理员权限",2); return; }
         if (request.revision()!=state.revision) { reply(player,"配置已被其他管理员修改，请重新读取后提交",2); return; }
         if (request.action()==2) {
             if (!rt.ready || !state.config.enabled()) { reply(player,"仅模组模式可在此恢复昼夜规则",2); return; }
-            server.getOverworld().getGameRules().get(GameRules.DO_DAYLIGHT_CYCLE).set(true,server);
+            server.overworld().getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(true,server);
             reply(player,"已恢复昼夜循环规则",3); return;
         }
         if ((request.action()!=1&&request.action()!=3) || !request.config().valid()) {
@@ -135,14 +135,14 @@ public final class DayNightFeature {
         if (!problem.isEmpty()) { rt.error=problem;reply(player,"未应用："+problem,2);return; }
         boolean switching=state.config.enabled()!=request.config().enabled() || !rt.ready;
         DayNightState next=new DayNightState(); next.config=request.config(); next.savedConfig=request.config(); next.revision=state.revision+1;
-        next.clock.anchor(server.getOverworld().getTimeOfDay(),next.config);
+        next.clock.anchor(server.overworld().getDayTime(),next.config);
         // Persist before taking control; all operations run on the same server thread.
         try { next.save(server); }
         catch (IOException e) { MonvhuaMod.LOGGER.error("Cannot save day/night config",e); reply(player,"保存失败，原配置继续生效",2); return; }
         boolean wasDaylight=daylight(server);
         if (switching && !DayNightLegacyBridge.enter(server,next.config.enabled())) {
             boolean restored=DayNightLegacyBridge.enter(server,state.config.enabled());
-            server.getOverworld().getGameRules().get(GameRules.DO_DAYLIGHT_CYCLE).set(wasDaylight,server);
+            server.overworld().getGameRules().getRule(GameRules.RULE_DAYLIGHT).set(wasDaylight,server);
             rt.ready=restored;
             try { state.save(server); } catch (IOException e) { MonvhuaMod.LOGGER.error("Cannot restore day/night config",e); }
             reply(player,"数据包未确认交接，已尝试恢复原模式",2); return;
@@ -150,17 +150,17 @@ public final class DayNightFeature {
         STATES.put(server,next); rt.ready=true; rt.error="";
         broadcast(server,player,"已保存并应用",1);
     }
-    private static void broadcast(MinecraftServer server,ServerPlayerEntity submitter,String message,int result) {
-        for (ServerPlayerEntity player:server.getPlayerManager().getPlayerList())
+    private static void broadcast(MinecraftServer server,ServerPlayer submitter,String message,int result) {
+        for (ServerPlayer player:server.getPlayerList().getPlayers())
             reply(player,player==submitter?message:"",player==submitter?result:0);
     }
-    private static void reply(ServerPlayerEntity player,String message,int result) {
+    private static void reply(ServerPlayer player,String message,int result) {
         MinecraftServer server=player.getServer(); Runtime rt=RUNTIME.get(server);
         DayNightState state=STATES.get(server); boolean available=state!=null;
         if (state==null) state=new DayNightState();
         if (ServerPlayNetworking.canSend(player,DayNightPackets.State.ID))
             ServerPlayNetworking.send(player,new DayNightPackets.State(state.revision,state.config,state.savedConfig,
-                    available && player.hasPermissionLevel(2),daylight(server),rt!=null&&rt.ready,
+                    available && player.hasPermissions(2),daylight(server),rt!=null&&rt.ready,
                     DayNightLegacyBridge.paused(server),result,message,rt==null?"世界尚未就绪":rt.error));
     }
     private static void save(MinecraftServer server) {

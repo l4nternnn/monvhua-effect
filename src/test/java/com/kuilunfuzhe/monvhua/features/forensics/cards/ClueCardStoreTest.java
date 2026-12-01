@@ -9,7 +9,7 @@ class ClueCardStoreTest {
     private final UUID a=UUID.randomUUID(),b=UUID.randomUUID(),outsider=UUID.randomUUID();
     private ClueCardStore store(){var s=new ClueCardStore();s.start("trial_1",Map.of(a,"甲",b,"乙"));return s;}
     private static ClueCardStore.Fields fields(String text){return new ClueCardStore.Fields("标题","约 12:00","走廊",text,"");}
-    private String create(ClueCardStore s,UUID who){var snapshot=new NbtCompound();snapshot.putIntArray("pixels",new int[]{17,22});var audit=new NbtCompound();audit.putString("hidden_actor","killer");return s.create(who,fields("原始说法"),snapshot,audit);}
+    private String create(ClueCardStore s,UUID who){var snapshot=new CompoundTag();snapshot.putIntArray("pixels",new int[]{17,22});var audit=new CompoundTag();audit.putString("hidden_actor","killer");return s.create(who,fields("原始说法"),snapshot,audit);}
     @Test void privateCardsAndAuditNeverLeakThroughSummaries(){var s=store();String id=create(s,a);
         assertFalse(s.readable(b,id));assertTrue(s.summaries(b).isEmpty());assertTrue(s.summaries(outsider).isEmpty());
         assertThrows(IllegalArgumentException.class,()->s.snapshot(b,id));assertThrows(IllegalArgumentException.class,()->s.edit(b,id,0,fields("窜改")));
@@ -56,7 +56,7 @@ class ClueCardStoreTest {
         assertThrows(IllegalArgumentException.class,()->s.duplicate(a,id));
         s.publish(b,id);assertTrue(s.summaries(a).stream().filter(c->c.id().equals(id)).findFirst().orElseThrow().locked());
     }
-    @Test void importingKnownWoundIsIdempotentAndPublishingOneChildDoesNotExposeSiblings(){var s=store();var snapshot=new NbtCompound();
+    @Test void importingKnownWoundIsIdempotentAndPublishingOneChildDoesNotExposeSiblings(){var s=store();var snapshot=new CompoundTag();
         String child=s.importWound(a,"corpse/wound1","corpse","遗体甲",fields("伤口一"),snapshot);
         assertEquals(child,s.importWound(a,"corpse/wound1","corpse","遗体甲",fields("重复导入"),snapshot));
         String sibling=s.importWound(a,"corpse/wound2","corpse","遗体甲",fields("伤口二"),snapshot);
@@ -76,20 +76,20 @@ class ClueCardStoreTest {
         var restored=ClueCardStore.CODEC.parse(NbtOps.INSTANCE,ClueCardStore.CODEC.encodeStart(NbtOps.INSTANCE,s).getOrThrow()).getOrThrow();
         assertEquals(history,restored.history(b));s.start("trial_2",Map.of(b,"乙"));assertTrue(s.history(b).isEmpty());
     }
-    @Test void woundDirectoryUsesImmutableSnapshotPartAfterRenamingAndCopying(){var s=store();var wound=new NbtCompound();wound.putString("part","left_arm");
-        var wounds=new NbtList();wounds.add(wound);var body=new NbtCompound();body.put("wounds",wounds);var snapshot=new NbtCompound();snapshot.put("body",body);
+    @Test void woundDirectoryUsesImmutableSnapshotPartAfterRenamingAndCopying(){var s=store();var wound=new CompoundTag();wound.putString("part","left_arm");
+        var wounds=new ListTag();wounds.add(wound);var body=new CompoundTag();body.put("wounds",wounds);var snapshot=new CompoundTag();snapshot.put("body",body);
         String id=s.importWound(a,"corpse/hit","corpse","遗体",fields("观察"),snapshot);s.edit(a,id,0,new ClueCardStore.Fields("完全改名","","","记录",""));
         String copy=s.duplicate(a,id);s.publish(a,copy);assertEquals("left_arm",s.summaries(b).getFirst().part());
         assertTrue(s.summaries(a).stream().allMatch(c->c.part().equals("left_arm")));assertFalse(s.readable(b,id));
     }
 
     @Test void constructedSceneIsFrozenPrivateAndRestoredWithoutSpatialAuditLeak(){
-        var s=store();var block=new NbtCompound();block.putDouble("x",-.5);var state=new NbtCompound();state.putString("Name","minecraft:grass_block");block.put("state",state);
-        var blocks=new NbtList();blocks.add(block);var scene=new NbtCompound();scene.put("blocks",blocks);scene.putBoolean("locked_view",true);scene.putDouble("eye_y",1.5);scene.putDouble("tangent",1.2);
-        var snapshot=new NbtCompound();snapshot.put("scene",scene);snapshot.putString("kind","constructed_scene_v2");
-        var audit=new NbtCompound();audit.putDouble("camera_x",234);audit.putString("dimension","minecraft:overworld");
+        var s=store();var block=new CompoundTag();block.putDouble("x",-.5);var state=new CompoundTag();state.putString("Name","minecraft:grass_block");block.put("state",state);
+        var blocks=new ListTag();blocks.add(block);var scene=new CompoundTag();scene.put("blocks",blocks);scene.putBoolean("locked_view",true);scene.putDouble("eye_y",1.5);scene.putDouble("tangent",1.2);
+        var snapshot=new CompoundTag();snapshot.put("scene",scene);snapshot.putString("kind","constructed_scene_v2");
+        var audit=new CompoundTag();audit.putDouble("camera_x",234);audit.putString("dimension","minecraft:overworld");
         String id=s.create(a,fields("现场"),snapshot,audit);scene.putDouble("eye_y",999);assertThrows(IllegalArgumentException.class,()->s.snapshot(b,id));
-        assertEquals(1.5,s.snapshot(a,id).getCompoundOrEmpty("scene").getDouble("eye_y",0));
+        assertEquals(1.5,s.snapshot(a,id).getCompoundOrEmpty("scene").getDoubleOr("eye_y",0));
         String copy=s.duplicate(a,id);s.publish(a,copy);assertFalse(s.readable(b,id));assertEquals(s.snapshot(a,id),s.snapshot(b,copy));assertFalse(s.snapshot(b,copy).contains("camera_x"));
         var restored=ClueCardStore.CODEC.parse(NbtOps.INSTANCE,ClueCardStore.CODEC.encodeStart(NbtOps.INSTANCE,s).getOrThrow()).getOrThrow();
         assertEquals(s.snapshot(b,copy),restored.snapshot(b,copy));assertFalse(restored.readable(outsider,copy));

@@ -1,19 +1,19 @@
 package com.kuilunfuzhe.monvhua.features.portal;
 
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
 
 public final class PortalViewTransform {
     private PortalViewTransform() {
     }
 
-    public static View compute(Vec3d eye, PortalFrame source, PortalFrame target, double minimumDepth) {
+    public static View compute(Vec3 eye, PortalFrame source, PortalFrame target, double minimumDepth) {
         if (source == null) {
             return null;
         }
         return compute(
                 eye,
-                source.normal().multiply(-1.0D),
+                source.normal().scale(-1.0D),
                 source.heightAxis(),
                 source,
                 target,
@@ -22,26 +22,26 @@ public final class PortalViewTransform {
         );
     }
 
-    public static View compute(Vec3d eye, Vec3d cameraForward, Vec3d cameraUp,
+    public static View compute(Vec3 eye, Vec3 cameraForward, Vec3 cameraUp,
                                PortalFrame source, PortalFrame target,
                                double minimumDepth, double leadBlocks) {
         if (eye == null || source == null || target == null) {
             return null;
         }
 
-        Vec3d position = PortalTransform.mapPointForView(eye, source, target, minimumDepth);
-        Vec3d forward = safeNormalize(PortalTransform.mapVector(cameraForward, source, target));
-        Vec3d mappedUp = safeNormalize(PortalTransform.mapVector(cameraUp, source, target));
+        Vec3 position = PortalTransform.mapPointForView(eye, source, target, minimumDepth);
+        Vec3 forward = safeNormalize(PortalTransform.mapVector(cameraForward, source, target));
+        Vec3 mappedUp = safeNormalize(PortalTransform.mapVector(cameraUp, source, target));
         if (forward == null) {
             return null;
         }
 
         Aperture aperture = apertureFor(target);
-        Vec3d centerRay = safeNormalize(aperture.center().subtract(position));
+        Vec3 centerRay = safeNormalize(aperture.center().subtract(position));
         if (centerRay == null) {
             centerRay = forward;
         }
-        Vec3d up = safeUp(forward, mappedUp, target.heightAxis());
+        Vec3 up = safeUp(forward, mappedUp, target.heightAxis());
         BlockPos remoteViewCenter = PortalRemoteViewPlanner.viewCenter(position, centerRay, leadBlocks);
         if (remoteViewCenter == null) {
             return null;
@@ -50,21 +50,21 @@ public final class PortalViewTransform {
         return new View(position, forward, up, centerRay, aperture, remoteViewCenter, clipPlane);
     }
 
-    private static Vec3d safeUp(Vec3d forward, Vec3d requestedUp, Vec3d fallbackUp) {
-        Vec3d up = requestedUp;
-        if (up == null || Math.abs(forward.dotProduct(up)) > 0.999D) {
+    private static Vec3 safeUp(Vec3 forward, Vec3 requestedUp, Vec3 fallbackUp) {
+        Vec3 up = requestedUp;
+        if (up == null || Math.abs(forward.dot(up)) > 0.999D) {
             up = safeNormalize(fallbackUp);
         }
-        if (up == null || Math.abs(forward.dotProduct(up)) > 0.999D) {
-            up = Math.abs(forward.y) < 0.999D ? new Vec3d(0.0D, 1.0D, 0.0D) : new Vec3d(1.0D, 0.0D, 0.0D);
+        if (up == null || Math.abs(forward.dot(up)) > 0.999D) {
+            up = Math.abs(forward.y) < 0.999D ? new Vec3(0.0D, 1.0D, 0.0D) : new Vec3(1.0D, 0.0D, 0.0D);
         }
-        Vec3d right = safeNormalize(forward.crossProduct(up));
+        Vec3 right = safeNormalize(forward.cross(up));
         if (right == null) {
-            return new Vec3d(0.0D, 1.0D, 0.0D);
+            return new Vec3(0.0D, 1.0D, 0.0D);
         }
-        Vec3d orthogonalUp = safeNormalize(right.crossProduct(forward));
+        Vec3 orthogonalUp = safeNormalize(right.cross(forward));
         if (orthogonalUp == null) {
-            return new Vec3d(0.0D, 1.0D, 0.0D);
+            return new Vec3(0.0D, 1.0D, 0.0D);
         }
         return orthogonalUp;
     }
@@ -81,32 +81,32 @@ public final class PortalViewTransform {
                 0.01D,
                 frame.height() * 0.5D - PortalViewConfig.PORTAL_SURFACE_VERTICAL_INSET
         );
-        Vec3d center = frame.center();
-        Vec3d horizontal = frame.widthAxis();
-        Vec3d vertical = frame.heightAxis();
+        Vec3 center = frame.center();
+        Vec3 horizontal = frame.widthAxis();
+        Vec3 vertical = frame.heightAxis();
         return new Aperture(
                 center,
-                center.subtract(horizontal.multiply(halfWidth)).subtract(vertical.multiply(halfHeight)),
-                center.add(horizontal.multiply(halfWidth)).subtract(vertical.multiply(halfHeight)),
-                center.add(horizontal.multiply(halfWidth)).add(vertical.multiply(halfHeight)),
-                center.subtract(horizontal.multiply(halfWidth)).add(vertical.multiply(halfHeight))
+                center.subtract(horizontal.scale(halfWidth)).subtract(vertical.scale(halfHeight)),
+                center.add(horizontal.scale(halfWidth)).subtract(vertical.scale(halfHeight)),
+                center.add(horizontal.scale(halfWidth)).add(vertical.scale(halfHeight)),
+                center.subtract(horizontal.scale(halfWidth)).add(vertical.scale(halfHeight))
         );
     }
 
-    private static Vec3d safeNormalize(Vec3d vector) {
-        if (vector == null || !isFinite(vector) || vector.lengthSquared() < 1.0E-10D) {
+    private static Vec3 safeNormalize(Vec3 vector) {
+        if (vector == null || !isFinite(vector) || vector.lengthSqr() < 1.0E-10D) {
             return null;
         }
-        Vec3d normalized = vector.normalize();
+        Vec3 normalized = vector.normalize();
         return isFinite(normalized) ? normalized : null;
     }
 
-    private static boolean isFinite(Vec3d vector) {
+    private static boolean isFinite(Vec3 vector) {
         return Double.isFinite(vector.x) && Double.isFinite(vector.y) && Double.isFinite(vector.z);
     }
 
-    public record View(Vec3d position, Vec3d forward, Vec3d up,
-                       Vec3d centerRay, Aperture aperture,
+    public record View(Vec3 position, Vec3 forward, Vec3 up,
+                       Vec3 centerRay, Aperture aperture,
                        BlockPos remoteViewCenter, PortalClipPlane clipPlane) {
         public BlockPos remoteViewCenter(double leadBlocks) {
             if (remoteViewCenter != null && Math.abs(leadBlocks - PortalViewConfig.REMOTE_VIEW_CENTER_LEAD_BLOCKS) < 1.0E-6D) {
@@ -116,6 +116,6 @@ public final class PortalViewTransform {
         }
     }
 
-    public record Aperture(Vec3d center, Vec3d bottomLeft, Vec3d bottomRight, Vec3d topRight, Vec3d topLeft) {
+    public record Aperture(Vec3 center, Vec3 bottomLeft, Vec3 bottomRight, Vec3 topRight, Vec3 topLeft) {
     }
 }

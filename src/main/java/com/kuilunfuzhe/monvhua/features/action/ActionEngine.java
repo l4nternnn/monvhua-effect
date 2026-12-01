@@ -3,8 +3,7 @@ package com.kuilunfuzhe.monvhua.features.action;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-
+import net.minecraft.server.level.ServerPlayer;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -28,20 +27,20 @@ public class ActionEngine {
 
     private static void registerConnectionEvents() {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
-            ServerPlayerEntity player = handler.getPlayer();
-            long now = server.getOverworld().getTime();
+            ServerPlayer player = handler.getPlayer();
+            long now = server.overworld().getGameTime();
             for (ActionConfig.ActionDef def : config.getEnabled()) {
                 for (ActionConfig.TriggerDef trig : def.triggers) {
                     String type = trig.type.toUpperCase();
                     if ("TIMER_INTERVAL".equals(type)) {
                         timerLastFire.computeIfAbsent(def.id, k -> new ConcurrentHashMap<>())
-                                .putIfAbsent(player.getUuid(), now);
+                                .putIfAbsent(player.getUUID(), now);
                         intervalExecCount.computeIfAbsent(def.id, k -> new ConcurrentHashMap<>())
-                                .putIfAbsent(player.getUuid(), 0);
+                                .putIfAbsent(player.getUUID(), 0);
                     } else if ("TIMER_DELAY".equals(type)) {
                         int delayTicks = getIntParam(trig.params, "delayTicks", 100);
                         delayPending.computeIfAbsent(def.id, k -> new ConcurrentHashMap<>())
-                                .putIfAbsent(player.getUuid(), now + delayTicks);
+                                .putIfAbsent(player.getUUID(), now + delayTicks);
                     }
                 }
             }
@@ -49,14 +48,14 @@ public class ActionEngine {
         });
 
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
-            cleanupPlayer(handler.getPlayer().getUuid());
+            cleanupPlayer(handler.getPlayer().getUUID());
         });
     }
 
     private static void tickTimers(MinecraftServer server) {
-        long now = server.getOverworld().getTime();
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-            UUID uuid = player.getUuid();
+        long now = server.overworld().getGameTime();
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            UUID uuid = player.getUUID();
             for (ActionConfig.ActionDef def : config.getEnabled()) {
                 for (ActionConfig.TriggerDef trig : def.triggers) {
                     if (!"TIMER_INTERVAL".equalsIgnoreCase(trig.type)) continue;
@@ -89,9 +88,9 @@ public class ActionEngine {
     }
 
     private static void tickDelays(MinecraftServer server) {
-        long now = server.getOverworld().getTime();
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-            UUID uuid = player.getUuid();
+        long now = server.overworld().getGameTime();
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            UUID uuid = player.getUUID();
             for (ActionConfig.ActionDef def : config.getEnabled()) {
                 for (ActionConfig.TriggerDef trig : def.triggers) {
                     if (!"TIMER_DELAY".equalsIgnoreCase(trig.type)) continue;
@@ -106,7 +105,7 @@ public class ActionEngine {
         }
     }
 
-    public static void fireTriggersFor(TriggerType type, ServerPlayerEntity player, Map<String, Object> context) {
+    public static void fireTriggersFor(TriggerType type, ServerPlayer player, Map<String, Object> context) {
         Map<String, String> vars = new LinkedHashMap<>();
         if (context != null) {
             for (Map.Entry<String, Object> e : context.entrySet()) {
@@ -159,7 +158,7 @@ public class ActionEngine {
         return false;
     }
 
-    public static void triggerManually(String actionId, ServerPlayerEntity player) {
+    public static void triggerManually(String actionId, ServerPlayer player) {
         config.findById(actionId).ifPresent(def ->
                 ActionExecutor.execute(def, player, Map.of("trigger", "manual")));
     }

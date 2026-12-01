@@ -1,14 +1,13 @@
 package com.kuilunfuzhe.monvhua.gui.commandpanel;
 
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.tooltip.Tooltip;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.text.Text;
-
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 
 public final class CommandPopupEditScreen extends Screen {
     private static final int ROW_HEIGHT = 26;
@@ -17,7 +16,7 @@ public final class CommandPopupEditScreen extends Screen {
     private final CommandPanelScreen.Popup popup;
     private final List<String> commands = new ArrayList<>();
     private final List<RowWidgets> rows = new ArrayList<>();
-    private TextFieldWidget nameField;
+    private EditBox nameField;
     private String draftName;
     private int scrollRow;
     private int listTop;
@@ -25,7 +24,7 @@ public final class CommandPopupEditScreen extends Screen {
     private boolean draggingScrollbar;
 
     public CommandPopupEditScreen(CommandPanelScreen parent, CommandPanelScreen.Popup popup) {
-        super(Text.literal("编辑弹窗"));
+        super(Component.literal("编辑弹窗"));
         this.parent = parent;
         this.popup = popup;
         draftName = popup.name;
@@ -40,54 +39,54 @@ public final class CommandPopupEditScreen extends Screen {
         listTop = 76;
         listBottom = height - 52;
 
-        nameField = new TextFieldWidget(textRenderer, left, 45, contentWidth - 28, 20, Text.literal("名称"));
+        nameField = new EditBox(font, left, 45, contentWidth - 28, 20, Component.literal("名称"));
         nameField.setMaxLength(256);
-        nameField.setText(draftName);
-        addDrawableChild(nameField);
-        addDrawableChild(ButtonWidget.builder(Text.literal("×"), button -> {
-            if (client != null) client.setScreen(new CommandPanelConfirmScreen(this,
-                    Text.literal("删除弹窗"), Text.literal("确定删除“" + popup.name + "”吗？"),
+        nameField.setValue(draftName);
+        addRenderableWidget(nameField);
+        addRenderableWidget(Button.builder(Component.literal("×"), button -> {
+            if (minecraft != null) minecraft.setScreen(new CommandPanelConfirmScreen(this,
+                    Component.literal("删除弹窗"), Component.literal("确定删除“" + popup.name + "”吗？"),
                     () -> parent.deletePopup(popup)));
-        }).dimensions(left + contentWidth - 24, 45, 24, 20)
-                .tooltip(Tooltip.of(Text.literal("删除弹窗"))).build());
+        }).bounds(left + contentWidth - 24, 45, 24, 20)
+                .tooltip(Tooltip.create(Component.literal("删除弹窗"))).build());
 
         rows.clear();
         for (int i = 0; i < commands.size(); i++) addRowWidgets(i, left, contentWidth);
         updateRows();
 
-        addDrawableChild(ButtonWidget.builder(Text.literal("保存"), button -> saveAndClose())
-                .dimensions(width / 2 - 50, height - 32, 100, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("保存"), button -> saveAndClose())
+                .bounds(width / 2 - 50, height - 32, 100, 20).build());
         setInitialFocus(nameField);
     }
 
     private void addRowWidgets(int index, int left, int contentWidth) {
-        ButtonWidget add = ButtonWidget.builder(Text.literal("+"), button -> addCommand())
-                .dimensions(left, 0, 20, 20).build();
-        TextFieldWidget field = new TextFieldWidget(textRenderer, left + 26, 0, contentWidth - 80, 20, Text.literal("指令 " + (index + 1)));
+        Button add = Button.builder(Component.literal("+"), button -> addCommand())
+                .bounds(left, 0, 20, 20).build();
+        EditBox field = new EditBox(font, left + 26, 0, contentWidth - 80, 20, Component.literal("指令 " + (index + 1)));
         field.setMaxLength(32767);
-        field.setText(commands.get(index));
-        ButtonWidget expand = ButtonWidget.builder(Text.literal("↗"), button -> openExpandedEditor(index))
-                .dimensions(left + contentWidth - 48, 0, 20, 20)
-                .tooltip(Tooltip.of(Text.literal("展开指令编辑器"))).build();
-        ButtonWidget remove = ButtonWidget.builder(Text.literal("×"), button -> removeCommand(index))
-                .dimensions(left + contentWidth - 20, 0, 20, 20).build();
-        addDrawableChild(add);
-        addDrawableChild(field);
-        addDrawableChild(expand);
-        addDrawableChild(remove);
+        field.setValue(commands.get(index));
+        Button expand = Button.builder(Component.literal("↗"), button -> openExpandedEditor(index))
+                .bounds(left + contentWidth - 48, 0, 20, 20)
+                .tooltip(Tooltip.create(Component.literal("展开指令编辑器"))).build();
+        Button remove = Button.builder(Component.literal("×"), button -> removeCommand(index))
+                .bounds(left + contentWidth - 20, 0, 20, 20).build();
+        addRenderableWidget(add);
+        addRenderableWidget(field);
+        addRenderableWidget(expand);
+        addRenderableWidget(remove);
         rows.add(new RowWidgets(index, add, field, expand, remove));
     }
 
     private void captureCommands() {
-        if (nameField != null) draftName = nameField.getText();
-        for (RowWidgets row : rows) commands.set(row.index, row.field.getText());
+        if (nameField != null) draftName = nameField.getValue();
+        for (RowWidgets row : rows) commands.set(row.index, row.field.getValue());
     }
 
     private void addCommand() {
         captureCommands();
         commands.add("");
         scrollRow = Math.max(0, commands.size() - visibleRowCount());
-        clearAndInit();
+        rebuildWidgets();
     }
 
     private void removeCommand(int index) {
@@ -95,12 +94,12 @@ public final class CommandPopupEditScreen extends Screen {
         if (commands.size() == 1) commands.set(0, "");
         else commands.remove(index);
         scrollRow = Math.min(scrollRow, Math.max(0, commands.size() - visibleRowCount()));
-        clearAndInit();
+        rebuildWidgets();
     }
 
     private void openExpandedEditor(int index) {
         captureCommands();
-        if (client != null) client.setScreen(CommandPanelCommandEditor.open(this, commands.get(index), value -> commands.set(index, normalizeCommand(value))));
+        if (minecraft != null) minecraft.setScreen(CommandPanelCommandEditor.open(this, commands.get(index), value -> commands.set(index, normalizeCommand(value))));
     }
 
     private int visibleRowCount() {
@@ -183,20 +182,20 @@ public final class CommandPopupEditScreen extends Screen {
 
     private void saveAndClose() {
         captureCommands();
-        popup.name = nameField.getText().isBlank() ? "Popup" : nameField.getText();
+        popup.name = nameField.getValue().isBlank() ? "Popup" : nameField.getValue();
         popup.commands.clear();
         for (String command : commands) if (!command.isBlank()) popup.commands.add(new CommandPanelScreen.CommandLine(command));
         if (popup.commands.isEmpty()) popup.commands.add(new CommandPanelScreen.CommandLine(""));
         parent.savePanel();
-        if (client != null) client.setScreen(parent);
+        if (minecraft != null) minecraft.setScreen(parent);
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
         context.fill(0, 0, width, height, 0xCC101014);
-        context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 20, 0xFFFFFFFF);
-        context.drawTextWithShadow(textRenderer, Text.literal("名称"), nameField.getX(), 33, 0xFFFFFFFF);
-        context.drawTextWithShadow(textRenderer, Text.literal("指令（从上到下，每条间隔 2 tick）"), nameField.getX(), listTop - 12, 0xFFFFFFFF);
+        context.drawCenteredString(font, title, width / 2, 20, 0xFFFFFFFF);
+        context.drawString(font, Component.literal("名称"), nameField.getX(), 33, 0xFFFFFFFF);
+        context.drawString(font, Component.literal("指令（从上到下，每条间隔 2 tick）"), nameField.getX(), listTop - 12, 0xFFFFFFFF);
         super.render(context, mouseX, mouseY, delta);
         if (commands.size() > visibleRowCount()) {
             int barX = scrollbarX();
@@ -209,5 +208,5 @@ public final class CommandPopupEditScreen extends Screen {
         }
     }
 
-    private record RowWidgets(int index, ButtonWidget add, TextFieldWidget field, ButtonWidget expand, ButtonWidget remove) {}
+    private record RowWidgets(int index, Button add, EditBox field, Button expand, Button remove) {}
 }

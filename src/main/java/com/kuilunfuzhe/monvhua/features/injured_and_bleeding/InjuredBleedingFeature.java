@@ -6,15 +6,14 @@ import com.kuilunfuzhe.monvhua.network.injured_and_bleeding.InjuredBleedingPacke
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.command.EntitySelector;
-import net.minecraft.command.EntitySelectorReader;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.Vec3d;
-
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.selector.EntitySelector;
+import net.minecraft.commands.arguments.selector.EntitySelectorParser;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -38,7 +37,7 @@ public final class InjuredBleedingFeature {
     }
 
     public static void handleDamage(LivingEntity entity, float amount) {
-        if (amount > 0.0F && entity.getWorld() instanceof ServerWorld world && entity.getMaxHealth() > 0.0F) {
+        if (amount > 0.0F && entity.level() instanceof ServerLevel world && entity.getMaxHealth() > 0.0F) {
             InjuredBleedingConfig config = InjuredBleedingConfig.getInstance();
             if (!matchesConfiguredSelector(world, entity, config) || !canTriggerBleeding(world, entity, config)) {
                 return;
@@ -47,45 +46,45 @@ public final class InjuredBleedingFeature {
         }
     }
 
-    private static boolean matchesConfiguredSelector(ServerWorld world, LivingEntity entity, InjuredBleedingConfig config) {
+    private static boolean matchesConfiguredSelector(ServerLevel world, LivingEntity entity, InjuredBleedingConfig config) {
         String selectorText = InjuredBleedingConfig.normalizeEntitySelector(config.entitySelector);
         if (selectorText == null || selectorText.isBlank()) {
             return true;
         }
         try {
-            EntitySelector selector = new EntitySelectorReader(new StringReader(selectorText), true).read();
-            ServerCommandSource source = world.getServer().getCommandSource()
-                    .withWorld(world)
-                    .withPosition(entity.getPos())
-                    .withLevel(4);
-            return selector.getEntities(source).contains(entity);
+            EntitySelector selector = new EntitySelectorParser(new StringReader(selectorText), true).parse();
+            CommandSourceStack source = world.getServer().createCommandSourceStack()
+                    .withLevel(world)
+                    .withPosition(entity.position())
+                    .withPermission(4);
+            return selector.findEntities(source).contains(entity);
         } catch (CommandSyntaxException e) {
             MonvhuaMod.LOGGER.warn("[Monvhua] Ignoring invalid injured bleeding entity selector: {}", selectorText, e);
             return false;
         }
     }
 
-    private static boolean canTriggerBleeding(ServerWorld world, LivingEntity entity, InjuredBleedingConfig config) {
+    private static boolean canTriggerBleeding(ServerLevel world, LivingEntity entity, InjuredBleedingConfig config) {
         int intervalTicks = Math.max(0, (int) Math.round(config.triggerIntervalSeconds * 20.0D));
         if (intervalTicks <= 0) {
             return true;
         }
-        long now = world.getTime();
-        Long lastTriggerTick = LAST_BLEEDING_TRIGGER_TICKS.get(entity.getUuid());
+        long now = world.getGameTime();
+        Long lastTriggerTick = LAST_BLEEDING_TRIGGER_TICKS.get(entity.getUUID());
         if (lastTriggerTick != null && now - lastTriggerTick < intervalTicks) {
             return false;
         }
-        LAST_BLEEDING_TRIGGER_TICKS.put(entity.getUuid(), now);
+        LAST_BLEEDING_TRIGGER_TICKS.put(entity.getUUID(), now);
         return true;
     }
 
-    private static void spawnBloodEffect(ServerWorld world, LivingEntity entity, float amount) {
+    private static void spawnBloodEffect(ServerLevel world, LivingEntity entity, float amount) {
         float damagePercent = amount / entity.getMaxHealth();
         Scale scale = Scale.fromDamagePercent(damagePercent);
-        Random random = new Random(world.getTime() * 31L + entity.getId() * 131L + Float.floatToIntBits(amount));
-        Vec3d origin = entity.getPos();
-        Vec3d emitter = attackPartPos(entity, random);
-        Vec3d emitterOffset = emitter.subtract(origin);
+        Random random = new Random(world.getGameTime() * 31L + entity.getId() * 131L + Float.floatToIntBits(amount));
+        Vec3 origin = entity.position();
+        Vec3 emitter = attackPartPos(entity, random);
+        Vec3 emitterOffset = emitter.subtract(origin);
         InjuredBleedingConfig config = InjuredBleedingConfig.getInstance();
         int rampUpTicks = Math.max(0, (int) Math.round(config.sprayRampUpSeconds * 20.0D));
         int decayTicks = Math.max(1, (int) Math.round(config.sprayDecaySeconds * 20.0D));
@@ -122,8 +121,8 @@ public final class InjuredBleedingFeature {
                 config.bloodButterflyLifetimeSeconds,
                 drops
         );
-        for (ServerPlayerEntity player : world.getPlayers()) {
-            if (player.squaredDistanceTo(entity) <= SYNC_DISTANCE_SQUARED) {
+        for (ServerPlayer player : world.players()) {
+            if (player.distanceToSqr(entity) <= SYNC_DISTANCE_SQUARED) {
                 ServerPlayNetworking.send(player, packet);
             }
         }
@@ -152,8 +151,8 @@ public final class InjuredBleedingFeature {
         return rampUpTicks + decayTicks * (1.0D - Math.sqrt(1.0D - normalizedArea));
     }
 
-    private static Vec3d attackPartPos(LivingEntity entity, Random random) {
-        double height = entity.getHeight();
+    private static Vec3 attackPartPos(LivingEntity entity, Random random) {
+        double height = entity.getBbHeight();
         BodyPart part = BodyPart.random(random);
         double yRatio = switch (part) {
             case HEAD -> 0.88D;
@@ -162,8 +161,8 @@ public final class InjuredBleedingFeature {
             case FEET -> 0.08D;
         };
         double sideAngle = random.nextDouble() * Math.PI * 2.0D;
-        double sideRadius = Math.min(0.25D, Math.max(0.08D, entity.getWidth() * 0.35D));
-        return new Vec3d(
+        double sideRadius = Math.min(0.25D, Math.max(0.08D, entity.getBbWidth() * 0.35D));
+        return new Vec3(
                 entity.getX() + Math.cos(sideAngle) * sideRadius,
                 entity.getY() + height * yRatio,
                 entity.getZ() + Math.sin(sideAngle) * sideRadius
@@ -186,27 +185,27 @@ public final class InjuredBleedingFeature {
         }
     }
 
-    public static void syncConfigTo(ServerPlayerEntity player) {
+    public static void syncConfigTo(ServerPlayer player) {
         ServerPlayNetworking.send(player, new InjuredBleedingPackets.ConfigS2C(InjuredBleedingConfig.getInstance().toJson()));
     }
 
-    private static void updateConfig(ServerPlayerEntity player, String json) {
-        if (!player.hasPermissionLevel(2) && !player.isCreative()) {
-            player.sendMessage(Text.literal("\u00a7cNo permission to update injured bleeding config"), true);
+    private static void updateConfig(ServerPlayer player, String json) {
+        if (!player.hasPermissions(2) && !player.isCreative()) {
+            player.displayClientMessage(Component.literal("\u00a7cNo permission to update injured bleeding config"), true);
             return;
         }
         InjuredBleedingConfig config = InjuredBleedingConfig.fromJson(json);
         if (!isValidEntitySelector(config.entitySelector)) {
-            player.sendMessage(Text.literal("\u00a7cInvalid injured bleeding entity selector"), true);
+            player.displayClientMessage(Component.literal("\u00a7cInvalid injured bleeding entity selector"), true);
             syncConfigTo(player);
             return;
         }
         InjuredBleedingConfig.setInstance(config);
         InjuredBleedingPackets.ConfigS2C sync = new InjuredBleedingPackets.ConfigS2C(config.toJson());
-        for (ServerPlayerEntity target : player.getServer().getPlayerManager().getPlayerList()) {
+        for (ServerPlayer target : player.getServer().getPlayerList().getPlayers()) {
             ServerPlayNetworking.send(target, sync);
         }
-        player.sendMessage(Text.literal("\u00a7aInjured bleeding config updated"), true);
+        player.displayClientMessage(Component.literal("\u00a7aInjured bleeding config updated"), true);
     }
 
     private static boolean isValidEntitySelector(String selectorText) {
@@ -215,7 +214,7 @@ public final class InjuredBleedingFeature {
             return true;
         }
         try {
-            new EntitySelectorReader(new StringReader(selectorText), true).read();
+            new EntitySelectorParser(new StringReader(selectorText), true).parse();
             return true;
         } catch (CommandSyntaxException e) {
             return false;

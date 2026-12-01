@@ -1,28 +1,28 @@
 package com.kuilunfuzhe.monvhua.renderer.block_hole_render;
 
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.RenderPhase;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.renderer.RenderStateShard;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.resources.ResourceLocation;
 
 public final class BlockHoleRenderLayers {
-    private static final Identifier LENS_TEXTURE = Identifier.of(MonvhuaMod.MOD_ID, "textures/block/shader_use3.png");
+    private static final ResourceLocation LENS_TEXTURE = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "textures/block/shader_use3.png");
 
-    private static final RenderLayer BLOCK_HOLE = RenderLayer.of(
+    private static final RenderType BLOCK_HOLE = RenderType.create(
             "monvhua_block_hole",
-            RenderLayer.DEFAULT_BUFFER_SIZE,
+            RenderType.TRANSIENT_BUFFER_SIZE,
             false,
             true,
             BlockHoleRenderPipelines.BLOCK_HOLE,
-            RenderLayer.MultiPhaseParameters.builder()
-                    .texture(RenderPhase.Textures.create().add(LENS_TEXTURE, false).build())
-                    .build(false)
+            RenderType.CompositeState.builder()
+                    .setTextureState(RenderStateShard.MultiTextureStateShard.builder().add(LENS_TEXTURE, false).build())
+                    .createCompositeState(false)
     );
 
     private BlockHoleRenderLayers() {
     }
 
-    public static RenderLayer blockHole() {
+    public static RenderType blockHole() {
         return BLOCK_HOLE;
     }
 }

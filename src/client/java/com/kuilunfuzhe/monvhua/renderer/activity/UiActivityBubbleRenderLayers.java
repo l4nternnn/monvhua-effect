@@ -1,42 +1,41 @@
 package com.kuilunfuzhe.monvhua.renderer.activity;
 
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.RenderPhase;
-import net.minecraft.util.Identifier;
-
 import java.util.HashMap;
 import java.util.Map;
+import net.minecraft.client.renderer.RenderStateShard;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.resources.ResourceLocation;
 
 public final class UiActivityBubbleRenderLayers {
-    private static final Identifier DEFAULT_TEXTURE = Identifier.ofVanilla("textures/block/white_concrete.png");
-    private static final Identifier MAGIC_FONT_TEXTURE = Identifier.ofVanilla("textures/font/ascii_sga.png");
-    private static final Map<Identifier, RenderLayer> LAYERS = new HashMap<>();
+    private static final ResourceLocation DEFAULT_TEXTURE = ResourceLocation.withDefaultNamespace("textures/block/white_concrete.png");
+    private static final ResourceLocation MAGIC_FONT_TEXTURE = ResourceLocation.withDefaultNamespace("textures/font/ascii_sga.png");
+    private static final Map<ResourceLocation, RenderType> LAYERS = new HashMap<>();
 
     private UiActivityBubbleRenderLayers() {
     }
 
-    public static RenderLayer bubble() {
+    public static RenderType bubble() {
         return bubble(DEFAULT_TEXTURE);
     }
 
-    public static RenderLayer bubble(Identifier texture) {
-        Identifier resolved = texture == null ? DEFAULT_TEXTURE : texture;
+    public static RenderType bubble(ResourceLocation texture) {
+        ResourceLocation resolved = texture == null ? DEFAULT_TEXTURE : texture;
         return LAYERS.computeIfAbsent(resolved, UiActivityBubbleRenderLayers::create);
     }
 
-    private static RenderLayer create(Identifier texture) {
-        return RenderLayer.of(
+    private static RenderType create(ResourceLocation texture) {
+        return RenderType.create(
                 "monvhua_ui_activity_bubble_" + Integer.toUnsignedString(texture.hashCode(), 36),
-                RenderLayer.DEFAULT_BUFFER_SIZE,
+                RenderType.TRANSIENT_BUFFER_SIZE,
                 false,
                 true,
                 UiActivityBubblePipelines.BUBBLE,
-                RenderLayer.MultiPhaseParameters.builder()
-                        .texture(RenderPhase.Textures.create()
+                RenderType.CompositeState.builder()
+                        .setTextureState(RenderStateShard.MultiTextureStateShard.builder()
                                 .add(texture, false)
                                 .add(MAGIC_FONT_TEXTURE, false)
                                 .build())
-                        .build(false)
+                        .createCompositeState(false)
         );
     }
 }

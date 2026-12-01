@@ -3,11 +3,9 @@ package com.kuilunfuzhe.monvhua.features.portal.client;
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.kuilunfuzhe.monvhua.features.portal.PortalViewConfig;
 import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import net.minecraft.client.gl.SimpleFramebuffer;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
@@ -15,6 +13,8 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 
 public final class PortalHorizonRenderer {
     private static GpuBuffer horizonBuffer;
@@ -24,13 +24,13 @@ public final class PortalHorizonRenderer {
     private PortalHorizonRenderer() {
     }
 
-    public static void render(SimpleFramebuffer targetFramebuffer, double cameraY, float pitch) {
+    public static void render(TextureTarget targetFramebuffer, double cameraY, float pitch) {
         render(targetFramebuffer, null, null, null, cameraY, pitch);
     }
 
-    public static void render(SimpleFramebuffer targetFramebuffer, Vec3d cameraPos,
+    public static void render(TextureTarget targetFramebuffer, Vec3 cameraPos,
                               Matrix4f view, Matrix4f projection, double cameraY, float pitch) {
-        if (targetFramebuffer == null || targetFramebuffer.getColorAttachmentView() == null) {
+        if (targetFramebuffer == null || targetFramebuffer.getColorTextureView() == null) {
             return;
         }
         PortalHorizonCache.HorizonData data = PortalHorizonCache.current();
@@ -43,9 +43,9 @@ public final class PortalHorizonRenderer {
         int fogColor = data == null ? 0xFFC8D8EA : data.fogColor();
         int groundColor = data == null ? 0xFF5F8F4E : data.averageGroundColor();
         float cameraHeight = data == null ? 0.55F : data.normalizedCameraHeight(cameraY);
-        float pitchOffset = MathHelper.clamp(pitch / 90.0F, -1.0F, 1.0F) * 0.42F;
-        float heightOffset = MathHelper.clamp((cameraHeight - 0.55F) * 0.26F, -0.18F, 0.18F);
-        float horizonY = MathHelper.clamp(0.50F + pitchOffset + heightOffset, 0.18F, 0.82F);
+        float pitchOffset = Mth.clamp(pitch / 90.0F, -1.0F, 1.0F) * 0.42F;
+        float heightOffset = Mth.clamp((cameraHeight - 0.55F) * 0.26F, -0.18F, 0.18F);
+        float horizonY = Mth.clamp(0.50F + pitchOffset + heightOffset, 0.18F, 0.82F);
 
         GpuBuffer vertexBuffer = data == null || view == null || projection == null || cameraPos == null
                 ? getHorizonBuffer(skyColor, fogColor, groundColor, horizonY)
@@ -61,9 +61,9 @@ public final class PortalHorizonRenderer {
                 .createCommandEncoder()
                 .createRenderPass(
                         () -> "Monvhua portal horizon",
-                        targetFramebuffer.getColorAttachmentView(),
+                        targetFramebuffer.getColorTextureView(),
                         OptionalInt.empty(),
-                        targetFramebuffer.getDepthAttachmentView(),
+                        targetFramebuffer.getDepthTextureView(),
                         OptionalDouble.empty()
         )) {
             pass.setPipeline(PortalRenderPipelines.horizon());
@@ -113,8 +113,8 @@ public final class PortalHorizonRenderer {
         }
 
         float horizon = quantizedHorizon / 4096.0F;
-        float blendTop = MathHelper.clamp(horizon - 0.08F, 0.0F, 1.0F);
-        float blendBottom = MathHelper.clamp(horizon + 0.10F, 0.0F, 1.0F);
+        float blendTop = Mth.clamp(horizon - 0.08F, 0.0F, 1.0F);
+        float blendBottom = Mth.clamp(horizon + 0.10F, 0.0F, 1.0F);
 
         ByteBuffer vertices = ByteBuffer.allocateDirect(18 * 16).order(ByteOrder.nativeOrder());
         putQuad(vertices, 0.0F, blendTop, 1.0F, 1.0F, skyColor, skyColor);
@@ -131,16 +131,16 @@ public final class PortalHorizonRenderer {
     private static int projectedTerrainKey;
     private static int projectedVertexCount;
 
-    private static GpuBuffer getProjectedTerrainBuffer(PortalHorizonCache.HorizonData data, Vec3d cameraPos,
+    private static GpuBuffer getProjectedTerrainBuffer(PortalHorizonCache.HorizonData data, Vec3 cameraPos,
                                                        Matrix4f view, Matrix4f projection) {
         int side = data.side();
         if (side < 2 || data.sampleCount() < side * side) {
             return null;
         }
         int key = Long.hashCode(data.generation());
-        key = 31 * key + MathHelper.floor(cameraPos.x / 2.0D);
-        key = 31 * key + MathHelper.floor(cameraPos.y / 2.0D);
-        key = 31 * key + MathHelper.floor(cameraPos.z / 2.0D);
+        key = 31 * key + Mth.floor(cameraPos.x / 2.0D);
+        key = 31 * key + Mth.floor(cameraPos.y / 2.0D);
+        key = 31 * key + Mth.floor(cameraPos.z / 2.0D);
         if (projectedTerrainBuffer != null && projectedTerrainKey == key) {
             return projectedTerrainBuffer;
         }
@@ -184,7 +184,7 @@ public final class PortalHorizonRenderer {
         return projectedTerrainBuffer;
     }
 
-    private static ProjectedVertex projectSample(PortalHorizonCache.HorizonData data, Matrix4f transform, Vec3d cameraPos,
+    private static ProjectedVertex projectSample(PortalHorizonCache.HorizonData data, Matrix4f transform, Vec3 cameraPos,
                                                  int centerX, int centerZ, int originOffset, int gridX, int gridZ) {
         double worldX = centerX + originOffset + gridX * data.stepBlocks();
         double worldY = data.heightAt(gridX, gridZ);
@@ -217,8 +217,8 @@ public final class PortalHorizonRenderer {
     private static void putProjected(ByteBuffer buffer, ProjectedVertex vertex) {
         putVertex(
                 buffer,
-                MathHelper.clamp(vertex.x, -PortalViewConfig.PORTAL_HORIZON_SCREEN_MARGIN, 1.0F + PortalViewConfig.PORTAL_HORIZON_SCREEN_MARGIN),
-                MathHelper.clamp(vertex.y, -PortalViewConfig.PORTAL_HORIZON_SCREEN_MARGIN, 1.0F + PortalViewConfig.PORTAL_HORIZON_SCREEN_MARGIN),
+                Mth.clamp(vertex.x, -PortalViewConfig.PORTAL_HORIZON_SCREEN_MARGIN, 1.0F + PortalViewConfig.PORTAL_HORIZON_SCREEN_MARGIN),
+                Mth.clamp(vertex.y, -PortalViewConfig.PORTAL_HORIZON_SCREEN_MARGIN, 1.0F + PortalViewConfig.PORTAL_HORIZON_SCREEN_MARGIN),
                 vertex.color
         );
     }

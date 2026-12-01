@@ -1,13 +1,13 @@
 package com.kuilunfuzhe.monvhua.mixin;
 
 import com.kuilunfuzhe.monvhua.features.gravity.GravityMagic;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.WallMountedBlock;
-import net.minecraft.block.enums.BlockFace;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.state.property.Properties;
-import net.minecraft.world.World;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.AttachFace;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -16,21 +16,21 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(BlockItem.class)
 public abstract class InvertedWallMountedBlockItemMixin {
     @Inject(method = "getPlacementState", at = @At("RETURN"), cancellable = true)
-    private void monvhua$flipInvertedWallMountedPlacement(ItemPlacementContext context, CallbackInfoReturnable<BlockState> cir) {
+    private void monvhua$flipInvertedWallMountedPlacement(BlockPlaceContext context, CallbackInfoReturnable<BlockState> cir) {
         BlockState state = cir.getReturnValue();
-        World world = context.getWorld();
+        Level world = context.getLevel();
         if (state == null
-                || !(state.getBlock() instanceof WallMountedBlock)
-                || !state.contains(Properties.BLOCK_FACE)
-                || !GravityMagic.isInInvertedArea(world.getRegistryKey(), context.getBlockPos().toCenterPos())) {
+                || !(state.getBlock() instanceof FaceAttachedHorizontalDirectionalBlock)
+                || !state.hasProperty(BlockStateProperties.ATTACH_FACE)
+                || !GravityMagic.isInInvertedArea(world.dimension(), context.getClickedPos().getCenter())) {
             return;
         }
 
-        BlockFace face = state.get(Properties.BLOCK_FACE);
-        if (face == BlockFace.FLOOR) {
-            cir.setReturnValue(state.with(Properties.BLOCK_FACE, BlockFace.CEILING));
-        } else if (face == BlockFace.CEILING) {
-            cir.setReturnValue(state.with(Properties.BLOCK_FACE, BlockFace.FLOOR));
+        AttachFace face = state.getValue(BlockStateProperties.ATTACH_FACE);
+        if (face == AttachFace.FLOOR) {
+            cir.setReturnValue(state.setValue(BlockStateProperties.ATTACH_FACE, AttachFace.CEILING));
+        } else if (face == AttachFace.CEILING) {
+            cir.setReturnValue(state.setValue(BlockStateProperties.ATTACH_FACE, AttachFace.FLOOR));
         }
     }
 }

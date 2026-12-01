@@ -2,7 +2,7 @@ package com.kuilunfuzhe.monvhua.features.portal.client;
 
 import com.kuilunfuzhe.monvhua.features.portal.PortalClipPlane;
 import com.kuilunfuzhe.monvhua.features.portal.PortalViewConfig;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -12,7 +12,7 @@ final class PortalObliqueClipProjection {
     private PortalObliqueClipProjection() {
     }
 
-    static Matrix4f apply(Matrix4f projection, Vec3d cameraPosition,
+    static Matrix4f apply(Matrix4f projection, Vec3 cameraPosition,
                           Quaternionf cameraRotation, PortalClipPlane plane) {
         if (projection == null || cameraPosition == null || cameraRotation == null || plane == null) {
             return projection;
@@ -49,12 +49,12 @@ final class PortalObliqueClipProjection {
         return isFinite(clipped) ? clipped : projection;
     }
 
-    private static Vector4f toCameraPlane(Vec3d cameraPosition, Quaternionf cameraRotation,
+    private static Vector4f toCameraPlane(Vec3 cameraPosition, Quaternionf cameraRotation,
                                           PortalClipPlane plane) {
-        Vec3d point = plane.point();
-        Vec3d normal = plane.normal();
+        Vec3 point = plane.point();
+        Vec3 normal = plane.normal();
         if (point == null || normal == null || !isFinite(point) || !isFinite(normal)
-                || normal.lengthSquared() < 1.0E-10D) {
+                || normal.lengthSqr() < 1.0E-10D) {
             return null;
         }
 
@@ -91,7 +91,7 @@ final class PortalObliqueClipProjection {
         return value < 0.0F ? -1.0F : 1.0F;
     }
 
-    private static boolean isFinite(Vec3d vector) {
+    private static boolean isFinite(Vec3 vector) {
         return Double.isFinite(vector.x) && Double.isFinite(vector.y) && Double.isFinite(vector.z);
     }
 

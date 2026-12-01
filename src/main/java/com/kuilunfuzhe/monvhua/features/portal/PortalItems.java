@@ -2,18 +2,18 @@ package com.kuilunfuzhe.monvhua.features.portal;
 
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.MapColor;
-import net.minecraft.block.piston.PistonBehavior;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemGroups;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.util.Identifier;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.material.PushReaction;
 
 public final class PortalItems {
     public static final Block PORTAL_BLOCK;
@@ -22,48 +22,48 @@ public final class PortalItems {
     public static final BlockItem FRAME_ITEM;
 
     static {
-        Identifier id = Identifier.of(MonvhuaMod.MOD_ID, "light_portal");
-        RegistryKey<Block> blockKey = RegistryKey.of(RegistryKeys.BLOCK, id);
-        RegistryKey<Item> itemKey = RegistryKey.of(RegistryKeys.ITEM, id);
-        Identifier frameId = Identifier.of(MonvhuaMod.MOD_ID, "light_portal_frame");
-        RegistryKey<Block> frameBlockKey = RegistryKey.of(RegistryKeys.BLOCK, frameId);
-        RegistryKey<Item> frameItemKey = RegistryKey.of(RegistryKeys.ITEM, frameId);
+        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "light_portal");
+        ResourceKey<Block> blockKey = ResourceKey.create(Registries.BLOCK, id);
+        ResourceKey<Item> itemKey = ResourceKey.create(Registries.ITEM, id);
+        ResourceLocation frameId = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "light_portal_frame");
+        ResourceKey<Block> frameBlockKey = ResourceKey.create(Registries.BLOCK, frameId);
+        ResourceKey<Item> frameItemKey = ResourceKey.create(Registries.ITEM, frameId);
 
-        PORTAL_BLOCK = new PortalBlock(AbstractBlock.Settings.create()
-                .registryKey(blockKey)
-                .mapColor(MapColor.CYAN)
+        PORTAL_BLOCK = new PortalBlock(BlockBehaviour.Properties.of()
+                .setId(blockKey)
+                .mapColor(MapColor.COLOR_CYAN)
                 .strength(1.5F, 6.0F)
-                .luminance(state -> 9)
-                .nonOpaque()
-                .pistonBehavior(PistonBehavior.DESTROY));
-        PORTAL_ITEM = new BlockItem(PORTAL_BLOCK, new Item.Settings()
-                .registryKey(itemKey)
-                .maxCount(16));
-        FRAME_BLOCK = new PortalFrameBlock(AbstractBlock.Settings.create()
-                .registryKey(frameBlockKey)
-                .mapColor(MapColor.CYAN)
+                .lightLevel(state -> 9)
+                .noOcclusion()
+                .pushReaction(PushReaction.DESTROY));
+        PORTAL_ITEM = new BlockItem(PORTAL_BLOCK, new Item.Properties()
+                .setId(itemKey)
+                .stacksTo(16));
+        FRAME_BLOCK = new PortalFrameBlock(BlockBehaviour.Properties.of()
+                .setId(frameBlockKey)
+                .mapColor(MapColor.COLOR_CYAN)
                 .strength(3.0F, 9.0F)
-                .requiresTool()
-                .luminance(state -> 3)
-                .pistonBehavior(PistonBehavior.BLOCK));
-        FRAME_ITEM = new BlockItem(FRAME_BLOCK, new Item.Settings()
-                .registryKey(frameItemKey)
-                .maxCount(64));
+                .requiresCorrectToolForDrops()
+                .lightLevel(state -> 3)
+                .pushReaction(PushReaction.BLOCK));
+        FRAME_ITEM = new BlockItem(FRAME_BLOCK, new Item.Properties()
+                .setId(frameItemKey)
+                .stacksTo(64));
     }
 
     private PortalItems() {
     }
 
     public static void initialize() {
-        Identifier id = Identifier.of(MonvhuaMod.MOD_ID, "light_portal");
-        Identifier frameId = Identifier.of(MonvhuaMod.MOD_ID, "light_portal_frame");
-        Registry.register(Registries.BLOCK, id, PORTAL_BLOCK);
-        Registry.register(Registries.ITEM, id, PORTAL_ITEM);
-        Registry.register(Registries.BLOCK, frameId, FRAME_BLOCK);
-        Registry.register(Registries.ITEM, frameId, FRAME_ITEM);
+        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "light_portal");
+        ResourceLocation frameId = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "light_portal_frame");
+        Registry.register(BuiltInRegistries.BLOCK, id, PORTAL_BLOCK);
+        Registry.register(BuiltInRegistries.ITEM, id, PORTAL_ITEM);
+        Registry.register(BuiltInRegistries.BLOCK, frameId, FRAME_BLOCK);
+        Registry.register(BuiltInRegistries.ITEM, frameId, FRAME_ITEM);
         PortalBlockEntities.initialize();
         PortalManager.initialize();
 
-        ItemGroupEvents.modifyEntriesEvent(ItemGroups.FUNCTIONAL).register(entries -> entries.add(FRAME_ITEM));
+        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.FUNCTIONAL_BLOCKS).register(entries -> entries.accept(FRAME_ITEM));
     }
 }

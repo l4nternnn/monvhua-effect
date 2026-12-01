@@ -1,23 +1,23 @@
 package com.kuilunfuzhe.monvhua.mixin;
 
 import com.kuilunfuzhe.monvhua.features.gravity.InvertedSupportWorldView;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.BlockView;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.state.BlockBehaviour;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
-@Mixin(AbstractBlock.AbstractBlockState.class)
+@Mixin(BlockBehaviour.BlockStateBase.class)
 public abstract class InvertedSupportSideShapeMixin {
     @ModifyVariable(
-            method = "isSideSolid",
+            method = "isFaceSturdy(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;Lnet/minecraft/world/level/block/SupportType;)Z",
             at = @At("HEAD"),
             argsOnly = true,
             ordinal = 0
     )
-    private Direction monvhua$flipInvertedSupportSide(Direction direction, BlockView world, BlockPos pos) {
+    private Direction monvhua$flipInvertedSupportSide(Direction direction, BlockGetter world, BlockPos pos) {
         return InvertedSupportWorldView.flipDirection(world, direction);
     }
 }

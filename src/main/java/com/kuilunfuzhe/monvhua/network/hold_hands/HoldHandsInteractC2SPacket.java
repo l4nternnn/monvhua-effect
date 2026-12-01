@@ -1,18 +1,18 @@
 package com.kuilunfuzhe.monvhua.network.hold_hands;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.codec.PacketCodecs;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
-public record HoldHandsInteractC2SPacket(int entityId) implements CustomPayload {
-    public static final CustomPayload.Id<HoldHandsInteractC2SPacket> ID =
-            new CustomPayload.Id<>(Identifier.of("monvhua", "hold_hands_interact"));
+public record HoldHandsInteractC2SPacket(int entityId) implements CustomPacketPayload {
+    public static final CustomPacketPayload.Type<HoldHandsInteractC2SPacket> ID =
+            new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "hold_hands_interact"));
 
-    public static final PacketCodec<RegistryByteBuf, HoldHandsInteractC2SPacket> CODEC =
-            PacketCodec.tuple(PacketCodecs.INTEGER, HoldHandsInteractC2SPacket::entityId, HoldHandsInteractC2SPacket::new);
+    public static final StreamCodec<RegistryFriendlyByteBuf, HoldHandsInteractC2SPacket> CODEC =
+            StreamCodec.composite(ByteBufCodecs.INT, HoldHandsInteractC2SPacket::entityId, HoldHandsInteractC2SPacket::new);
 
     private static boolean registered;
 
@@ -24,7 +24,7 @@ public record HoldHandsInteractC2SPacket(int entityId) implements CustomPayload 
     }
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 }

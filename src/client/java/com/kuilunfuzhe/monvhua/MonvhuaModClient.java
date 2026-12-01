@@ -57,7 +57,7 @@ import com.kuilunfuzhe.monvhua.network.openback.PlaceCarriedEntityPayload;
 import com.kuilunfuzhe.monvhua.register.BodyBlockModelRegister;
 import com.kuilunfuzhe.monvhua.register.ClientPacketHandler;
 import com.kuilunfuzhe.monvhua.register.imitate.ImitateClientPacketHandler;
-import com.kuilunfuzhe.monvhua.renderer.bodypose.skeletal.BodyPoseSkeletalPreviewRenderer;
+import com.kuilunfuzhe.monvhua.features.bodypose.render.skeletal.BodyPoseSkeletalPreviewRenderer;
 import com.kuilunfuzhe.monvhua.renderer.commandpanel.CommandPanelItemRenderer;
 import com.kuilunfuzhe.monvhua.client.commandpanel.CommandPanelItemUiState;
 import com.kuilunfuzhe.monvhua.screen.ModScreenHandlers;
@@ -72,18 +72,18 @@ import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
-import net.minecraft.client.gui.screen.ingame.HandledScreens;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.decoration.ArmorStandEntity;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.resource.ResourceType;
-import net.minecraft.text.Text;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Hand;
-import net.minecraft.util.Identifier;
 import com.kuilunfuzhe.monvhua.gui.hud.EnergyHud;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.gui.screens.MenuScreens;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ArmorStand;
 
 /**
  * 模组客户端入口，负责所有客户端初始化逻辑。
@@ -115,18 +115,18 @@ public class MonvhuaModClient implements ClientModInitializer {
         com.kuilunfuzhe.monvhua.features.forensics.cards.ClueCardClient.initialize();
         com.kuilunfuzhe.monvhua.features.daynight.DayNightClient.initialize();
         UseItemCallback.EVENT.register((player, world, hand) -> {
-            if (world.isClient() && player.getStackInHand(hand).isOf(CommandPanelItems.COMMAND_PANEL)) {
-                if (hand == Hand.MAIN_HAND && player.isSneaking()) {
+            if (world.isClientSide() && player.getItemInHand(hand).is(CommandPanelItems.COMMAND_PANEL)) {
+                if (hand == InteractionHand.MAIN_HAND && player.isShiftKeyDown()) {
                     CommandPanelItemUiState.toggle();
                     CommandPanelItemUiState.trigger(player, "press");
-                    return ActionResult.CONSUME;
+                    return InteractionResult.CONSUME;
                 }
-                net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
+                net.minecraft.client.Minecraft client = net.minecraft.client.Minecraft.getInstance();
                 if (com.kuilunfuzhe.monvhua.gui.commandpanel.CommandPanelSyncManager.pending() != null) client.setScreen(new com.kuilunfuzhe.monvhua.gui.commandpanel.CommandPanelSyncConfirmScreen());
                 else client.setScreen(new com.kuilunfuzhe.monvhua.gui.commandpanel.CommandPanelScreen());
-                return ActionResult.CONSUME;
+                return InteractionResult.CONSUME;
             }
-            return ActionResult.PASS;
+            return InteractionResult.PASS;
         });
 
         BlockHoleClient.register();
@@ -216,66 +216,66 @@ public class MonvhuaModClient implements ClientModInitializer {
         // ===== 6. 攻击锚点装甲架 =====
         // 当玩家攻击名为 "clairvoyance_evil_eyes" 的盔甲架时，发送锚点破坏包
         AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
-            if (entity instanceof ArmorStandEntity armorStand) {
-                Text name = armorStand.getCustomName();
+            if (entity instanceof ArmorStand armorStand) {
+                Component name = armorStand.getCustomName();
                 if (name != null && name.getString().equals("clairvoyance_evil_eyes")) {
-                    SafeClientNetworking.send(new AnchorDestroyC2S(armorStand.getUuid()));
-                    player.swingHand(hand); // 客户端侧挥手动效
-                    player.sendMessage(Text.literal("§a锚点已破坏"), true);
-                    return ActionResult.FAIL; // 取消原攻击逻辑
+                    SafeClientNetworking.send(new AnchorDestroyC2S(armorStand.getUUID()));
+                    player.swing(hand); // 客户端侧挥手动效
+                    player.displayClientMessage(Component.literal("§a锚点已破坏"), true);
+                    return InteractionResult.FAIL; // 取消原攻击逻辑
                 }
             }
-            return ActionResult.PASS;
+            return InteractionResult.PASS;
         });
 
         // ===== 6. 注册自定义屏幕 =====
         // 他人背包屏幕
-        HandledScreens.register(MonvhuaMod.OTHER_INVENTORY_HANDLER, OtherPlayerInventoryScreen::new);
+        MenuScreens.register(MonvhuaMod.OTHER_INVENTORY_HANDLER, OtherPlayerInventoryScreen::new);
 
         // ===== 7. 搬运实体交互事件 =====
         // 潜行 + 空手右键方块：放置搬运中的实体
         UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
-            if (player instanceof ClientPlayerEntity clientPlayer && clientPlayer.isSneaking() &&
-                    clientPlayer.getMainHandStack().isEmpty() && clientPlayer.getOffHandStack().isEmpty()) {
+            if (player instanceof LocalPlayer clientPlayer && clientPlayer.isShiftKeyDown() &&
+                    clientPlayer.getMainHandItem().isEmpty() && clientPlayer.getOffhandItem().isEmpty()) {
                 SafeClientNetworking.send(new PlaceCarriedEntityPayload());
-                return ActionResult.SUCCESS;
+                return InteractionResult.SUCCESS;
             }
-            return ActionResult.PASS;
+            return InteractionResult.PASS;
         });
 
         // 主手空手使用物品：放置搬运中的实体
         UseItemCallback.EVENT.register((player, world, hand) -> {
-            if (player instanceof ClientPlayerEntity clientPlayer && hand == Hand.MAIN_HAND) {
-                if (clientPlayer.getMainHandStack().isEmpty() && clientPlayer.getOffHandStack().isEmpty()) {
+            if (player instanceof LocalPlayer clientPlayer && hand == InteractionHand.MAIN_HAND) {
+                if (clientPlayer.getMainHandItem().isEmpty() && clientPlayer.getOffhandItem().isEmpty()) {
                     SafeClientNetworking.send(new PlaceCarriedEntityPayload());
                 }
             }
-            return ActionResult.PASS;
+            return InteractionResult.PASS;
         });
 
         // 空手右键生物：抓取实体开始搬运
         UseEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
-            if (player instanceof ClientPlayerEntity clientPlayer &&
-                    clientPlayer.isSneaking() &&
-                    clientPlayer.getMainHandStack().isEmpty() && clientPlayer.getOffHandStack().isEmpty()) {
+            if (player instanceof LocalPlayer clientPlayer &&
+                    clientPlayer.isShiftKeyDown() &&
+                    clientPlayer.getMainHandItem().isEmpty() && clientPlayer.getOffhandItem().isEmpty()) {
                 if (entity instanceof LivingEntity) {
                     SafeClientNetworking.send(new CarryEntityPayload(entity.getId()));
-                    return ActionResult.SUCCESS;
+                    return InteractionResult.SUCCESS;
                 }
             }
-            return ActionResult.PASS;
+            return InteractionResult.PASS;
         });
 
         // 打开物品栏屏幕时：尝试放置搬运中的实体
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
-            if (screen instanceof net.minecraft.client.gui.screen.ingame.InventoryScreen) {
+            if (screen instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen) {
                 SafeClientNetworking.send(new PlaceCarriedEntityPayload());
             }
             ScreenEvents.afterRender(screen).register(ActionEditorFragment::renderVanillaPreview);
         });
 
         // 肢体部件屏幕
-        HandledScreens.register(ModScreenHandlers.BODY_PART_SCREEN_HANDLER, BodyPartScreen::new);
+        MenuScreens.register(ModScreenHandlers.BODY_PART_SCREEN_HANDLER, BodyPartScreen::new);
 
         // 漂浮魔法按键检测
         new java.util.Timer(true).scheduleAtFixedRate(new java.util.TimerTask() {
@@ -283,14 +283,14 @@ public class MonvhuaModClient implements ClientModInitializer {
 
             @Override
             public void run() {
-                net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
+                net.minecraft.client.Minecraft client = net.minecraft.client.Minecraft.getInstance();
                 if (client.player != null) {
                     com.kuilunfuzhe.monvhua.features.floating.floating.tick(client.player);
                     if (com.kuilunfuzhe.monvhua.features.floating.floating.consumeFloatingStopSync()) {
                         SafeClientNetworking.send(new FloatingPackets.ToggleC2S(false));
                     }
 
-                    boolean jumpPressed = client.options.jumpKey.isPressed();
+                    boolean jumpPressed = client.options.keyJump.isDown();
                     if (jumpPressed && !lastJumpPressed) {
                         Boolean active = com.kuilunfuzhe.monvhua.features.floating.floating.onPlayerJump(client.player);
                         if (active != null) {
@@ -328,14 +328,14 @@ public class MonvhuaModClient implements ClientModInitializer {
     }  // ← onInitializeClient 方法结束
 
     private static void registerSkeletalModelResourceReload() {
-        ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {
+        ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {
             @Override
-            public Identifier getFabricId() {
-                return Identifier.of(MonvhuaMod.MOD_ID, "skeletal_model_cache");
+            public ResourceLocation getFabricId() {
+                return ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "skeletal_model_cache");
             }
 
             @Override
-            public void reload(ResourceManager manager) {
+            public void onResourceManagerReload(ResourceManager manager) {
                 BodyPoseSkeletalPreviewRenderer.clearCache();
             }
         });

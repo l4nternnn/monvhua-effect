@@ -1,28 +1,28 @@
 package com.kuilunfuzhe.monvhua.network.commandpanel;
 
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
 /** Display-only snapshot of the recipient, never a panel configuration upload. */
 public record PanelStatusS2C(long sessionId, int requestSeq, String roleTag, boolean hasTarget, String tags, String username, boolean hasScore, int score,
         float health, float maximum, float absorption, boolean dead, String heartType,
-        boolean hardcore, boolean regenerating) implements CustomPayload {
+        boolean hardcore, boolean regenerating) implements CustomPacketPayload {
     private static boolean registered;
-    public static final Id<PanelStatusS2C> ID = new Id<>(Identifier.of("monvhua", "panel_status"));
-    public static final PacketCodec<RegistryByteBuf, PanelStatusS2C> CODEC = PacketCodec.of(
+    public static final Type<PanelStatusS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "panel_status"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, PanelStatusS2C> CODEC = StreamCodec.ofMember(
         (p, b) -> {
-            b.writeVarLong(p.sessionId); b.writeVarInt(p.requestSeq); b.writeString(p.roleTag, 64); b.writeBoolean(p.hasTarget); b.writeString(p.tags, 8192); b.writeString(p.username, 64);
+            b.writeVarLong(p.sessionId); b.writeVarInt(p.requestSeq); b.writeUtf(p.roleTag, 64); b.writeBoolean(p.hasTarget); b.writeUtf(p.tags, 8192); b.writeUtf(p.username, 64);
             b.writeBoolean(p.hasScore); b.writeInt(p.score);
             b.writeFloat(p.health); b.writeFloat(p.maximum); b.writeFloat(p.absorption);
-            b.writeBoolean(p.dead); b.writeString(p.heartType, 32);
+            b.writeBoolean(p.dead); b.writeUtf(p.heartType, 32);
             b.writeBoolean(p.hardcore); b.writeBoolean(p.regenerating);
-        }, b -> new PanelStatusS2C(b.readVarLong(), b.readVarInt(), b.readString(64), b.readBoolean(), b.readString(8192), b.readString(64), b.readBoolean(),
+        }, b -> new PanelStatusS2C(b.readVarLong(), b.readVarInt(), b.readUtf(64), b.readBoolean(), b.readUtf(8192), b.readUtf(64), b.readBoolean(),
             b.readInt(), b.readFloat(), b.readFloat(), b.readFloat(), b.readBoolean(),
-            b.readString(32), b.readBoolean(), b.readBoolean()));
-    @Override public Id<? extends CustomPayload> getId() { return ID; }
+            b.readUtf(32), b.readBoolean(), b.readBoolean()));
+    @Override public Type<? extends CustomPacketPayload> type() { return ID; }
 
     public static void register() {
         if (!registered) {

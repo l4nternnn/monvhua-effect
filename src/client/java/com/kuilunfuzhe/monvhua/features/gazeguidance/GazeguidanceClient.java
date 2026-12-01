@@ -8,16 +8,15 @@ import com.kuilunfuzhe.monvhua.features.possession.PossessionClient;
 import com.kuilunfuzhe.monvhua.item.gazeguidance.ModItems;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.toast.SystemToast;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.toasts.SystemToast;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
@@ -29,7 +28,7 @@ import java.util.List;
  * 并提供射线目标实体获取工具方法。
  */
 public class GazeguidanceClient {
-	private static KeyBinding stageConfigKey;
+	private static KeyMapping stageConfigKey;
 	/** 上一tick右键状态，用于上升沿检测 */
 	private static boolean lastRightClickState = false;
 	private static boolean lastPossessionState = false;
@@ -45,7 +44,7 @@ public class GazeguidanceClient {
 	private static int currentMaxMarks = 0;
 	private static List<MarkedName> currentMarkedNames = List.of();
 
-	private record MarkedName(Text text, String plain) {
+	private record MarkedName(Component text, String plain) {
 	}
 
 	/**
@@ -93,18 +92,18 @@ public class GazeguidanceClient {
 		currentMaxMarks = maxMarks;
 		if (stage != currentStrength) {
 			currentStrength = stage;
-			MinecraftClient client = MinecraftClient.getInstance();
-			if (client.player != null && client.player.getMainHandStack().getItem() == ModItems.MAGIC_STICK) {
+			Minecraft client = Minecraft.getInstance();
+			if (client.player != null && client.player.getMainHandItem().getItem() == ModItems.MAGIC_STICK) {
 				showStageToast(stage, currentMarkCount, maxMarks);
 			}
 		}
 	}
 
 	private static void showStageToast(int stage, int markCount, int maxMarks) {
-		MinecraftClient client = MinecraftClient.getInstance();
-		SystemToast.show(client.getToastManager(), SystemToast.Type.NARRATOR_TOGGLE,
-				Text.literal("§6诱导"),
-				Text.literal("阶段 §a" + stage)
+		Minecraft client = Minecraft.getInstance();
+		SystemToast.addOrUpdate(client.getToastManager(), SystemToast.SystemToastId.NARRATOR_TOGGLE,
+				Component.literal("§6诱导"),
+				Component.literal("阶段 §a" + stage)
 		);
 	}
 
@@ -123,7 +122,7 @@ public class GazeguidanceClient {
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			if (client.player == null) return;
 			// 右键长按检测
-			boolean rightPressed = client.options.useKey.isPressed();
+			boolean rightPressed = client.options.keyUse.isDown();
 			boolean possessing = PossessionClient.isActive();
 			if (possessing != lastPossessionState) {
 				lastPossessionState = possessing;
@@ -131,7 +130,7 @@ public class GazeguidanceClient {
 			}
 			if (rightPressed != lastRightClickState) {
 				lastRightClickState = rightPressed;
-				ItemStack stack = client.player.getMainHandStack();
+				ItemStack stack = client.player.getMainHandItem();
 				if (stack.getItem() == ModItems.MAGIC_STICK) {
 					SafeClientNetworking.send(new RightClickActionPacket(rightPressed));
 				}
@@ -148,13 +147,13 @@ public class GazeguidanceClient {
 
 		// HUD 渲染（能量条）
 		net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register((drawContext, tickDelta) -> {
-			MinecraftClient client = MinecraftClient.getInstance();
+			Minecraft client = Minecraft.getInstance();
 			if (client.player == null) return;
-			ItemStack mainHand = client.player.getMainHandStack();
+			ItemStack mainHand = client.player.getMainHandItem();
 			if (mainHand.getItem() != ModItems.MAGIC_STICK) return;
 
-			int screenWidth = drawContext.getScaledWindowWidth();
-			int screenHeight = drawContext.getScaledWindowHeight();
+			int screenWidth = drawContext.guiWidth();
+			int screenHeight = drawContext.guiHeight();
 			int barWidth = 80;  // 能量条宽度
 			int barHeight = 5;  // 能量条高度
 			int x = (screenWidth - barWidth) / 2; // 屏幕水平居中
@@ -167,7 +166,7 @@ public class GazeguidanceClient {
 			String text = String.format("%.1f/%.0f", currentEnergy, maxEnergy);
 			int textX = x + barWidth + 5; // 文字在能量条右侧5像素
 			int textY = y - 2; // 文字在能量条上方2像素
-			drawContext.drawText(client.textRenderer, text, textX, textY, 0xFF5555, true);
+			drawContext.drawString(client.font, text, textX, textY, 0xFF5555, true);
 			renderMarkedList(drawContext, client);
 		});
 
@@ -175,9 +174,9 @@ public class GazeguidanceClient {
 //		;
 	}
 
-	private static void renderMarkedList(net.minecraft.client.gui.DrawContext drawContext, MinecraftClient client) {
+	private static void renderMarkedList(net.minecraft.client.gui.GuiGraphics drawContext, Minecraft client) {
 		int x = 10;
-		int y = Math.max(36, drawContext.getScaledWindowHeight() / 2 - 58);
+		int y = Math.max(36, drawContext.guiHeight() / 2 - 58);
 		int width = 140;
 		int rowHeight = 11;
 		int visibleRows = Math.max(1, Math.min(currentMarkedNames.size(), 8));
@@ -191,22 +190,22 @@ public class GazeguidanceClient {
 		drawContext.fill(x + width - 1, y, x + width, y + height, 0xFF66BFFF);
 
 		String title = "诱导标记 " + currentMarkCount + "/" + currentMaxMarks;
-		drawContext.drawText(client.textRenderer, title, x + 6, y + 6, 0xFFFFFF, true);
+		drawContext.drawString(client.font, title, x + 6, y + 6, 0xFFFFFF, true);
 		if (currentMarkedNames.isEmpty()) {
-			drawContext.drawText(client.textRenderer, "无标记", x + 8, y + 20, 0xFFAAAAAA, true);
+			drawContext.drawString(client.font, "无标记", x + 8, y + 20, 0xFFAAAAAA, true);
 			return;
 		}
 		for (int i = 0; i < visibleRows; i++) {
 			MarkedName name = currentMarkedNames.get(i);
 			String prefix = (i + 1) + ". ";
 			int rowY = y + 20 + i * rowHeight;
-			drawContext.drawText(client.textRenderer, prefix, x + 8, rowY, 0xFFEAF6FF, true);
-			int nameX = x + 8 + client.textRenderer.getWidth(prefix);
-			Text nameText = name.text();
-			if (client.textRenderer.getWidth(nameText) > width - 26) {
-				nameText = Text.literal(client.textRenderer.trimToWidth(name.plain(), width - 34) + "...").formatted(net.minecraft.util.Formatting.LIGHT_PURPLE);
+			drawContext.drawString(client.font, prefix, x + 8, rowY, 0xFFEAF6FF, true);
+			int nameX = x + 8 + client.font.width(prefix);
+			Component nameText = name.text();
+			if (client.font.width(nameText) > width - 26) {
+				nameText = Component.literal(client.font.plainSubstrByWidth(name.plain(), width - 34) + "...").withStyle(net.minecraft.ChatFormatting.LIGHT_PURPLE);
 			}
-			drawContext.drawText(client.textRenderer, nameText, nameX, rowY, 0xFFEAF6FF, true);
+			drawContext.drawString(client.font, nameText, nameX, rowY, 0xFFEAF6FF, true);
 		}
 	}
 
@@ -218,19 +217,19 @@ public class GazeguidanceClient {
 		 * @param maxRange 最大检测距离
 		 * @return 最近的活体实体，未命中则返回null
 		 */
-		public static Entity getTargetEntity(MinecraftClient client, double maxRange) {
-		if (client.player == null || client.world == null) return null;
-		Vec3d start = client.player.getEyePos();
-		Vec3d direction = client.player.getRotationVec(1.0f);
-		Vec3d end = start.add(direction.multiply(maxRange));
-		Box searchBox = client.player.getBoundingBox().stretch(direction.multiply(maxRange)).expand(1.0);
+		public static Entity getTargetEntity(Minecraft client, double maxRange) {
+		if (client.player == null || client.level == null) return null;
+		Vec3 start = client.player.getEyePosition();
+		Vec3 direction = client.player.getViewVector(1.0f);
+		Vec3 end = start.add(direction.scale(maxRange));
+		AABB searchBox = client.player.getBoundingBox().expandTowards(direction.scale(maxRange)).inflate(1.0);
 		Entity closest = null;
 		double closestDistSq = maxRange * maxRange;
-		for (Entity entity : client.world.getOtherEntities(client.player, searchBox,
+		for (Entity entity : client.level.getEntities(client.player, searchBox,
 				e -> e instanceof LivingEntity && e.isAlive())) {
-			Vec3d hitPos = entity.getBoundingBox().raycast(start, end).orElse(null);
+			Vec3 hitPos = entity.getBoundingBox().clip(start, end).orElse(null);
 			if (hitPos != null) {
-				double distSq = start.squaredDistanceTo(hitPos);
+				double distSq = start.distanceToSqr(hitPos);
 				if (distSq < closestDistSq) {
 					closestDistSq = distSq;
 					closest = entity;

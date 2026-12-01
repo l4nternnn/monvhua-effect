@@ -5,7 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
-import com.kuilunfuzhe.monvhua.WitchRole;
+import com.kuilunfuzhe.monvhua.features.witchcraft.WitchRole;
 import com.kuilunfuzhe.monvhua.network.hot_backpack_save.HotBackpackPackets;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.LongArgumentType;
@@ -17,25 +17,24 @@ import com.mojang.serialization.JsonOps;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.entity.effect.StatusEffect;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.scoreboard.Scoreboard;
-import net.minecraft.scoreboard.ScoreboardObjective;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.command.CommandManager;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.WorldSavePath;
-import net.minecraft.world.GameMode;
-
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.Scoreboard;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
@@ -90,31 +89,31 @@ public final class HotBackpackSaveFeature {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             activeServer = server;
             load(server);
-            ServerPlayerEntity player = handler.getPlayer();
-            PlayerRecord record = store.records.get(player.getUuid().toString());
+            ServerPlayer player = handler.getPlayer();
+            PlayerRecord record = store.records.get(player.getUUID().toString());
             if (record != null) {
                 record.name = player.getName().getString();
                 record.online = true;
                 record.roleTag = firstRoleTag(player);
             }
-            Snapshot pending = store.pendingApply.remove(player.getUuid().toString());
+            Snapshot pending = store.pendingApply.remove(player.getUUID().toString());
             if (pending != null) {
                 applySnapshotToOnlinePlayer(player, pending, true);
-                player.sendMessage(Text.literal("§a已应用离线期间等待的玩家存档"), true);
+                player.displayClientMessage(Component.literal("§a已应用离线期间等待的玩家存档"), true);
             }
             save(server);
             syncTo(player);
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
-            ServerPlayerEntity player = handler.getPlayer();
-            PlayerRecord record = store.records.get(player.getUuid().toString());
+            ServerPlayer player = handler.getPlayer();
+            PlayerRecord record = store.records.get(player.getUUID().toString());
             if (record != null) {
                 record.online = false;
                 save(server);
             }
         });
         ServerLivingEntityEvents.ALLOW_DEATH.register((entity, source, damageAmount) -> {
-            if (!(entity instanceof ServerPlayerEntity player) || !hasSpecialSaveTag(player)) {
+            if (!(entity instanceof ServerPlayer player) || !hasSpecialSaveTag(player)) {
                 return true;
             }
             MinecraftServer server = player.getServer();
@@ -125,32 +124,32 @@ public final class HotBackpackSaveFeature {
             death.health = 1.0F;
             addSnapshot(player, death);
             save(server);
-            player.clearStatusEffects();
+            player.removeAllEffects();
             player.setHealth(1.0F);
-            player.sendMessage(Text.literal("已自动保存死亡前状态，已在原地复活。"), true);
+            player.displayClientMessage(Component.literal("已自动保存死亡前状态，已在原地复活。"), true);
             return false;
         });
         registerReceivers();
     }
 
-    public static void registerCommands(CommandDispatcher<ServerCommandSource> dispatcher, Object registryAccess, Object environment) {
-        dispatcher.register(CommandManager.literal("monvhua-player-archive-save_玩家存档保存")
-                .requires(source -> source.hasPermissionLevel(2))
+    public static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher, Object registryAccess, Object environment) {
+        dispatcher.register(Commands.literal("monvhua-player-archive-save_玩家存档保存")
+                .requires(source -> source.hasPermission(2))
                 .executes(context -> saveSpecialPlayersCommand(context.getSource())));
-        dispatcher.register(CommandManager.literal("monvhua-archive")
-                .requires(source -> source.hasPermissionLevel(2))
-                .then(CommandManager.literal("save")
-                        .then(CommandManager.argument("tag", StringArgumentType.word())
+        dispatcher.register(Commands.literal("monvhua-archive")
+                .requires(source -> source.hasPermission(2))
+                .then(Commands.literal("save")
+                        .then(Commands.argument("tag", StringArgumentType.word())
                                 .executes(context -> saveTaggedPlayers(context.getSource(), StringArgumentType.getString(context, "tag")))))
-                .then(CommandManager.literal("apply")
-                        .then(CommandManager.argument("tag", StringArgumentType.word())
+                .then(Commands.literal("apply")
+                        .then(Commands.argument("tag", StringArgumentType.word())
                                 .executes(context -> applyTaggedPlayers(context.getSource(), StringArgumentType.getString(context, "tag"), null))
-                                .then(CommandManager.argument("timestamp", LongArgumentType.longArg(0))
+                                .then(Commands.argument("timestamp", LongArgumentType.longArg(0))
                                         .suggests(HotBackpackSaveFeature::suggestBatchTimestamps)
                                         .executes(context -> applyTaggedPlayers(context.getSource(), StringArgumentType.getString(context, "tag"), LongArgumentType.getLong(context, "timestamp")))))));
     }
 
-    private static CompletableFuture<Suggestions> suggestBatchTimestamps(CommandContext<ServerCommandSource> context, SuggestionsBuilder builder) {
+    private static CompletableFuture<Suggestions> suggestBatchTimestamps(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
         String tag;
         try {
             tag = StringArgumentType.getString(context, "tag");
@@ -168,18 +167,18 @@ public final class HotBackpackSaveFeature {
             }
         }
         for (Long timestamp : timestamps) {
-            builder.suggest(String.valueOf(timestamp), Text.literal(TIME_FORMAT.format(Instant.ofEpochMilli(timestamp))));
+            builder.suggest(String.valueOf(timestamp), Component.literal(TIME_FORMAT.format(Instant.ofEpochMilli(timestamp))));
         }
         return builder.buildFuture();
     }
 
-    private static int saveTaggedPlayers(ServerCommandSource source, String tag) {
+    private static int saveTaggedPlayers(CommandSourceStack source, String tag) {
         MinecraftServer server = source.getServer();
         load(server);
         long timestamp = System.currentTimeMillis();
         int count = 0;
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-            if (!player.getCommandTags().contains(tag)) continue;
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (!player.getTags().contains(tag)) continue;
             Snapshot snapshot = capture(player, "tag-batch:" + tag);
             snapshot.timestamp = timestamp;
             addSnapshot(player, snapshot);
@@ -188,28 +187,28 @@ public final class HotBackpackSaveFeature {
         store.guardedApply.put(tag, false);
         save(server);
         int saved = count;
-        source.sendFeedback(() -> Text.literal("已为标签 " + tag + " 保存 " + saved + " 名玩家，批次时间戳：" + timestamp), true);
+        source.sendSuccess(() -> Component.literal("已为标签 " + tag + " 保存 " + saved + " 名玩家，批次时间戳：" + timestamp), true);
         return count;
     }
 
-    private static int applyTaggedPlayers(ServerCommandSource source, String tag, Long requestedTimestamp) {
+    private static int applyTaggedPlayers(CommandSourceStack source, String tag, Long requestedTimestamp) {
         MinecraftServer server = source.getServer();
         load(server);
         boolean explicitTimestamp = requestedTimestamp != null;
         if (!explicitTimestamp && Boolean.TRUE.equals(store.guardedApply.get(tag))) {
-            source.sendError(Text.literal("该标签的无时间戳覆盖已被保护；请明确输入时间戳，或先重新备份。"));
+            source.sendFailure(Component.literal("该标签的无时间戳覆盖已被保护；请明确输入时间戳，或先重新备份。"));
             return 0;
         }
         long timestamp = explicitTimestamp ? requestedTimestamp : latestBatchTimestamp(tag);
         if (timestamp < 0) {
-            source.sendError(Text.literal("没有找到标签 " + tag + " 的批次存档。"));
+            source.sendFailure(Component.literal("没有找到标签 " + tag + " 的批次存档。"));
             return 0;
         }
         int applied = 0;
         int skipped = 0;
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-            if (!player.getCommandTags().contains(tag)) continue;
-            Snapshot snapshot = findSnapshot(player.getUuid(), timestamp);
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (!player.getTags().contains(tag)) continue;
+            Snapshot snapshot = findSnapshot(player.getUUID(), timestamp);
             if (snapshot == null || !("tag-batch:" + tag).equals(snapshot.reason)) {
                 skipped++;
                 continue;
@@ -222,7 +221,7 @@ public final class HotBackpackSaveFeature {
         syncAll(server);
         int restored = applied;
         int ignored = skipped;
-        source.sendFeedback(() -> Text.literal("批量恢复完成：应用 " + restored + " 人，忽略无此批次存档的玩家 " + ignored + " 人。"), true);
+        source.sendSuccess(() -> Component.literal("批量恢复完成：应用 " + restored + " 人，忽略无此批次存档的玩家 " + ignored + " 人。"), true);
         return applied;
     }
 
@@ -239,11 +238,11 @@ public final class HotBackpackSaveFeature {
         return latest;
     }
 
-    private static int saveSpecialPlayersCommand(ServerCommandSource source) {
+    private static int saveSpecialPlayersCommand(CommandSourceStack source) {
         MinecraftServer server = source.getServer();
         load(server);
         int count = saveSpecialPlayers(server);
-        source.sendFeedback(() -> Text.literal("§a已保存 " + count + " 个 save_backpack 玩家存档"), true);
+        source.sendSuccess(() -> Component.literal("§a已保存 " + count + " 个 save_backpack 玩家存档"), true);
         return count;
     }
 
@@ -260,7 +259,7 @@ public final class HotBackpackSaveFeature {
                         return;
                     }
                     int count = saveSpecialPlayers(context.server());
-                    context.player().sendMessage(Text.literal("§a已保存 " + count + " 个 save_backpack 玩家存档"), true);
+                    context.player().displayClientMessage(Component.literal("§a已保存 " + count + " 个 save_backpack 玩家存档"), true);
                     syncAll(context.server());
                 }));
         ServerPlayNetworking.registerGlobalReceiver(HotBackpackPackets.SaveAllPlayersC2S.ID, (packet, context) ->
@@ -269,7 +268,7 @@ public final class HotBackpackSaveFeature {
                         return;
                     }
                     int count = saveAllPlayers(context.server());
-                    context.player().sendMessage(Text.literal("§a已保存 " + count + " 个当前在线玩家存档"), true);
+                    context.player().displayClientMessage(Component.literal("§a已保存 " + count + " 个当前在线玩家存档"), true);
                     syncAll(context.server());
                 }));
         ServerPlayNetworking.registerGlobalReceiver(HotBackpackPackets.ApplySnapshotC2S.ID, (packet, context) ->
@@ -280,10 +279,10 @@ public final class HotBackpackSaveFeature {
                     applySnapshot(context.server(), context.player(), packet.sourceUuid(), packet.timestamp(), packet.targetUuid());
                 }));
         ServerPlayNetworking.registerGlobalReceiver(HotBackpackPackets.ApplySnapshotToSelfC2S.ID, (packet, context) ->
-                context.server().execute(() -> applySnapshot(context.server(), context.player(), packet.sourceUuid(), packet.timestamp(), context.player().getUuid())));
+                context.server().execute(() -> applySnapshot(context.server(), context.player(), packet.sourceUuid(), packet.timestamp(), context.player().getUUID())));
         ServerPlayNetworking.registerGlobalReceiver(HotBackpackPackets.UndoApplyC2S.ID, (packet, context) ->
                 context.server().execute(() -> {
-                    if (!canManage(context.player()) && !context.player().getUuid().equals(packet.targetUuid())) {
+                    if (!canManage(context.player()) && !context.player().getUUID().equals(packet.targetUuid())) {
                         return;
                     }
                     undoApply(context.server(), context.player(), packet.targetUuid());
@@ -304,15 +303,15 @@ public final class HotBackpackSaveFeature {
                 }));
     }
 
-    private static boolean canManage(ServerPlayerEntity player) {
-        return player.hasPermissionLevel(2) || player.isCreative();
+    private static boolean canManage(ServerPlayer player) {
+        return player.hasPermissions(2) || player.isCreative();
     }
 
     private static int saveSpecialPlayers(MinecraftServer server) {
         activeServer = server;
         load(server);
         int count = 0;
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (!hasSpecialSaveTag(player)) {
                 continue;
             }
@@ -328,7 +327,7 @@ public final class HotBackpackSaveFeature {
         activeServer = server;
         load(server);
         int count = 0;
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             addSnapshot(player, "all-player-save");
             count++;
         }
@@ -336,18 +335,18 @@ public final class HotBackpackSaveFeature {
         return count;
     }
 
-    private static boolean hasSpecialSaveTag(ServerPlayerEntity player) {
-        return player.getCommandTags().contains(SPECIAL_SAVE_TAG);
+    private static boolean hasSpecialSaveTag(ServerPlayer player) {
+        return player.getTags().contains(SPECIAL_SAVE_TAG);
     }
 
-    private static void addSnapshot(ServerPlayerEntity player, String reason) {
+    private static void addSnapshot(ServerPlayer player, String reason) {
         Snapshot snapshot = capture(player, reason);
         addSnapshot(player, snapshot);
     }
 
-    private static void addSnapshot(ServerPlayerEntity player, Snapshot snapshot) {
-        PlayerRecord record = store.records.computeIfAbsent(player.getUuid().toString(), ignored -> new PlayerRecord());
-        record.uuid = player.getUuid().toString();
+    private static void addSnapshot(ServerPlayer player, Snapshot snapshot) {
+        PlayerRecord record = store.records.computeIfAbsent(player.getUUID().toString(), ignored -> new PlayerRecord());
+        record.uuid = player.getUUID().toString();
         record.name = player.getName().getString();
         record.roleTag = snapshot.roleTag;
         record.online = true;
@@ -361,15 +360,15 @@ public final class HotBackpackSaveFeature {
         }
     }
 
-    private static void addUndoableSnapshot(ServerPlayerEntity player, String action) {
+    private static void addUndoableSnapshot(ServerPlayer player, String action) {
         Snapshot snapshot = capture(player, UNDOABLE_REASON_PREFIX + action);
-        store.undo.put(player.getUuid().toString(), snapshot);
+        store.undo.put(player.getUUID().toString(), snapshot);
         addSnapshot(player, snapshot);
     }
 
-    private static Snapshot capture(ServerPlayerEntity player, String reason) {
+    private static Snapshot capture(ServerPlayer player, String reason) {
         Snapshot snapshot = new Snapshot();
-        snapshot.uuid = player.getUuid().toString();
+        snapshot.uuid = player.getUUID().toString();
         snapshot.name = player.getName().getString();
         snapshot.timestamp = System.currentTimeMillis();
         snapshot.reason = reason;
@@ -378,53 +377,53 @@ public final class HotBackpackSaveFeature {
         for (int i = 0; i < INVENTORY_SLOT_COUNT; i++) {
             snapshot.items.add(itemToJson(slotStack(player, i)));
         }
-        snapshot.tags = new ArrayList<>(player.getCommandTags());
+        snapshot.tags = new ArrayList<>(player.getTags());
         snapshot.scoreboard = scoreboardValues(player);
         snapshot.effects = statusEffects(player);
         snapshot.health = player.getHealth();
         snapshot.absorption = player.getAbsorptionAmount();
-        snapshot.food = player.getHungerManager().getFoodLevel();
-        snapshot.saturation = player.getHungerManager().getSaturationLevel();
+        snapshot.food = player.getFoodData().getFoodLevel();
+        snapshot.saturation = player.getFoodData().getSaturationLevel();
         snapshot.experienceLevel = player.experienceLevel;
         snapshot.experienceProgress = player.experienceProgress;
         snapshot.totalExperience = player.totalExperience;
         snapshot.selectedSlot = player.getInventory().getSelectedSlot();
-        snapshot.gameMode = player.interactionManager.getGameMode().name();
-        snapshot.dimension = player.getWorld().getRegistryKey().getValue().toString();
+        snapshot.gameMode = player.gameMode.getGameModeForPlayer().name();
+        snapshot.dimension = player.level().dimension().location().toString();
         snapshot.x = player.getX();
         snapshot.y = player.getY();
         snapshot.z = player.getZ();
-        snapshot.yaw = player.getYaw();
-        snapshot.pitch = player.getPitch();
+        snapshot.yaw = player.getYRot();
+        snapshot.pitch = player.getXRot();
         return snapshot;
     }
 
-    private static ItemStack slotStack(ServerPlayerEntity player, int slot) {
+    private static ItemStack slotStack(ServerPlayer player, int slot) {
         if (slot >= 0 && slot < 36) {
-            return player.getInventory().getStack(slot);
+            return player.getInventory().getItem(slot);
         }
         return switch (slot) {
-            case 36 -> player.getEquippedStack(EquipmentSlot.FEET);
-            case 37 -> player.getEquippedStack(EquipmentSlot.LEGS);
-            case 38 -> player.getEquippedStack(EquipmentSlot.CHEST);
-            case 39 -> player.getEquippedStack(EquipmentSlot.HEAD);
-            case 40 -> player.getEquippedStack(EquipmentSlot.OFFHAND);
+            case 36 -> player.getItemBySlot(EquipmentSlot.FEET);
+            case 37 -> player.getItemBySlot(EquipmentSlot.LEGS);
+            case 38 -> player.getItemBySlot(EquipmentSlot.CHEST);
+            case 39 -> player.getItemBySlot(EquipmentSlot.HEAD);
+            case 40 -> player.getItemBySlot(EquipmentSlot.OFFHAND);
             default -> ItemStack.EMPTY;
         };
     }
 
-    private static void setSlotStack(ServerPlayerEntity player, int slot, ItemStack stack) {
+    private static void setSlotStack(ServerPlayer player, int slot, ItemStack stack) {
         ItemStack copy = stack == null ? ItemStack.EMPTY : stack.copy();
         if (slot >= 0 && slot < 36) {
-            player.getInventory().setStack(slot, copy);
+            player.getInventory().setItem(slot, copy);
             return;
         }
         switch (slot) {
-            case 36 -> player.equipStack(EquipmentSlot.FEET, copy);
-            case 37 -> player.equipStack(EquipmentSlot.LEGS, copy);
-            case 38 -> player.equipStack(EquipmentSlot.CHEST, copy);
-            case 39 -> player.equipStack(EquipmentSlot.HEAD, copy);
-            case 40 -> player.equipStack(EquipmentSlot.OFFHAND, copy);
+            case 36 -> player.setItemSlot(EquipmentSlot.FEET, copy);
+            case 37 -> player.setItemSlot(EquipmentSlot.LEGS, copy);
+            case 38 -> player.setItemSlot(EquipmentSlot.CHEST, copy);
+            case 39 -> player.setItemSlot(EquipmentSlot.HEAD, copy);
+            case 40 -> player.setItemSlot(EquipmentSlot.OFFHAND, copy);
             default -> {
             }
         }
@@ -454,23 +453,23 @@ public final class HotBackpackSaveFeature {
         }
     }
 
-    private static Map<String, Integer> scoreboardValues(ServerPlayerEntity player) {
+    private static Map<String, Integer> scoreboardValues(ServerPlayer player) {
         Map<String, Integer> values = new LinkedHashMap<>();
         Scoreboard scoreboard = player.getScoreboard();
-        for (ScoreboardObjective objective : scoreboard.getObjectives()) {
-            var score = scoreboard.getScore(player, objective);
+        for (Objective objective : scoreboard.getObjectives()) {
+            var score = scoreboard.getPlayerScoreInfo(player, objective);
             if (score != null) {
-                values.put(objective.getName(), score.getScore());
+                values.put(objective.getName(), score.value());
             }
         }
         return values;
     }
 
-    private static List<EffectRecord> statusEffects(ServerPlayerEntity player) {
+    private static List<EffectRecord> statusEffects(ServerPlayer player) {
         List<EffectRecord> effects = new ArrayList<>();
-        Collection<StatusEffectInstance> active = player.getActiveStatusEffects().values();
-        for (StatusEffectInstance effect : active) {
-            Identifier id = Registries.STATUS_EFFECT.getId(effect.getEffectType().value());
+        Collection<MobEffectInstance> active = player.getActiveEffectsMap().values();
+        for (MobEffectInstance effect : active) {
+            ResourceLocation id = BuiltInRegistries.MOB_EFFECT.getKey(effect.getEffect().value());
             if (id == null) {
                 continue;
             }
@@ -479,33 +478,33 @@ public final class HotBackpackSaveFeature {
             record.duration = effect.getDuration();
             record.amplifier = effect.getAmplifier();
             record.ambient = effect.isAmbient();
-            record.showParticles = effect.shouldShowParticles();
-            record.showIcon = effect.shouldShowIcon();
+            record.showParticles = effect.isVisible();
+            record.showIcon = effect.showIcon();
             effects.add(record);
         }
         return effects;
     }
 
-    private static String firstRoleTag(ServerPlayerEntity player) {
+    private static String firstRoleTag(ServerPlayer player) {
         for (String tag : ROLE_TAGS) {
-            if (player.getCommandTags().contains(tag)) {
+            if (player.getTags().contains(tag)) {
                 return tag;
             }
         }
         return null;
     }
 
-    private static void applySnapshot(MinecraftServer server, ServerPlayerEntity actor, UUID sourceUuid, long timestamp, UUID targetUuid) {
+    private static void applySnapshot(MinecraftServer server, ServerPlayer actor, UUID sourceUuid, long timestamp, UUID targetUuid) {
         load(server);
         Snapshot snapshot = findSnapshot(sourceUuid, timestamp);
         if (snapshot == null) {
-            actor.sendMessage(Text.literal("§c没有找到对应时间的玩家存档"), true);
+            actor.displayClientMessage(Component.literal("§c没有找到对应时间的玩家存档"), true);
             return;
         }
-        ServerPlayerEntity target = server.getPlayerManager().getPlayer(targetUuid);
+        ServerPlayer target = server.getPlayerList().getPlayer(targetUuid);
         if (target != null) {
             applySnapshotToOnlinePlayer(target, snapshot, true);
-            actor.sendMessage(Text.literal("§a已应用玩家存档到 " + target.getName().getString()), true);
+            actor.displayClientMessage(Component.literal("§a已应用玩家存档到 " + target.getName().getString()), true);
         } else {
             store.pendingApply.put(targetUuid.toString(), copySnapshot(snapshot));
             PlayerRecord record = store.records.computeIfAbsent(targetUuid.toString(), ignored -> new PlayerRecord());
@@ -514,13 +513,13 @@ public final class HotBackpackSaveFeature {
                 record.name = "离线玩家 " + shortUuid(targetUuid);
             }
             record.online = false;
-            actor.sendMessage(Text.literal("§e目标离线，已设置为下次上线应用"), true);
+            actor.displayClientMessage(Component.literal("§e目标离线，已设置为下次上线应用"), true);
         }
         save(server);
         syncAll(server);
     }
 
-    private static void applySnapshotToOnlinePlayer(ServerPlayerEntity target, Snapshot snapshot, boolean pushUndo) {
+    private static void applySnapshotToOnlinePlayer(ServerPlayer target, Snapshot snapshot, boolean pushUndo) {
         if (pushUndo) {
             addUndoableSnapshot(target, "apply-snapshot");
         }
@@ -528,17 +527,17 @@ public final class HotBackpackSaveFeature {
             String json = i < snapshot.items.size() ? snapshot.items.get(i) : "";
             setSlotStack(target, i, itemFromJson(json));
         }
-        target.getInventory().markDirty();
+        target.getInventory().setChanged();
 
-        for (String tag : new ArrayList<>(target.getCommandTags())) {
+        for (String tag : new ArrayList<>(target.getTags())) {
             if (ROLE_TAGS.contains(tag) || (snapshot.tags != null && !snapshot.tags.contains(tag))) {
-                target.removeCommandTag(tag);
+                target.removeTag(tag);
             }
         }
         if (snapshot.tags != null) {
             for (String tag : snapshot.tags) {
                 if (tag != null && !tag.isBlank()) {
-                    target.addCommandTag(tag);
+                    target.addTag(tag);
                 }
             }
         }
@@ -546,22 +545,22 @@ public final class HotBackpackSaveFeature {
         Scoreboard scoreboard = target.getScoreboard();
         if (snapshot.scoreboard != null) {
             for (Map.Entry<String, Integer> entry : snapshot.scoreboard.entrySet()) {
-                ScoreboardObjective objective = scoreboard.getNullableObjective(entry.getKey());
+                Objective objective = scoreboard.getObjective(entry.getKey());
                 if (objective != null) {
-                    scoreboard.getOrCreateScore(target, objective).setScore(entry.getValue());
+                    scoreboard.getOrCreatePlayerScore(target, objective).set(entry.getValue());
                 }
             }
         }
 
-        target.clearStatusEffects();
+        target.removeAllEffects();
         if (snapshot.effects != null) {
             for (EffectRecord record : snapshot.effects) {
-                Identifier id = Identifier.tryParse(record.id);
+                ResourceLocation id = ResourceLocation.tryParse(record.id);
                 if (id == null) {
                     continue;
                 }
-                Optional<RegistryEntry.Reference<StatusEffect>> entry = Registries.STATUS_EFFECT.getEntry(id);
-                entry.ifPresent(effect -> target.addStatusEffect(new StatusEffectInstance(
+                Optional<Holder.Reference<MobEffect>> entry = BuiltInRegistries.MOB_EFFECT.get(id);
+                entry.ifPresent(effect -> target.addEffect(new MobEffectInstance(
                         effect,
                         Math.max(1, record.duration),
                         Math.max(0, record.amplifier),
@@ -574,35 +573,35 @@ public final class HotBackpackSaveFeature {
 
         target.setHealth(Math.clamp(snapshot.health, 1.0F, target.getMaxHealth()));
         target.setAbsorptionAmount(Math.max(0.0F, snapshot.absorption));
-        target.getHungerManager().setFoodLevel(Math.clamp(snapshot.food, 0, 20));
-        target.getHungerManager().setSaturationLevel(Math.max(0.0F, snapshot.saturation));
+        target.getFoodData().setFoodLevel(Math.clamp(snapshot.food, 0, 20));
+        target.getFoodData().setSaturation(Math.max(0.0F, snapshot.saturation));
         target.experienceLevel = Math.max(0, snapshot.experienceLevel);
         target.experienceProgress = Math.clamp(snapshot.experienceProgress, 0.0F, 1.0F);
         target.totalExperience = Math.max(0, snapshot.totalExperience);
-        GameMode mode = gameMode(snapshot.gameMode);
+        GameType mode = gameMode(snapshot.gameMode);
         if (mode != null) {
-            target.changeGameMode(mode);
+            target.setGameMode(mode);
         }
-        Identifier dimension = Identifier.tryParse(snapshot.dimension);
+        ResourceLocation dimension = ResourceLocation.tryParse(snapshot.dimension);
         if (dimension != null) {
-            var world = target.getServer().getWorld(RegistryKey.of(RegistryKeys.WORLD, dimension));
+            var world = target.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, dimension));
             if (world != null) {
-                target.teleport(world, snapshot.x, snapshot.y, snapshot.z, Set.of(), snapshot.yaw, snapshot.pitch, false);
+                target.teleportTo(world, snapshot.x, snapshot.y, snapshot.z, Set.of(), snapshot.yaw, snapshot.pitch, false);
             }
         }
 
-        PlayerRecord targetRecord = store.records.computeIfAbsent(target.getUuid().toString(), ignored -> new PlayerRecord());
-        targetRecord.uuid = target.getUuid().toString();
+        PlayerRecord targetRecord = store.records.computeIfAbsent(target.getUUID().toString(), ignored -> new PlayerRecord());
+        targetRecord.uuid = target.getUUID().toString();
         targetRecord.name = target.getName().getString();
         targetRecord.roleTag = firstRoleTag(target);
         targetRecord.online = true;
     }
 
-    private static GameMode gameMode(String name) {
+    private static GameType gameMode(String name) {
         if (name == null || name.isBlank()) {
             return null;
         }
-        for (GameMode mode : GameMode.values()) {
+        for (GameType mode : GameType.values()) {
             if (mode.name().equalsIgnoreCase(name)) {
                 return mode;
             }
@@ -610,7 +609,7 @@ public final class HotBackpackSaveFeature {
         return null;
     }
 
-    private static void undoApply(MinecraftServer server, ServerPlayerEntity actor, UUID targetUuid) {
+    private static void undoApply(MinecraftServer server, ServerPlayer actor, UUID targetUuid) {
         load(server);
         Snapshot undo = popLatestUndoableSnapshot(targetUuid.toString());
         if (undo == null) {
@@ -619,17 +618,17 @@ public final class HotBackpackSaveFeature {
             store.undo.remove(targetUuid.toString());
         }
         if (undo == null) {
-            actor.sendMessage(Text.literal("§c没有可撤回的粘贴记录"), true);
+            actor.displayClientMessage(Component.literal("§c没有可撤回的粘贴记录"), true);
             return;
         }
-        ServerPlayerEntity target = server.getPlayerManager().getPlayer(targetUuid);
+        ServerPlayer target = server.getPlayerList().getPlayer(targetUuid);
         if (target != null) {
             addUndoableSnapshot(target, "before-undo");
             applySnapshotToOnlinePlayer(target, undo, false);
-            actor.sendMessage(Text.literal("§a已撤回到粘贴前状态"), true);
+            actor.displayClientMessage(Component.literal("§a已撤回到粘贴前状态"), true);
         } else {
             store.pendingApply.put(targetUuid.toString(), undo);
-            actor.sendMessage(Text.literal("§e目标离线，已设置下次上线撤回"), true);
+            actor.displayClientMessage(Component.literal("§e目标离线，已设置下次上线撤回"), true);
         }
         save(server);
         syncAll(server);
@@ -651,14 +650,14 @@ public final class HotBackpackSaveFeature {
         return null;
     }
 
-    private static void editSnapshotSlot(MinecraftServer server, ServerPlayerEntity actor, UUID sourceUuid, long timestamp, int slot, String itemNbtJson) {
+    private static void editSnapshotSlot(MinecraftServer server, ServerPlayer actor, UUID sourceUuid, long timestamp, int slot, String itemNbtJson) {
         if (slot < 0 || slot >= INVENTORY_SLOT_COUNT) {
             return;
         }
         load(server);
         Snapshot snapshot = findSnapshot(sourceUuid, timestamp);
         if (snapshot == null) {
-            actor.sendMessage(Text.literal("§c没有找到可编辑的存档"), true);
+            actor.displayClientMessage(Component.literal("§c没有找到可编辑的存档"), true);
             return;
         }
         while (snapshot.items.size() < INVENTORY_SLOT_COUNT) {
@@ -670,15 +669,15 @@ public final class HotBackpackSaveFeature {
         syncAll(server);
     }
 
-    private static void editOwnSlot(ServerPlayerEntity player, int slot, String itemNbtJson) {
+    private static void editOwnSlot(ServerPlayer player, int slot, String itemNbtJson) {
         if (slot < 0 || slot >= INVENTORY_SLOT_COUNT) {
             return;
         }
         addUndoableSnapshot(player, "edit-own-slot:" + slot);
         setSlotStack(player, slot, itemFromJson(itemNbtJson));
-        player.getInventory().markDirty();
-        player.playerScreenHandler.sendContentUpdates();
-        player.currentScreenHandler.sendContentUpdates();
+        player.getInventory().setChanged();
+        player.inventoryMenu.broadcastChanges();
+        player.containerMenu.broadcastChanges();
         MinecraftServer server = player.getServer();
         if (server != null) {
             save(server);
@@ -703,7 +702,7 @@ public final class HotBackpackSaveFeature {
         return GSON.fromJson(GSON.toJson(snapshot), Snapshot.class);
     }
 
-    private static void syncTo(ServerPlayerEntity player) {
+    private static void syncTo(ServerPlayer player) {
         load(player.getServer());
         markOnlinePlayers(player.getServer());
         ServerPlayNetworking.send(player, new HotBackpackPackets.StateS2C(GSON.toJson(store)));
@@ -712,7 +711,7 @@ public final class HotBackpackSaveFeature {
     private static void syncAll(MinecraftServer server) {
         load(server);
         markOnlinePlayers(server);
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             ServerPlayNetworking.send(player, new HotBackpackPackets.StateS2C(GSON.toJson(store)));
         }
     }
@@ -721,9 +720,9 @@ public final class HotBackpackSaveFeature {
         for (PlayerRecord record : store.records.values()) {
             record.online = false;
         }
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-            PlayerRecord record = store.records.computeIfAbsent(player.getUuid().toString(), ignored -> new PlayerRecord());
-            record.uuid = player.getUuid().toString();
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            PlayerRecord record = store.records.computeIfAbsent(player.getUUID().toString(), ignored -> new PlayerRecord());
+            record.uuid = player.getUUID().toString();
             record.name = player.getName().getString();
             record.online = true;
             record.roleTag = firstRoleTag(player);
@@ -765,7 +764,7 @@ public final class HotBackpackSaveFeature {
     }
 
     private static Path path(MinecraftServer server) {
-        return server.getSavePath(WorldSavePath.ROOT).resolve("monvhua_hot_backpack_save.json");
+        return server.getWorldPath(LevelResource.ROOT).resolve("monvhua_hot_backpack_save.json");
     }
 
     private static String shortUuid(UUID uuid) {

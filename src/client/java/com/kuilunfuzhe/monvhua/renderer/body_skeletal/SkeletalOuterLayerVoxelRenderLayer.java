@@ -3,11 +3,8 @@ package com.kuilunfuzhe.monvhua.renderer.body_skeletal;
 import com.kuilunfuzhe.monvhua.features.block.body_skeletal.SkeletalBodyPart;
 import com.kuilunfuzhe.monvhua.features.block.body_skeletal.SkeletalBodyPartBlockEntity;
 import com.kuilunfuzhe.monvhua.features.paint.SkinTexturePixels;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.Identifier;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import org.joml.Matrix4f;
 import software.bernie.geckolib.cache.object.BakedGeoModel;
 import software.bernie.geckolib.cache.object.GeoBone;
@@ -17,11 +14,14 @@ import software.bernie.geckolib.renderer.layer.GeoRenderLayer;
 
 import java.util.Optional;
 import java.util.function.BiConsumer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.resources.ResourceLocation;
 
 public class SkeletalOuterLayerVoxelRenderLayer<T extends SkeletalBodyPartBlockEntity>
         extends GeoRenderLayer<T, Void, GeoRenderState> {
-    private static final Identifier WHITE_TEXTURE = Identifier.ofVanilla("textures/block/white_concrete.png");
-    private static final RenderLayer VOXEL_LAYER = RenderLayer.getEntityCutout(WHITE_TEXTURE);
+    private static final ResourceLocation WHITE_TEXTURE = ResourceLocation.withDefaultNamespace("textures/block/white_concrete.png");
+    private static final RenderType VOXEL_LAYER = RenderType.entityCutout(WHITE_TEXTURE);
     private static final float OUTER_THICKNESS = 0.5F;
 
     public SkeletalOuterLayerVoxelRenderLayer(GeoRenderer<T, Void, GeoRenderState> renderer) {
@@ -71,9 +71,9 @@ public class SkeletalOuterLayerVoxelRenderLayer<T extends SkeletalBodyPartBlockE
                 renderPart(renderState, matrices, vertexConsumers, light, overlay, renderer)));
     }
 
-    private void renderPart(GeoRenderState renderState, MatrixStack matrices, VertexConsumerProvider vertexConsumers,
+    private void renderPart(GeoRenderState renderState, PoseStack matrices, MultiBufferSource vertexConsumers,
                             int light, int overlay, PartRenderer renderer) {
-        Identifier texture = getTextureResource(renderState);
+        ResourceLocation texture = getTextureResource(renderState);
         SkinTexturePixels pixels = SkinTexturePixels.get(texture);
         if (pixels == null) {
             return;
@@ -81,14 +81,14 @@ public class SkeletalOuterLayerVoxelRenderLayer<T extends SkeletalBodyPartBlockE
         renderer.render(matrices, vertexConsumers.getBuffer(VOXEL_LAYER), pixels, light, overlay);
     }
 
-    private static void renderCuboid(MatrixStack matrices, VertexConsumer vertices, SkinTexturePixels pixels,
+    private static void renderCuboid(PoseStack matrices, VertexConsumer vertices, SkinTexturePixels pixels,
                                      int light, int overlay, int textureX, int textureY,
                                      float x, float y, float z, int width, int height, int depth) {
         renderCuboidSegment(matrices, vertices, pixels, light, overlay, textureX, textureY, 0,
                 x, y, z, width, height, depth, true, true);
     }
 
-    private static void renderCuboidSegment(MatrixStack matrices, VertexConsumer vertices, SkinTexturePixels pixels,
+    private static void renderCuboidSegment(PoseStack matrices, VertexConsumer vertices, SkinTexturePixels pixels,
                                             int light, int overlay, int textureX, int textureY, int textureYSegment,
                                             float x, float y, float z, int width, int height, int depth,
                                             boolean renderMinYCap, boolean renderMaxYCap) {
@@ -118,7 +118,7 @@ public class SkeletalOuterLayerVoxelRenderLayer<T extends SkeletalBodyPartBlockE
                 new Point(0.0F, 1.0F, 0.0F), new Point(0.0F, 0.0F, 1.0F));
     }
 
-    private static void renderFace(MatrixStack matrices, VertexConsumer vertices, SkinTexturePixels pixels,
+    private static void renderFace(PoseStack matrices, VertexConsumer vertices, SkinTexturePixels pixels,
                                    int light, int overlay, int textureX, int textureY, int width, int height,
                                    Point origin, Point uStep, Point vStep, Point normal) {
         for (int row = 0; row < height; row++) {
@@ -165,7 +165,7 @@ public class SkeletalOuterLayerVoxelRenderLayer<T extends SkeletalBodyPartBlockE
         return ((pixels.getArgb(textureX + col, textureY + row) >>> 24) & 0xFF) != 0;
     }
 
-    private static void emitQuad(MatrixStack matrices, VertexConsumer vertices,
+    private static void emitQuad(PoseStack matrices, VertexConsumer vertices,
                                  Point p0, Point p1, Point p2, Point p3, Point normal,
                                  int argb, int light, int overlay) {
         Point rp0 = toRenderPoint(p0);
@@ -186,16 +186,16 @@ public class SkeletalOuterLayerVoxelRenderLayer<T extends SkeletalBodyPartBlockE
         }
     }
 
-    private static void emitVertex(MatrixStack matrices, VertexConsumer vertices, Point point, Point normal,
+    private static void emitVertex(PoseStack matrices, VertexConsumer vertices, Point point, Point normal,
                                    int argb, int light, int overlay) {
-        Matrix4f matrix = matrices.peek().getPositionMatrix();
+        Matrix4f matrix = matrices.last().pose();
         int alpha = (argb >>> 24) & 0xFF;
-        vertices.vertex(matrix, point.x(), point.y(), point.z())
-                .color((argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF, alpha)
-                .texture(0.0F, 0.0F)
-                .overlay(overlay)
-                .light(light)
-                .normal(normal.x(), normal.y(), normal.z());
+        vertices.addVertex(matrix, point.x(), point.y(), point.z())
+                .setColor((argb >>> 16) & 0xFF, (argb >>> 8) & 0xFF, argb & 0xFF, alpha)
+                .setUv(0.0F, 0.0F)
+                .setOverlay(overlay)
+                .setLight(light)
+                .setNormal(normal.x(), normal.y(), normal.z());
     }
 
     private static Point toRenderPoint(Point point) {
@@ -208,7 +208,7 @@ public class SkeletalOuterLayerVoxelRenderLayer<T extends SkeletalBodyPartBlockE
 
     @FunctionalInterface
     private interface PartRenderer {
-        void render(MatrixStack matrices, VertexConsumer vertices, SkinTexturePixels pixels, int light, int overlay);
+        void render(PoseStack matrices, VertexConsumer vertices, SkinTexturePixels pixels, int light, int overlay);
 
         static PartRenderer head() {
             return (matrices, vertices, pixels, light, overlay) ->

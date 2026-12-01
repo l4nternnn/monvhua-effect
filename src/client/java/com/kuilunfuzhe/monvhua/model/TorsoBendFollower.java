@@ -1,7 +1,7 @@
 package com.kuilunfuzhe.monvhua.model;
 
-import net.minecraft.client.model.ModelPart;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
+import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.model.geom.ModelPart;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -12,7 +12,7 @@ public final class TorsoBendFollower {
     private TorsoBendFollower() {
     }
 
-    public static void applyPose(PlayerEntityModel model, float posePitch, float poseYaw, float poseRoll, float scale) {
+    public static void applyPose(PlayerModel model, float posePitch, float poseYaw, float poseRoll, float scale) {
         if (model == null) {
             return;
         }
@@ -33,7 +33,7 @@ public final class TorsoBendFollower {
         setUniformScale(model.body, scale);
     }
 
-    public static void apply(PlayerEntityModel model, float bendPitch, float bendYaw, float bendRoll) {
+    public static void apply(PlayerModel model, float bendPitch, float bendYaw, float bendRoll) {
         if (model == null || !hasBend(bendPitch, bendYaw, bendRoll)) {
             return;
         }
@@ -64,8 +64,8 @@ public final class TorsoBendFollower {
         if (body == null) {
             return pivot;
         }
-        createModelPartRotation(body.pitch, body.yaw, body.roll).transform(pivot);
-        pivot.add(body.originX, body.originY, body.originZ);
+        createModelPartRotation(body.xRot, body.yRot, body.zRot).transform(pivot);
+        pivot.add(body.x, body.y, body.z);
         return pivot;
     }
 
@@ -74,18 +74,18 @@ public final class TorsoBendFollower {
         if (part == null) {
             return;
         }
-        Vector3f origin = new Vector3f(part.originX - pivot.x, part.originY - pivot.y, part.originZ - pivot.z);
+        Vector3f origin = new Vector3f(part.x - pivot.x, part.y - pivot.y, part.z - pivot.z);
         rotation.transform(origin);
-        part.originX = pivot.x + origin.x;
-        part.originY = pivot.y + origin.y;
-        part.originZ = pivot.z + origin.z;
+        part.x = pivot.x + origin.x;
+        part.y = pivot.y + origin.y;
+        part.z = pivot.z + origin.z;
         rotatePart(part, pitch, yaw, roll);
     }
 
     private static void rotatePart(ModelPart part, float pitch, float yaw, float roll) {
-        part.pitch += pitch;
-        part.yaw += yaw;
-        part.roll += roll;
+        part.xRot += pitch;
+        part.yRot += yaw;
+        part.zRot += roll;
     }
 
     private static void setUniformScale(ModelPart part, float scale) {

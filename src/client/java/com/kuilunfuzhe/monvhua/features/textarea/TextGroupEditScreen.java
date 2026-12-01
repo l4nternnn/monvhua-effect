@@ -3,27 +3,26 @@ package com.kuilunfuzhe.monvhua.features.textarea;
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.kuilunfuzhe.monvhua.features.area_tip.AreaTipClient;
 import com.kuilunfuzhe.monvhua.item.config.AreaTipConfig;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.client.util.ScreenshotRecorder;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
-
+import com.mojang.blaze3d.platform.NativeImage;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 
 public class TextGroupEditScreen extends Screen {
-    private static final Identifier SNAPSHOT_ID = Identifier.of(MonvhuaMod.MOD_ID, "dynamic/text_area_editor_snapshot");
-    private static final Identifier COLOR_MAP_TEXTURE_ID = Identifier.of(MonvhuaMod.MOD_ID, "dynamic/text_area_color_map");
+    private static final ResourceLocation SNAPSHOT_ID = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dynamic/text_area_editor_snapshot");
+    private static final ResourceLocation COLOR_MAP_TEXTURE_ID = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dynamic/text_area_color_map");
     private static final String[] FONT_OPTIONS = {
             "minecraft:default",
             "minecraft:uniform",
@@ -37,8 +36,8 @@ public class TextGroupEditScreen extends Screen {
     private final Screen parent;
     private AreaTipConfig original;
     private final AreaTipConfig working;
-    private NativeImageBackedTexture snapshotTexture;
-    private NativeImageBackedTexture colorMapTexture;
+    private DynamicTexture snapshotTexture;
+    private DynamicTexture colorMapTexture;
     private boolean hasSnapshot;
     private int selectedGroupIndex;
     private int selectedTextIndex;
@@ -50,18 +49,18 @@ public class TextGroupEditScreen extends Screen {
     private boolean leftHidden;
     private boolean rightHidden;
     private RichTextFieldWidget textField;
-    private TextFieldWidget fontField;
-    private TextFieldWidget sizeField;
-    private TextFieldWidget wrapField;
-    private TextFieldWidget offsetXField;
-    private TextFieldWidget offsetYField;
-    private TextFieldWidget delayField;
-    private TextFieldWidget displayField;
-    private TextFieldWidget fadeField;
-    private TextFieldWidget priorityField;
-    private ButtonWidget visibleButton;
-    private ButtonWidget alignButton;
-    private ButtonWidget fontButton;
+    private EditBox fontField;
+    private EditBox sizeField;
+    private EditBox wrapField;
+    private EditBox offsetXField;
+    private EditBox offsetYField;
+    private EditBox delayField;
+    private EditBox displayField;
+    private EditBox fadeField;
+    private EditBox priorityField;
+    private Button visibleButton;
+    private Button alignButton;
+    private Button fontButton;
     private boolean updatingFields;
     private boolean dirty;
     private boolean fontDropdownOpen;
@@ -78,7 +77,7 @@ public class TextGroupEditScreen extends Screen {
     private GenericDragger dragger;
 
     public TextGroupEditScreen(Screen parent) {
-        super(Text.literal("文字区域界面"));
+        super(Component.literal("文字区域界面"));
         this.parent = parent;
         this.original = AreaTipConfig.getInstance();
         this.working = AreaTipConfig.fromJson(original.toJson());
@@ -106,7 +105,7 @@ public class TextGroupEditScreen extends Screen {
         relayout();
         int buttonY = height - 28;
 
-        textField = addDrawableChild(new RichTextFieldWidget(textRenderer, editorX, 86, editorWidth, 18, Text.literal("文字")));
+        textField = addRenderableWidget(new RichTextFieldWidget(font, editorX, 86, editorWidth, 18, Component.literal("文字")));
         textField.setMaxLength(AreaTipConfig.MAX_MESSAGE_LENGTH);
         textField.setChangedListener(value -> {
             if (!updatingFields) {
@@ -118,20 +117,20 @@ public class TextGroupEditScreen extends Screen {
             }
         });
 
-        fontField = addDrawableChild(new TextFieldWidget(textRenderer, editorX, 144, editorWidth - 24, 18, Text.literal("字体")));
+        fontField = addRenderableWidget(new EditBox(font, editorX, 144, editorWidth - 24, 18, Component.literal("字体")));
         fontField.setMaxLength(128);
-        fontField.setChangedListener(value -> {
+        fontField.setResponder(value -> {
             if (!updatingFields) {
                 dirty = true;
                 applySelectedFont(value);
             }
         });
 
-        fontButton = addDrawableChild(ButtonWidget.builder(Text.literal("⌄"), button -> {
+        fontButton = addRenderableWidget(Button.builder(Component.literal("⌄"), button -> {
                     rememberTextSelection();
                     fontDropdownOpen = !fontDropdownOpen;
                 })
-                .dimensions(editorX + editorWidth - 22, 144, 22, 18)
+                .bounds(editorX + editorWidth - 22, 144, 22, 18)
                 .build());
 
         sizeField = addFloatField(editorX, 202, 52, value -> currentEntry().fontSize = Math.clamp(value, 0.25F, 8.0F));
@@ -143,12 +142,12 @@ public class TextGroupEditScreen extends Screen {
         fadeField = addNumberField(editorX + 132, 292, 58, value -> currentEntry().fadeTicks = clampInt(value, 0, 72000));
         priorityField = addNumberField(editorX, 328, 58, value -> currentEntry().priority = clampInt(value, -100000, 100000));
 
-        visibleButton = addDrawableChild(ButtonWidget.builder(Text.empty(), button -> {
+        visibleButton = addRenderableWidget(Button.builder(Component.empty(), button -> {
             currentGroup().hudVisible = !currentGroup().hudVisible;
             dirty = true;
             refreshFields();
-        }).dimensions(editorX, 46, 84, 20).build());
-        alignButton = addDrawableChild(ButtonWidget.builder(Text.empty(), button -> {
+        }).bounds(editorX, 46, 84, 20).build());
+        alignButton = addRenderableWidget(Button.builder(Component.empty(), button -> {
             AreaTipConfig.HudTextEntry entry = currentEntry();
             entry.align = switch (entry.align) {
                 case "left" -> "center";
@@ -157,31 +156,31 @@ public class TextGroupEditScreen extends Screen {
             };
             dirty = true;
             refreshFields();
-        }).dimensions(editorX + 92, 46, 84, 20).build());
+        }).bounds(editorX + 92, 46, 84, 20).build());
 
-        addDrawableChild(ButtonWidget.builder(Text.literal("新增文本"), button -> addTextEntry())
-                .dimensions(editorX, buttonY - 48, 82, 20)
+        addRenderableWidget(Button.builder(Component.literal("新增文本"), button -> addTextEntry())
+                .bounds(editorX, buttonY - 48, 82, 20)
                 .build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("删除当前"), button -> deleteSelectedTextEntry())
-                .dimensions(editorX + 88, buttonY - 72, 76, 20)
+        addRenderableWidget(Button.builder(Component.literal("删除当前"), button -> deleteSelectedTextEntry())
+                .bounds(editorX + 88, buttonY - 72, 76, 20)
                 .build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("取色"), button -> openColorPicker())
-                .dimensions(editorX + 88, buttonY - 48, 52, 20)
+        addRenderableWidget(Button.builder(Component.literal("取色"), button -> openColorPicker())
+                .bounds(editorX + 88, buttonY - 48, 52, 20)
                 .build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("导入背景"), button -> MinecraftClient.getInstance().execute(() -> MinecraftClient.getInstance().setScreen(new TextAreaBackgroundImportScreen(this))))
-                .dimensions(editorX, buttonY - 24, 82, 20)
+        addRenderableWidget(Button.builder(Component.literal("导入背景"), button -> Minecraft.getInstance().execute(() -> Minecraft.getInstance().setScreen(new TextAreaBackgroundImportScreen(this))))
+                .bounds(editorX, buttonY - 24, 82, 20)
                 .build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("复制样式"), button -> copyStyleFromPreviousGroup())
-                .dimensions(editorX + 88, buttonY - 24, 76, 20)
+        addRenderableWidget(Button.builder(Component.literal("复制样式"), button -> copyStyleFromPreviousGroup())
+                .bounds(editorX + 88, buttonY - 24, 76, 20)
                 .build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("保存"), button -> saveAndClose())
-                .dimensions(width - 178, buttonY, 52, 20)
+        addRenderableWidget(Button.builder(Component.literal("保存"), button -> saveAndClose())
+                .bounds(width - 178, buttonY, 52, 20)
                 .build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("取消"), button -> cancelAndClose())
-                .dimensions(width - 120, buttonY, 52, 20)
+        addRenderableWidget(Button.builder(Component.literal("取消"), button -> cancelAndClose())
+                .bounds(width - 120, buttonY, 52, 20)
                 .build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("返回"), button -> closeToParent())
-                .dimensions(width - 62, buttonY, 52, 20)
+        addRenderableWidget(Button.builder(Component.literal("返回"), button -> closeToParent())
+                .bounds(width - 62, buttonY, 52, 20)
                 .build());
 
         dragger = new GenericDragger();
@@ -198,7 +197,7 @@ public class TextGroupEditScreen extends Screen {
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
         renderSnapshot(context);
         TextGroupRenderer.renderGroup(context, currentGroup(), true, selectedTextIndex, -1L);
         renderPanels(context, mouseX, mouseY);
@@ -294,30 +293,30 @@ public class TextGroupEditScreen extends Screen {
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
         if (fontDropdownOpen && isInside(editorX, 164, editorWidth, 96, mouseX, mouseY)) {
             int maxScroll = Math.max(0, FONT_OPTIONS.length - 5);
-            fontScroll = MathHelper.clamp(fontScroll - (int) Math.signum(verticalAmount), 0, maxScroll);
+            fontScroll = Mth.clamp(fontScroll - (int) Math.signum(verticalAmount), 0, maxScroll);
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 
     @Override
-    public void close() {
+    public void onClose() {
         closeToParent();
     }
 
     @Override
     public void removed() {
         if (snapshotTexture != null) {
-            MinecraftClient.getInstance().getTextureManager().destroyTexture(SNAPSHOT_ID);
+            Minecraft.getInstance().getTextureManager().release(SNAPSHOT_ID);
             snapshotTexture = null;
         }
         if (colorMapTexture != null) {
-            MinecraftClient.getInstance().getTextureManager().destroyTexture(COLOR_MAP_TEXTURE_ID);
+            Minecraft.getInstance().getTextureManager().release(COLOR_MAP_TEXTURE_ID);
             colorMapTexture = null;
         }
     }
@@ -338,10 +337,10 @@ public class TextGroupEditScreen extends Screen {
         TextGroupRenderer.cleanupTextures();
     }
 
-    private TextFieldWidget addNumberField(int x, int y, int w, IntConsumer consumer) {
-        TextFieldWidget field = addDrawableChild(new TextFieldWidget(textRenderer, x, y, w, 18, Text.literal("数值")));
+    private EditBox addNumberField(int x, int y, int w, IntConsumer consumer) {
+        EditBox field = addRenderableWidget(new EditBox(font, x, y, w, 18, Component.literal("数值")));
         field.setMaxLength(8);
-        field.setChangedListener(value -> {
+        field.setResponder(value -> {
             if (updatingFields) {
                 return;
             }
@@ -354,10 +353,10 @@ public class TextGroupEditScreen extends Screen {
         return field;
     }
 
-    private TextFieldWidget addFloatField(int x, int y, int w, FloatConsumer consumer) {
-        TextFieldWidget field = addDrawableChild(new TextFieldWidget(textRenderer, x, y, w, 18, Text.literal("数值")));
+    private EditBox addFloatField(int x, int y, int w, FloatConsumer consumer) {
+        EditBox field = addRenderableWidget(new EditBox(font, x, y, w, 18, Component.literal("数值")));
         field.setMaxLength(8);
-        field.setChangedListener(value -> {
+        field.setResponder(value -> {
             if (updatingFields) {
                 return;
             }
@@ -370,7 +369,7 @@ public class TextGroupEditScreen extends Screen {
         return field;
     }
 
-    private void renderPanels(DrawContext context, int mouseX, int mouseY) {
+    private void renderPanels(GuiGraphics context, int mouseX, int mouseY) {
         drawPanelToggle(context, 4, height / 2 - 12, leftHidden ? ">" : "<");
         drawPanelToggle(context, width - 18, height / 2 - 12, rightHidden ? "<" : ">");
         if (!leftHidden) {
@@ -379,12 +378,12 @@ public class TextGroupEditScreen extends Screen {
         if (!rightHidden) {
             renderRightPanel(context, mouseX, mouseY);
         }
-        context.drawText(textRenderer, Text.literal("左键拖动，右下角缩放，右键旋转"), 12, height - 18, 0xFFE0E0E0, true);
+        context.drawString(font, Component.literal("左键拖动，右下角缩放，右键旋转"), 12, height - 18, 0xFFE0E0E0, true);
     }
 
-    private void renderLeftPanel(DrawContext context, int mouseX, int mouseY) {
+    private void renderLeftPanel(GuiGraphics context, int mouseX, int mouseY) {
         context.fill(0, 0, listX + listWidth + 12, height, 0xAA101014);
-        context.drawText(textRenderer, Text.literal("AreaTip 组"), listX, 20, 0xFFFFFFFF, true);
+        context.drawString(font, Component.literal("AreaTip 组"), listX, 20, 0xFFFFFFFF, true);
         for (int i = 0; i < working.groups.size(); i++) {
             AreaTipConfig.GroupConfig group = working.groups.get(i);
             int y = listY + i * 22;
@@ -394,31 +393,31 @@ public class TextGroupEditScreen extends Screen {
             int bg = i == selectedGroupIndex ? 0xCC375A7F : groupRowAt(mouseX, mouseY) == i ? 0x66375A7F : 0x33000000;
             context.fill(listX, y, listX + listWidth, y + 20, bg);
             context.fill(listX + 5, y + 5, listX + 15, y + 15, group.color);
-            context.drawText(textRenderer, Text.literal(trimToWidth(group.name, listWidth - 26)), listX + 20, y + 6, 0xFFEFEFEF, false);
+            context.drawString(font, Component.literal(trimToWidth(group.name, listWidth - 26)), listX + 20, y + 6, 0xFFEFEFEF, false);
         }
     }
 
-    private void renderRightPanel(DrawContext context, int mouseX, int mouseY) {
+    private void renderRightPanel(GuiGraphics context, int mouseX, int mouseY) {
         context.fill(editorX - 12, 0, width, height, 0xAA101014);
         AreaTipConfig.HudTextEntry entry = currentEntry();
         AreaTipConfig.GroupConfig group = currentGroup();
-        context.drawText(textRenderer, Text.literal("当前: " + trimToWidth(group.name, editorWidth - 40)), editorX, 20, 0xFFFFFFFF, true);
-        context.drawText(textRenderer, Text.literal("文本条目"), editorX, 72, 0xFFB8B8C2, false);
+        context.drawString(font, Component.literal("当前: " + trimToWidth(group.name, editorWidth - 40)), editorX, 20, 0xFFFFFFFF, true);
+        context.drawString(font, Component.literal("文本条目"), editorX, 72, 0xFFB8B8C2, false);
         renderTextEntryTabs(context, mouseX, mouseY);
-        context.drawText(textRenderer, Text.literal("HUD 文本"), editorX, 116, 0xFFB8B8C2, false);
-        context.drawText(textRenderer, Text.literal("字体 ID"), editorX, 130, 0xFFB8B8C2, false);
-        context.drawText(textRenderer, Text.literal("字号 / X / Y"), editorX, 190, 0xFFB8B8C2, false);
-        context.drawText(textRenderer, Text.literal("换行宽度"), editorX, 226, 0xFFB8B8C2, false);
-        context.drawText(textRenderer, Text.literal("延迟 / 显示 / 消失 tick"), editorX, 280, 0xFFB8B8C2, false);
-        context.drawText(textRenderer, Text.literal("优先级"), editorX, 316, 0xFFB8B8C2, false);
+        context.drawString(font, Component.literal("HUD 文本"), editorX, 116, 0xFFB8B8C2, false);
+        context.drawString(font, Component.literal("字体 ID"), editorX, 130, 0xFFB8B8C2, false);
+        context.drawString(font, Component.literal("字号 / X / Y"), editorX, 190, 0xFFB8B8C2, false);
+        context.drawString(font, Component.literal("换行宽度"), editorX, 226, 0xFFB8B8C2, false);
+        context.drawString(font, Component.literal("延迟 / 显示 / 消失 tick"), editorX, 280, 0xFFB8B8C2, false);
+        context.drawString(font, Component.literal("优先级"), editorX, 316, 0xFFB8B8C2, false);
         context.fill(editorX, 354, editorX + 18, 372, entry.color);
         drawBorder(context, editorX, 354, 18, 18);
-        context.drawText(textRenderer, Text.literal(String.format(Locale.ROOT, "#%06X", entry.color & 0xFFFFFF)), editorX + 26, 359, 0xFFE0E0E0, false);
-        context.drawText(textRenderer, Text.literal(String.format(Locale.ROOT, "位置 %.0f, %.0f  缩放 %.2f  旋转 %.0f",
+        context.drawString(font, Component.literal(String.format(Locale.ROOT, "#%06X", entry.color & 0xFFFFFF)), editorX + 26, 359, 0xFFE0E0E0, false);
+        context.drawString(font, Component.literal(String.format(Locale.ROOT, "位置 %.0f, %.0f  缩放 %.2f  旋转 %.0f",
                 entry.x, entry.y, entry.scale, entry.rotation)), editorX, 382, 0xFFE0E0E0, false);
     }
 
-    private void renderTextEntryTabs(DrawContext context, int mouseX, int mouseY) {
+    private void renderTextEntryTabs(GuiGraphics context, int mouseX, int mouseY) {
         List<AreaTipConfig.HudTextEntry> entries = currentGroup().hudTexts;
         int rowY = 100;
         for (int i = 0; i < Math.min(entries.size(), 5); i++) {
@@ -426,11 +425,11 @@ public class TextGroupEditScreen extends Screen {
             boolean selected = i == selectedTextIndex;
             boolean hover = isInside(x, rowY, 34, 16, mouseX, mouseY);
             context.fill(x, rowY, x + 34, rowY + 16, selected ? 0xCC375A7F : hover ? 0x66375A7F : 0x55202028);
-            context.drawText(textRenderer, Text.literal(Integer.toString(i + 1)), x + 13, rowY + 4, 0xFFFFFFFF, false);
+            context.drawString(font, Component.literal(Integer.toString(i + 1)), x + 13, rowY + 4, 0xFFFFFFFF, false);
         }
     }
 
-    private void renderFontDropdown(DrawContext context, int mouseX, int mouseY) {
+    private void renderFontDropdown(GuiGraphics context, int mouseX, int mouseY) {
         int x = editorX;
         int y = 164;
         int rows = Math.min(5, FONT_OPTIONS.length);
@@ -444,11 +443,11 @@ public class TextGroupEditScreen extends Screen {
             int rowY = y + 2 + i * 20;
             boolean hover = isInside(x + 2, rowY, editorWidth - 4, 18, mouseX, mouseY);
             context.fill(x + 2, rowY, x + editorWidth - 2, rowY + 18, hover ? 0x66375A7F : 0x00000000);
-            context.drawText(textRenderer, Text.literal(FONT_OPTIONS[index]), x + 6, rowY + 5, 0xFFEFEFEF, false);
+            context.drawString(font, Component.literal(FONT_OPTIONS[index]), x + 6, rowY + 5, 0xFFEFEFEF, false);
         }
     }
 
-    private void renderColorPicker(DrawContext context) {
+    private void renderColorPicker(GuiGraphics context) {
         uploadColorMapIfNeeded();
         int panelW = COLOR_MAP_SIZE + HUE_WIDTH + 126;
         int panelH = COLOR_MAP_SIZE + 64;
@@ -459,8 +458,8 @@ public class TextGroupEditScreen extends Screen {
         int hueX = mapX + COLOR_MAP_SIZE + 8;
         int controlX = hueX + HUE_WIDTH + 16;
         context.fill(panelX, panelY, panelX + panelW, panelY + panelH, 0xF0101015);
-        context.drawText(textRenderer, Text.literal("文本颜色"), panelX + 14, panelY + 10, 0xFFFFFFFF, false);
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, COLOR_MAP_TEXTURE_ID, mapX, mapY, 0.0F, 0.0F,
+        context.drawString(font, Component.literal("文本颜色"), panelX + 14, panelY + 10, 0xFFFFFFFF, false);
+        context.blit(RenderPipelines.GUI_TEXTURED, COLOR_MAP_TEXTURE_ID, mapX, mapY, 0.0F, 0.0F,
                 COLOR_MAP_SIZE, COLOR_MAP_SIZE, COLOR_MAP_SIZE, COLOR_MAP_SIZE);
         drawBorder(context, mapX, mapY, COLOR_MAP_SIZE, COLOR_MAP_SIZE);
         for (int y = 0; y < COLOR_MAP_SIZE; y++) {
@@ -471,7 +470,7 @@ public class TextGroupEditScreen extends Screen {
         drawColorCursors(context, mapX, mapY, hueX);
         context.fill(controlX, mapY, controlX + 32, mapY + 32, pendingColor);
         drawBorder(context, controlX, mapY, 32, 32);
-        context.drawText(textRenderer, Text.literal(String.format(Locale.ROOT, "#%06X", pendingColor & 0xFFFFFF)), controlX, mapY + 42, 0xFFEFEFEF, false);
+        context.drawString(font, Component.literal(String.format(Locale.ROOT, "#%06X", pendingColor & 0xFFFFFF)), controlX, mapY + 42, 0xFFEFEFEF, false);
         drawButton(context, controlX, mapY + 72, 54, 18, "应用", true);
         drawButton(context, controlX + 60, mapY + 72, 54, 18, "关闭", true);
     }
@@ -512,13 +511,13 @@ public class TextGroupEditScreen extends Screen {
         int mapY = panelY + 34;
         int hueX = mapX + COLOR_MAP_SIZE + 8;
         if (mouseX >= mapX && mouseX < mapX + COLOR_MAP_SIZE && mouseY >= mapY && mouseY < mapY + COLOR_MAP_SIZE) {
-            saturation = MathHelper.clamp((float) ((mouseX - mapX) / (COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
-            value = MathHelper.clamp(1.0F - (float) ((mouseY - mapY) / (COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
+            saturation = Mth.clamp((float) ((mouseX - mapX) / (COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
+            value = Mth.clamp(1.0F - (float) ((mouseY - mapY) / (COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
             pendingColor = 0xFF000000 | hsvToRgb(hue, saturation, value);
             return true;
         }
         if (mouseX >= hueX && mouseX < hueX + HUE_WIDTH && mouseY >= mapY && mouseY < mapY + COLOR_MAP_SIZE) {
-            hue = MathHelper.clamp((float) ((mouseY - mapY) / (COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
+            hue = Mth.clamp((float) ((mouseY - mapY) / (COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
             uploadedHue = -1.0F;
             pendingColor = 0xFF000000 | hsvToRgb(hue, saturation, value);
             return true;
@@ -526,7 +525,7 @@ public class TextGroupEditScreen extends Screen {
         return false;
     }
 
-    private void drawColorCursors(DrawContext context, int mapX, int mapY, int hueX) {
+    private void drawColorCursors(GuiGraphics context, int mapX, int mapY, int hueX) {
         int sx = mapX + Math.round(saturation * (COLOR_MAP_SIZE - 1));
         int sy = mapY + Math.round((1.0F - value) * (COLOR_MAP_SIZE - 1));
         context.fill(sx - 4, sy - 1, sx + 5, sy + 1, 0xFFFFFFFF);
@@ -697,21 +696,21 @@ public class TextGroupEditScreen extends Screen {
         alignButton.visible = visible;
     }
 
-    private void drawPanelToggle(DrawContext context, int x, int y, String label) {
+    private void drawPanelToggle(GuiGraphics context, int x, int y, String label) {
         context.fill(x, y, x + 14, y + 24, 0xCC202028);
         drawBorder(context, x, y, 14, 24);
-        context.drawText(textRenderer, Text.literal(label), x + 4, y + 8, 0xFFFFFFFF, false);
+        context.drawString(font, Component.literal(label), x + 4, y + 8, 0xFFFFFFFF, false);
     }
 
-    private void drawButton(DrawContext context, int x, int y, int width, int height, String label, boolean enabled) {
+    private void drawButton(GuiGraphics context, int x, int y, int width, int height, String label, boolean enabled) {
         context.fill(x, y, x + width, y + height, enabled ? 0xFF2F4E61 : 0xFF303038);
         context.fill(x, y, x + width, y + 1, enabled ? 0xFF88B8D8 : 0xFF666670);
         context.fill(x, y + height - 1, x + width, y + height, 0xFF101018);
-        context.drawText(textRenderer, Text.literal(label), x + (width - textRenderer.getWidth(label)) / 2, y + 5,
+        context.drawString(font, Component.literal(label), x + (width - font.width(label)) / 2, y + 5,
                 enabled ? 0xFFFFFFFF : 0xFF999999, false);
     }
 
-    private void drawBorder(DrawContext context, int x, int y, int width, int height) {
+    private void drawBorder(GuiGraphics context, int x, int y, int width, int height) {
         context.fill(x - 1, y - 1, x + width + 1, y, 0xFFB8B8C2);
         context.fill(x - 1, y + height, x + width + 1, y + height + 1, 0xFF111116);
         context.fill(x - 1, y - 1, x, y + height + 1, 0xFFB8B8C2);
@@ -723,17 +722,17 @@ public class TextGroupEditScreen extends Screen {
         AreaTipConfig.HudTextEntry entry = currentEntry();
         updatingFields = true;
         textField.setText(entry.text);
-        fontField.setText(entry.font);
-        sizeField.setText(String.format(Locale.ROOT, "%.2f", entry.fontSize));
-        offsetXField.setText(Integer.toString(entry.offsetX));
-        offsetYField.setText(Integer.toString(entry.offsetY));
-        wrapField.setText(Integer.toString(entry.wrapWidth));
-        delayField.setText(Integer.toString(entry.delayTicks));
-        displayField.setText(Integer.toString(entry.displayTicks));
-        fadeField.setText(Integer.toString(entry.fadeTicks));
-        priorityField.setText(Integer.toString(entry.priority));
-        visibleButton.setMessage(Text.literal(group.hudVisible ? "显示: 开" : "显示: 关"));
-        alignButton.setMessage(Text.literal("对齐: " + alignName(entry.align)));
+        fontField.setValue(entry.font);
+        sizeField.setValue(String.format(Locale.ROOT, "%.2f", entry.fontSize));
+        offsetXField.setValue(Integer.toString(entry.offsetX));
+        offsetYField.setValue(Integer.toString(entry.offsetY));
+        wrapField.setValue(Integer.toString(entry.wrapWidth));
+        delayField.setValue(Integer.toString(entry.delayTicks));
+        displayField.setValue(Integer.toString(entry.displayTicks));
+        fadeField.setValue(Integer.toString(entry.fadeTicks));
+        priorityField.setValue(Integer.toString(entry.priority));
+        visibleButton.setMessage(Component.literal(group.hudVisible ? "显示: 开" : "显示: 关"));
+        alignButton.setMessage(Component.literal("对齐: " + alignName(entry.align)));
         updatingFields = false;
     }
 
@@ -843,8 +842,8 @@ public class TextGroupEditScreen extends Screen {
     }
 
     private void closeToParent() {
-        if (client != null) {
-            client.setScreen(parent);
+        if (minecraft != null) {
+            minecraft.setScreen(parent);
         }
     }
 
@@ -860,21 +859,21 @@ public class TextGroupEditScreen extends Screen {
     }
 
     private void captureSnapshot() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        ScreenshotRecorder.takeScreenshot(client.getFramebuffer(), image -> {
+        Minecraft client = Minecraft.getInstance();
+        Screenshot.takeScreenshot(client.getMainRenderTarget(), image -> {
             if (snapshotTexture != null) {
-                client.getTextureManager().destroyTexture(SNAPSHOT_ID);
+                client.getTextureManager().release(SNAPSHOT_ID);
             }
-            snapshotTexture = new NativeImageBackedTexture(() -> "monvhua text area editor snapshot", copyImage(image));
-            client.getTextureManager().registerTexture(SNAPSHOT_ID, snapshotTexture);
+            snapshotTexture = new DynamicTexture(() -> "monvhua text area editor snapshot", copyImage(image));
+            client.getTextureManager().register(SNAPSHOT_ID, snapshotTexture);
             hasSnapshot = true;
             image.close();
         });
     }
 
-    private void renderSnapshot(DrawContext context) {
+    private void renderSnapshot(GuiGraphics context) {
         if (hasSnapshot) {
-            context.drawTexture(RenderPipelines.GUI_TEXTURED, SNAPSHOT_ID, 0, 0, 0.0F, 0.0F,
+            context.blit(RenderPipelines.GUI_TEXTURED, SNAPSHOT_ID, 0, 0, 0.0F, 0.0F,
                     width, height, width, height);
             context.fill(0, 0, width, height, 0x88000000);
         } else {
@@ -891,14 +890,14 @@ public class TextGroupEditScreen extends Screen {
             float v = 1.0F - (float) y / (COLOR_MAP_SIZE - 1);
             for (int x = 0; x < COLOR_MAP_SIZE; x++) {
                 float s = (float) x / (COLOR_MAP_SIZE - 1);
-                image.setColorArgb(x, y, 0xFF000000 | hsvToRgb(hue, s, v));
+                image.setPixel(x, y, 0xFF000000 | hsvToRgb(hue, s, v));
             }
         }
         if (colorMapTexture == null) {
-            colorMapTexture = new NativeImageBackedTexture(() -> "monvhua text area color map", image);
-            MinecraftClient.getInstance().getTextureManager().registerTexture(COLOR_MAP_TEXTURE_ID, colorMapTexture);
+            colorMapTexture = new DynamicTexture(() -> "monvhua text area color map", image);
+            Minecraft.getInstance().getTextureManager().register(COLOR_MAP_TEXTURE_ID, colorMapTexture);
         } else {
-            colorMapTexture.setImage(image);
+            colorMapTexture.setPixels(image);
             colorMapTexture.upload();
         }
         uploadedHue = hue;
@@ -929,11 +928,11 @@ public class TextGroupEditScreen extends Screen {
     }
 
     private String trimToWidth(String text, int maxWidth) {
-        if (textRenderer.getWidth(text) <= maxWidth) {
+        if (font.width(text) <= maxWidth) {
             return text;
         }
         String result = text;
-        while (!result.isEmpty() && textRenderer.getWidth(result + "...") > maxWidth) {
+        while (!result.isEmpty() && font.width(result + "...") > maxWidth) {
             result = result.substring(0, result.length() - 1);
         }
         return result + "...";

@@ -2,20 +2,19 @@ package com.kuilunfuzhe.monvhua.features.paint;
 
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.kuilunfuzhe.monvhua.network.SafeClientNetworking;
-import com.kuilunfuzhe.monvhua.network.paint.PaintOverlayPackets;
+import com.kuilunfuzhe.monvhua.features.paint.network.PaintOverlayPackets;
+import com.mojang.blaze3d.platform.NativeImage;
 import com.kuilunfuzhe.monvhua.features.paint.PaintOverlayClient;
 import com.kuilunfuzhe.monvhua.features.paint.PaintPaperStore;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
 import net.fabricmc.loader.api.FabricLoader;
-
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -70,7 +69,7 @@ public class PaintPaperImportScreen extends Screen {
     private String status = "";
 
     public PaintPaperImportScreen() {
-        super(Text.literal("图片导入"));
+        super(Component.literal("图片导入"));
     }
 
     @Override
@@ -81,11 +80,11 @@ public class PaintPaperImportScreen extends Screen {
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
         int panelRight = panelX + PANEL_WIDTH;
         int panelBottom = panelY + PANEL_HEIGHT;
         context.fill(panelX, panelY, panelRight, panelBottom, 0xE0101015);
-        context.drawText(textRenderer, title, panelX + 12, panelY + 10, 0xFFFFFFFF, false);
+        context.drawString(font, title, panelX + 12, panelY + 10, 0xFFFFFFFF, false);
 
         drawList(context, mouseX, mouseY);
         drawPreview(context);
@@ -114,7 +113,7 @@ public class PaintPaperImportScreen extends Screen {
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
         if (isInside(listX(), listY(), LIST_WIDTH, listHeight(), mouseX, mouseY)) {
             int maxScroll = Math.max(0, images.size() - visibleRows());
-            scroll = MathHelper.clamp(scroll - (int) Math.signum(verticalAmount), 0, maxScroll);
+            scroll = Mth.clamp(scroll - (int) Math.signum(verticalAmount), 0, maxScroll);
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
@@ -170,19 +169,19 @@ public class PaintPaperImportScreen extends Screen {
         }
     }
 
-    private void drawList(DrawContext context, int mouseX, int mouseY) {
+    private void drawList(GuiGraphics context, int mouseX, int mouseY) {
         int x = listX();
         int y = listY();
         context.fill(x, y, x + LIST_WIDTH, y + listHeight(), 0x66000000);
         drawBorder(context, x, y, LIST_WIDTH, listHeight());
 
         if (folder == null) {
-            context.drawText(textRenderer, Text.literal("没有本地世界文件夹"), x + 8, y + 8, 0xFFE6E6E6, false);
+            context.drawString(font, Component.literal("没有本地世界文件夹"), x + 8, y + 8, 0xFFE6E6E6, false);
             return;
         }
         if (images.isEmpty()) {
-            context.drawText(textRenderer, Text.literal("graffiti 文件夹内没有图片"), x + 8, y + 8, 0xFFE6E6E6, false);
-            context.drawText(textRenderer, Text.literal(folder.toString()), x + 8, y + 22, 0xFF9A9AA4, false);
+            context.drawString(font, Component.literal("graffiti 文件夹内没有图片"), x + 8, y + 8, 0xFFE6E6E6, false);
+            context.drawString(font, Component.literal(folder.toString()), x + 8, y + 22, 0xFF9A9AA4, false);
             return;
         }
 
@@ -199,12 +198,12 @@ public class PaintPaperImportScreen extends Screen {
             context.fill(x + 4, rowY, x + LIST_WIDTH - 4, rowY + ROW_HEIGHT - 2,
                     selected ? 0xFF2E5E7D : (hover ? 0x66303038 : 0x00000000));
             String name = trimToWidth(entry.name(), LIST_WIDTH - 74);
-            context.drawText(textRenderer, Text.literal(name), x + 8, rowY + 4, 0xFFFFFFFF, false);
-            context.drawText(textRenderer, Text.literal(entry.width() + "x" + entry.height()), x + LIST_WIDTH - 62, rowY + 4, 0xFFB8B8C2, false);
+            context.drawString(font, Component.literal(name), x + 8, rowY + 4, 0xFFFFFFFF, false);
+            context.drawString(font, Component.literal(entry.width() + "x" + entry.height()), x + LIST_WIDTH - 62, rowY + 4, 0xFFB8B8C2, false);
         }
     }
 
-    private void drawPreview(DrawContext context) {
+    private void drawPreview(GuiGraphics context) {
         int x = previewX();
         int y = previewY();
         context.fill(x, y, x + PREVIEW_SIZE, y + PREVIEW_SIZE, 0x66000000);
@@ -212,32 +211,32 @@ public class PaintPaperImportScreen extends Screen {
 
         ImageEntry entry = previewEntry != null ? previewEntry : selectedEntry();
         if (entry == null) {
-            context.drawText(textRenderer, Text.literal("请选择图片"), x + 58, y + 100, 0xFFE6E6E6, false);
+            context.drawString(font, Component.literal("请选择图片"), x + 58, y + 100, 0xFFE6E6E6, false);
             return;
         }
 
         int[] size = fitSize(entry.width(), entry.height(), PREVIEW_SIZE - 12, PREVIEW_SIZE - 12);
         int drawX = x + (PREVIEW_SIZE - size[0]) / 2;
         int drawY = y + (PREVIEW_SIZE - size[1]) / 2;
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, entry.textureId(),
+        context.blit(RenderPipelines.GUI_TEXTURED, entry.textureId(),
                 drawX, drawY, 0.0F, 0.0F, size[0], size[1], size[0], size[1]);
     }
 
-    private void drawControls(DrawContext context) {
+    private void drawControls(GuiGraphics context) {
         int infoX = previewX() + PREVIEW_SIZE + 16;
         int y = previewY();
         ImageEntry entry = previewEntry != null ? previewEntry : selectedEntry();
-        context.drawText(textRenderer, Text.literal("缩放"), infoX, y, 0xFFFFFFFF, false);
-        context.drawText(textRenderer, Text.literal("原图尺寸"), infoX, y + 14, 0xFFE6E6E6, false);
+        context.drawString(font, Component.literal("缩放"), infoX, y, 0xFFFFFFFF, false);
+        context.drawString(font, Component.literal("原图尺寸"), infoX, y + 14, 0xFFE6E6E6, false);
 
         if (entry != null) {
             int scaledWidth = entry.width();
             int scaledHeight = entry.height();
             int paperColumns = Math.max(1, (scaledWidth + PaintOverlayStore.SIZE - 1) / PaintOverlayStore.SIZE);
             int paperRows = Math.max(1, (scaledHeight + PaintOverlayStore.SIZE - 1) / PaintOverlayStore.SIZE);
-            context.drawText(textRenderer, Text.literal("原图 " + entry.width() + "x" + entry.height()), infoX, y + 38, 0xFFB8B8C2, false);
-            context.drawText(textRenderer, Text.literal("缩放后 " + scaledWidth + "x" + scaledHeight), infoX, y + 52, 0xFFB8B8C2, false);
-            context.drawText(textRenderer, Text.literal("纸张 " + paperColumns + "x" + paperRows), infoX, y + 66, 0xFFB8B8C2, false);
+            context.drawString(font, Component.literal("原图 " + entry.width() + "x" + entry.height()), infoX, y + 38, 0xFFB8B8C2, false);
+            context.drawString(font, Component.literal("缩放后 " + scaledWidth + "x" + scaledHeight), infoX, y + 52, 0xFFB8B8C2, false);
+            context.drawString(font, Component.literal("纸张 " + paperColumns + "x" + paperRows), infoX, y + 66, 0xFFB8B8C2, false);
         }
 
         drawButton(context, refreshX(), buttonY(), 58, 18, "刷新", !selectingImage);
@@ -246,7 +245,7 @@ public class PaintPaperImportScreen extends Screen {
         drawButton(context, aspectLockX(), aspectLockY(), 88, 18,
                 aspectRatioLocked ? "Ratio locked" : "Lock ratio", !importing);
         if (!status.isEmpty()) {
-            context.drawText(textRenderer, Text.literal(status), infoX, buttonY() - 18, 0xFFE6E6E6, false);
+            context.drawString(font, Component.literal(status), infoX, buttonY() - 18, 0xFFE6E6E6, false);
         }
     }
 
@@ -272,7 +271,7 @@ public class PaintPaperImportScreen extends Screen {
 
     private void importSelected() {
         ImageEntry entry = previewEntry != null ? previewEntry : selectedEntry();
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (entry == null || client.player == null) {
             return;
         }
@@ -313,7 +312,7 @@ public class PaintPaperImportScreen extends Screen {
         if (selectingImage || importing) {
             return;
         }
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         Path defaultFolder = folder == null
                 ? FabricLoader.getInstance().getGameDir().resolve("graffiti").normalize()
                 : folder.toAbsolutePath().normalize();
@@ -381,7 +380,7 @@ public class PaintPaperImportScreen extends Screen {
 
     private void finishSystemImageSelection(SelectedImage selected, Throwable error) {
         selectingImage = false;
-        if (MinecraftClient.getInstance().currentScreen != this) {
+        if (Minecraft.getInstance().screen != this) {
             return;
         }
         if (error != null) {
@@ -445,8 +444,8 @@ public class PaintPaperImportScreen extends Screen {
     }
 
     public static void receiveImportResult(PaintOverlayPackets.ImportPaintPaperResultS2C result) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (!(client.currentScreen instanceof PaintPaperImportScreen screen)) {
+        Minecraft client = Minecraft.getInstance();
+        if (!(client.screen instanceof PaintPaperImportScreen screen)) {
             return;
         }
         screen.importing = false;
@@ -513,15 +512,15 @@ public class PaintPaperImportScreen extends Screen {
         return true;
     }
 
-    private void drawButton(DrawContext context, int x, int y, int width, int height, String label, boolean enabled) {
+    private void drawButton(GuiGraphics context, int x, int y, int width, int height, String label, boolean enabled) {
         context.fill(x, y, x + width, y + height, enabled ? 0xFF2F4E61 : 0xFF303038);
         context.fill(x, y, x + width, y + 1, enabled ? 0xFF88B8D8 : 0xFF666670);
         context.fill(x, y + height - 1, x + width, y + height, 0xFF101018);
-        int textX = x + (width - textRenderer.getWidth(label)) / 2;
-        context.drawText(textRenderer, Text.literal(label), textX, y + 5, enabled ? 0xFFFFFFFF : 0xFF999999, false);
+        int textX = x + (width - font.width(label)) / 2;
+        context.drawString(font, Component.literal(label), textX, y + 5, enabled ? 0xFFFFFFFF : 0xFF999999, false);
     }
 
-    private void drawBorder(DrawContext context, int x, int y, int width, int height) {
+    private void drawBorder(GuiGraphics context, int x, int y, int width, int height) {
         context.fill(x - 1, y - 1, x + width + 1, y, 0xFFB8B8C2);
         context.fill(x - 1, y + height, x + width + 1, y + height + 1, 0xFF111116);
         context.fill(x - 1, y - 1, x, y + height + 1, 0xFFB8B8C2);
@@ -529,13 +528,13 @@ public class PaintPaperImportScreen extends Screen {
     }
 
     private String trimToWidth(String text, int maxWidth) {
-        if (textRenderer.getWidth(text) <= maxWidth) {
+        if (font.width(text) <= maxWidth) {
             return text;
         }
         String suffix = "...";
-        int suffixWidth = textRenderer.getWidth(suffix);
+        int suffixWidth = font.width(suffix);
         String result = text;
-        while (!result.isEmpty() && textRenderer.getWidth(result) + suffixWidth > maxWidth) {
+        while (!result.isEmpty() && font.width(result) + suffixWidth > maxWidth) {
             result = result.substring(0, result.length() - 1);
         }
         return result + suffix;
@@ -568,14 +567,14 @@ public class PaintPaperImportScreen extends Screen {
             return cached;
         }
         if (cached != null) {
-            MinecraftClient.getInstance().getTextureManager().destroyTexture(cached.textureId());
+            Minecraft.getInstance().getTextureManager().release(cached.textureId());
         }
 
         NativeImage image = PaintImageDecoder.read(path);
-        Identifier textureId = Identifier.of(MonvhuaMod.MOD_ID, "dynamic/paint_paper_import/" + Integer.toUnsignedString(path.toString().hashCode(), 16));
-        NativeImageBackedTexture texture = new NativeImageBackedTexture(() -> "monvhua paint paper import " + path.getFileName(), image);
+        ResourceLocation textureId = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dynamic/paint_paper_import/" + Integer.toUnsignedString(path.toString().hashCode(), 16));
+        DynamicTexture texture = new DynamicTexture(() -> "monvhua paint paper import " + path.getFileName(), image);
         texture.setFilter(false, false);
-        MinecraftClient.getInstance().getTextureManager().registerTexture(textureId, texture);
+        Minecraft.getInstance().getTextureManager().register(textureId, texture);
         texture.upload();
         cached = new CachedImage(path, lastModified, size, image.getWidth(), image.getHeight(), textureId, texture);
         IMAGE_CACHE.put(path, cached);
@@ -589,16 +588,16 @@ public class PaintPaperImportScreen extends Screen {
                 stale.add(path);
             }
         }
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         for (Path path : stale) {
             CachedImage cached = IMAGE_CACHE.remove(path);
             if (cached != null) {
-                client.getTextureManager().destroyTexture(cached.textureId());
+                client.getTextureManager().release(cached.textureId());
             }
         }
     }
 
-    private record ImageEntry(Path path, String name, int width, int height, Identifier textureId) {
+    private record ImageEntry(Path path, String name, int width, int height, ResourceLocation textureId) {
     }
 
     private record SelectedImage(Path path, int width, int height, String error) {
@@ -611,6 +610,6 @@ public class PaintPaperImportScreen extends Screen {
     }
 
     private record CachedImage(Path path, long lastModified, long size, int width, int height,
-                               Identifier textureId, NativeImageBackedTexture texture) {
+                               ResourceLocation textureId, DynamicTexture texture) {
     }
 }

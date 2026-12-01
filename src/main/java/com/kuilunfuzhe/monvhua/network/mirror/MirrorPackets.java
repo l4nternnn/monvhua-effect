@@ -1,13 +1,13 @@
 package com.kuilunfuzhe.monvhua.network.mirror;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.codec.PacketCodecs;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.phys.Vec3;
 
 public final class MirrorPackets {
     private MirrorPackets() {
@@ -26,16 +26,16 @@ public final class MirrorPackets {
         ChargeSyncS2C.register();
     }
 
-    public record ChargeC2S(boolean start) implements CustomPayload {
-        public static final Id<ChargeC2S> ID = new Id<>(Identifier.of("monvhua", "mirror_charge"));
-        public static final PacketCodec<RegistryByteBuf, ChargeC2S> CODEC = PacketCodec.tuple(
-                PacketCodecs.BOOLEAN, ChargeC2S::start,
+    public record ChargeC2S(boolean start) implements CustomPacketPayload {
+        public static final Type<ChargeC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "mirror_charge"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ChargeC2S> CODEC = StreamCodec.composite(
+                ByteBufCodecs.BOOL, ChargeC2S::start,
                 ChargeC2S::new
         );
         private static boolean registered = false;
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -47,24 +47,24 @@ public final class MirrorPackets {
         }
     }
 
-    public record ChargeSyncS2C(int currentTicks, int maxTicks) implements CustomPayload {
-        public static final Id<ChargeSyncS2C> ID = new Id<>(Identifier.of("monvhua", "mirror_charge_sync"));
-        public static final PacketCodec<RegistryByteBuf, ChargeSyncS2C> CODEC = PacketCodec.of(
+    public record ChargeSyncS2C(int currentTicks, int maxTicks) implements CustomPacketPayload {
+        public static final Type<ChargeSyncS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "mirror_charge_sync"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ChargeSyncS2C> CODEC = StreamCodec.ofMember(
                 ChargeSyncS2C::write, ChargeSyncS2C::new
         );
         private static boolean registered = false;
 
-        private ChargeSyncS2C(RegistryByteBuf buf) {
+        private ChargeSyncS2C(RegistryFriendlyByteBuf buf) {
             this(buf.readInt(), buf.readInt());
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeInt(currentTicks);
             buf.writeInt(maxTicks);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -76,21 +76,21 @@ public final class MirrorPackets {
         }
     }
 
-    public record ConfigS2C(String json) implements CustomPayload {
-        public static final Id<ConfigS2C> ID = new Id<>(Identifier.of("monvhua", "mirror_config_sync"));
-        public static final PacketCodec<RegistryByteBuf, ConfigS2C> CODEC = PacketCodec.of(ConfigS2C::write, ConfigS2C::new);
+    public record ConfigS2C(String json) implements CustomPacketPayload {
+        public static final Type<ConfigS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "mirror_config_sync"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ConfigS2C> CODEC = StreamCodec.ofMember(ConfigS2C::write, ConfigS2C::new);
         private static boolean registered = false;
 
-        private ConfigS2C(RegistryByteBuf buf) {
-            this(buf.readString());
+        private ConfigS2C(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(json);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(json);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -102,21 +102,21 @@ public final class MirrorPackets {
         }
     }
 
-    public record ConfigUpdateC2S(String json) implements CustomPayload {
-        public static final Id<ConfigUpdateC2S> ID = new Id<>(Identifier.of("monvhua", "mirror_config_update"));
-        public static final PacketCodec<RegistryByteBuf, ConfigUpdateC2S> CODEC = PacketCodec.of(ConfigUpdateC2S::write, ConfigUpdateC2S::new);
+    public record ConfigUpdateC2S(String json) implements CustomPacketPayload {
+        public static final Type<ConfigUpdateC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "mirror_config_update"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ConfigUpdateC2S> CODEC = StreamCodec.ofMember(ConfigUpdateC2S::write, ConfigUpdateC2S::new);
         private static boolean registered = false;
 
-        private ConfigUpdateC2S(RegistryByteBuf buf) {
-            this(buf.readString());
+        private ConfigUpdateC2S(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(json);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(json);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -146,10 +146,10 @@ public final class MirrorPackets {
             double mapZ2,
             double radius2,
             boolean viewportActive
-    ) implements CustomPayload {
-        public static final Id<StateS2C> ID = new Id<>(Identifier.of("monvhua", "mirror_state"));
-        public static final PacketCodec<PacketByteBuf, StateS2C> CODEC = PacketCodec.of(
-                (StateS2C value, PacketByteBuf buf) -> {
+    ) implements CustomPacketPayload {
+        public static final Type<StateS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "mirror_state"));
+        public static final StreamCodec<FriendlyByteBuf, StateS2C> CODEC = StreamCodec.ofMember(
+                (StateS2C value, FriendlyByteBuf buf) -> {
                     buf.writeBoolean(value.slot1Active);
                     buf.writeDouble(value.hsX1);
                     buf.writeDouble(value.hsY1);
@@ -168,7 +168,7 @@ public final class MirrorPackets {
                     buf.writeDouble(value.radius2);
                     buf.writeBoolean(value.viewportActive);
                 },
-                (PacketByteBuf buf) -> {
+                (FriendlyByteBuf buf) -> {
                     boolean s1a = buf.readBoolean();
                     double hsx1 = buf.readDouble(), hsy1 = buf.readDouble(), hsz1 = buf.readDouble();
                     double mpx1 = buf.readDouble(), mpy1 = buf.readDouble(), mpz1 = buf.readDouble();
@@ -186,24 +186,24 @@ public final class MirrorPackets {
         );
         private static boolean registered = false;
 
-        public Vec3d getHsPos1() {
-            return slot1Active ? new Vec3d(hsX1, hsY1, hsZ1) : null;
+        public Vec3 getHsPos1() {
+            return slot1Active ? new Vec3(hsX1, hsY1, hsZ1) : null;
         }
 
-        public Vec3d getMapPos1() {
-            return slot1Active ? new Vec3d(mapX1, mapY1, mapZ1) : null;
+        public Vec3 getMapPos1() {
+            return slot1Active ? new Vec3(mapX1, mapY1, mapZ1) : null;
         }
 
-        public Vec3d getHsPos2() {
-            return slot2Active ? new Vec3d(hsX2, hsY2, hsZ2) : null;
+        public Vec3 getHsPos2() {
+            return slot2Active ? new Vec3(hsX2, hsY2, hsZ2) : null;
         }
 
-        public Vec3d getMapPos2() {
-            return slot2Active ? new Vec3d(mapX2, mapY2, mapZ2) : null;
+        public Vec3 getMapPos2() {
+            return slot2Active ? new Vec3(mapX2, mapY2, mapZ2) : null;
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -215,9 +215,9 @@ public final class MirrorPackets {
         }
     }
 
-    public record ToggleC2S() implements CustomPayload {
-        public static final Id<ToggleC2S> ID = new Id<>(Identifier.of("monvhua", "mirror_toggle"));
-        public static final PacketCodec<PacketByteBuf, ToggleC2S> CODEC = PacketCodec.unit(new ToggleC2S());
+    public record ToggleC2S() implements CustomPacketPayload {
+        public static final Type<ToggleC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "mirror_toggle"));
+        public static final StreamCodec<FriendlyByteBuf, ToggleC2S> CODEC = StreamCodec.unit(new ToggleC2S());
         private static boolean registered = false;
 
         public static void register() {
@@ -228,18 +228,18 @@ public final class MirrorPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record RequestConfigC2S() implements CustomPayload {
-        public static final Id<RequestConfigC2S> ID = new Id<>(Identifier.of("monvhua", "request_mirror_config"));
-        public static final PacketCodec<RegistryByteBuf, RequestConfigC2S> CODEC = PacketCodec.unit(new RequestConfigC2S());
+    public record RequestConfigC2S() implements CustomPacketPayload {
+        public static final Type<RequestConfigC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "request_mirror_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RequestConfigC2S> CODEC = StreamCodec.unit(new RequestConfigC2S());
         private static boolean registered = false;
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 

@@ -9,7 +9,7 @@ class CorpseCardCostTest {
     private final UUID a=UUID.randomUUID(),b=UUID.randomUUID();
     private final ClueCardStore.Fields fields=new ClueCardStore.Fields("伤情","","","","办理记录");
     private ClueCardStore store(){var s=new ClueCardStore();s.start("case",Map.of(a,"甲",b,"乙"));return s;}
-    private ClueCardStore.WoundImport wound(ClueCardStore s,UUID who,String corpse,String hit,int blanks){return s.importWound(who,corpse+"/"+hit,corpse,"遗体",fields,new NbtCompound(),blanks);}
+    private ClueCardStore.WoundImport wound(ClueCardStore s,UUID who,String corpse,String hit,int blanks){return s.importWound(who,corpse+"/"+hit,corpse,"遗体",fields,new CompoundTag(),blanks);}
     private ClueCardStore restore(ClueCardStore s){return ClueCardStore.CODEC.parse(NbtOps.INSTANCE,ClueCardStore.CODEC.encodeStart(NbtOps.INSTANCE,s).getOrThrow()).getOrThrow();}
     @Test void eightBlanksBecomeSevenRegardlessOfWoundsRepeatedImportsAndCopies(){
         var s=store();int blanks=8;
@@ -24,10 +24,10 @@ class CorpseCardCostTest {
         assertThrows(IllegalArgumentException.class,()->wound(restored,b,"one","first",0));assertEquals(1,wound(s,b,"one","first",1).blankCost());assertEquals(1,wound(s,a,"two","first",1).blankCost());
     }
     @Test void failedRecordingDoesNotMarkCorpsePaidAndExistingGroupCanGrowAtSlotLimit(){
-        var s=store();for(int i=0;i<63;i++)s.create(a,fields,new NbtCompound(),new NbtCompound());
+        var s=store();for(int i=0;i<63;i++)s.create(a,fields,new CompoundTag(),new CompoundTag());
         String first=wound(s,a,"one","first",1).id();assertEquals(0,wound(s,a,"one","late",0).blankCost());assertDoesNotThrow(()->s.duplicate(a,first));
         assertThrows(IllegalArgumentException.class,()->wound(s,a,"two","first",1));assertFalse(s.corpseRecorded(a,"two"));
-        assertThrows(IllegalArgumentException.class,()->s.create(a,fields,new NbtCompound(),new NbtCompound()));
+        assertThrows(IllegalArgumentException.class,()->s.create(a,fields,new CompoundTag(),new CompoundTag()));
     }
     @Test void paidCorpseAndObservationMoveWithReboundIdentityButNotIntoAnotherCase(){
         var s=store();s.observeCorpse(a,"corpse");wound(s,a,"corpse","first",1);var next=UUID.randomUUID();s.rebindMember("case","甲",next,"新甲");
@@ -36,11 +36,11 @@ class CorpseCardCostTest {
         s.observeCorpse(next,"corpse");assertTrue(s.canImportCorpse(next,"corpse"));assertEquals(1,wound(s,next,"corpse","first",1).blankCost());
     }
     @Test void closedCaseCannotRecordNewWoundsAndOrdinaryCopiesStillCostOne(){
-        var s=store();String normal=s.create(a,fields,new NbtCompound(),new NbtCompound());assertEquals(1,s.copyCost(a,normal));wound(s,a,"corpse","first",1);s.closeRecording();
+        var s=store();String normal=s.create(a,fields,new CompoundTag(),new CompoundTag());assertEquals(1,s.copyCost(a,normal));wound(s,a,"corpse","first",1);s.closeRecording();
         assertThrows(IllegalArgumentException.class,()->wound(s,a,"corpse","late",0));assertEquals(2,s.ownedCount(a));
     }
     @Test void legacyImportedWoundsAreGrandfatheredWithoutRetroactiveCharge(){
-        var s=store();String id=wound(s,a,"corpse","first",1).id();var n=(NbtCompound)ClueCardStore.CODEC.encodeStart(NbtOps.INSTANCE,s).getOrThrow();n.getCompoundOrEmpty("runs").getCompoundOrEmpty("case").remove("corpse_records");
+        var s=store();String id=wound(s,a,"corpse","first",1).id();var n=(CompoundTag)ClueCardStore.CODEC.encodeStart(NbtOps.INSTANCE,s).getOrThrow();n.getCompoundOrEmpty("runs").getCompoundOrEmpty("case").remove("corpse_records");
         var old=ClueCardStore.CODEC.parse(NbtOps.INSTANCE,n).getOrThrow();assertTrue(old.corpseRecorded(a,"corpse"));assertEquals(0,wound(old,a,"corpse","late",0).blankCost());assertTrue(old.owns(a,id));
     }
 }

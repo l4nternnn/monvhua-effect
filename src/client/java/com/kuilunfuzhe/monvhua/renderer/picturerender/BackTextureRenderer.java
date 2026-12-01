@@ -3,14 +3,19 @@ package com.kuilunfuzhe.monvhua.renderer.picturerender;
 import com.kuilunfuzhe.monvhua.features.evil_eyes.Evil_Eyes;
 import com.kuilunfuzhe.monvhua.item.gazeguidance.ModItems;
 import com.kuilunfuzhe.monvhua.item.through.ThroughItem;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.*;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 import java.util.ArrayList;
@@ -40,7 +45,7 @@ public class BackTextureRenderer {
      * @param height       贴图高度
      * @param selfRotateZ  绕Z轴自旋速度（每tick旋转的度数，0表示不自旋）
      */
-    private record BackImage(Identifier texture, float xOffset, float yOffset, float zOffset, float width, float height, float selfRotateZ) {}
+    private record BackImage(ResourceLocation texture, float xOffset, float yOffset, float zOffset, float width, float height, float selfRotateZ) {}
 
     /** 预定义的4张背后装饰图片及其位置/动画参数 */
     private static final List<BackImage> BACK_IMAGES = new ArrayList<>();
@@ -60,11 +65,11 @@ public class BackTextureRenderer {
      * @param player            目标玩家
      * @param currentPlayerStage 当前玩家的WitchStage阶段
      */
-    public static void render(MatrixStack matrices, VertexConsumerProvider consumers, PlayerEntity player, int currentPlayerStage) {
+    public static void render(PoseStack matrices, MultiBufferSource consumers, Player player, int currentPlayerStage) {
         if (!imagesEnabled) return;
 
         // 检查玩家手持物品：千里眼物品、魔法棒或保密物品
-        ItemStack mainHand = player.getMainHandStack();
+        ItemStack mainHand = player.getMainHandItem();
         boolean hasValidItem = mainHand.getItem() == Evil_Eyes.CLAIRVOYANCE_ITEM || mainHand.getItem() == ModItems.MAGIC_STICK || ThroughItem.isHoldingSecrecy(mainHand);
         if (!hasValidItem) return;
 
@@ -81,54 +86,54 @@ public class BackTextureRenderer {
         }
         if (imagesToRender.isEmpty()) return;
 
-        Camera camera = MinecraftClient.getInstance().gameRenderer.getCamera();
-        Vec3d targetPos = camera.getPos();
+        Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+        Vec3 targetPos = camera.getPosition();
 
         // 计算玩家面朝方向的反方向和右方向，用于定位背后图片
-        Vec3d forward = player.getRotationVec(1.0f);
-        Vec3d backDir = forward.multiply(-1);
-        Vec3d rightDir = new Vec3d(forward.z, 0, -forward.x).normalize();
+        Vec3 forward = player.getViewVector(1.0f);
+        Vec3 backDir = forward.scale(-1);
+        Vec3 rightDir = new Vec3(forward.z, 0, -forward.x).normalize();
 
-        matrices.push();
+        matrices.pushPose();
         for (BackImage img : imagesToRender) {
             // 计算图片世界坐标：玩家位置 + 背后偏移 + 左右偏移 + 上下偏移
-            Vec3d worldPos = player.getPos()
-                    .add(backDir.multiply(img.zOffset))
-                    .add(rightDir.multiply(img.xOffset))
+            Vec3 worldPos = player.position()
+                    .add(backDir.scale(img.zOffset))
+                    .add(rightDir.scale(img.xOffset))
                     .add(0, img.yOffset, 0);
 
-            matrices.push();
+            matrices.pushPose();
             // 平移到图片位置（相对于相机）
             matrices.translate(worldPos.x - targetPos.x, worldPos.y - targetPos.y, worldPos.z - targetPos.z);
 
             // 使图片面向相机方向（玩家朝向+180度即背后方向）
-            float backYaw = player.getYaw() + 180;
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-backYaw));
+            float backYaw = player.getYRot() + 180;
+            matrices.mulPose(Axis.YP.rotationDegrees(-backYaw));
 
             // 图片绕Z轴自旋动画（基于世界时间累积角度）
             if (img.selfRotateZ != 0) {
-                float angle = (player.getWorld().getTime() * img.selfRotateZ) % 360;
-                matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(angle));
+                float angle = (player.level().getGameTime() * img.selfRotateZ) % 360;
+                matrices.mulPose(Axis.ZP.rotationDegrees(angle));
             }
 
             float halfW = img.width / 2;
             float halfH = img.height / 2;
-            RenderLayer layer = RenderLayer.getEntityTranslucent(img.texture);
+            RenderType layer = RenderType.entityTranslucent(img.texture);
             VertexConsumer vertex = consumers.getBuffer(layer);
-            Matrix4f posMat = matrices.peek().getPositionMatrix();
-            int light = WorldRenderer.getLightmapCoordinates(player.getWorld(), player.getBlockPos());
-            int overlay = OverlayTexture.DEFAULT_UV;
+            Matrix4f posMat = matrices.last().pose();
+            int light = LevelRenderer.getLightColor(player.level(), player.blockPosition());
+            int overlay = OverlayTexture.NO_OVERLAY;
 
             // 法线方向使用背后方向（水平分量），使图片正确受光
             float nx = (float) backDir.x, ny = 0, nz = (float) backDir.z;
 
             // 绘制四边形：左下→左上→右上→右下
-            vertex.vertex(posMat, -halfW, -halfH, 0).color(255,255,255,255).texture(0,0).overlay(overlay).light(light).normal(nx,ny,nz);
-            vertex.vertex(posMat, -halfW, halfH, 0).color(255,255,255,255).texture(0,1).overlay(overlay).light(light).normal(nx,ny,nz);
-            vertex.vertex(posMat, halfW, halfH, 0).color(255,255,255,255).texture(1,1).overlay(overlay).light(light).normal(nx,ny,nz);
-            vertex.vertex(posMat, halfW, -halfH, 0).color(255,255,255,255).texture(1,0).overlay(overlay).light(light).normal(nx,ny,nz);
-            matrices.pop();
+            vertex.addVertex(posMat, -halfW, -halfH, 0).setColor(255,255,255,255).setUv(0,0).setOverlay(overlay).setLight(light).setNormal(nx,ny,nz);
+            vertex.addVertex(posMat, -halfW, halfH, 0).setColor(255,255,255,255).setUv(0,1).setOverlay(overlay).setLight(light).setNormal(nx,ny,nz);
+            vertex.addVertex(posMat, halfW, halfH, 0).setColor(255,255,255,255).setUv(1,1).setOverlay(overlay).setLight(light).setNormal(nx,ny,nz);
+            vertex.addVertex(posMat, halfW, -halfH, 0).setColor(255,255,255,255).setUv(1,0).setOverlay(overlay).setLight(light).setNormal(nx,ny,nz);
+            matrices.popPose();
         }
-        matrices.pop();
+        matrices.popPose();
     }
 }

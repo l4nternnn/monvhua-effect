@@ -5,9 +5,9 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CorpseSnapshotGateTest {
-    private static NbtCompound snapshot(String dimension,String id) {
-        var n=new NbtCompound();n.putString("dimension",dimension);var views=new NbtList();
-        if(!id.isEmpty()){var view=new NbtCompound();view.putString("id",id);view.putLong("tick",10);views.add(view);}
+    private static CompoundTag snapshot(String dimension,String id) {
+        var n=new CompoundTag();n.putString("dimension",dimension);var views=new ListTag();
+        if(!id.isEmpty()){var view=new CompoundTag();view.putString("id",id);view.putLong("tick",10);views.add(view);}
         n.put("views",views);return n;
     }
     @Test void unchangedSnapshotHasHeartbeatWellInsideClientLease() {
@@ -23,9 +23,9 @@ class CorpseSnapshotGateTest {
         var gate=new CorpseSnapshotGate();var n=snapshot("minecraft:overworld","body");gate.sent(n,0);
         assertTrue(gate.shouldSend(snapshot("minecraft:overworld",""),1));
         assertTrue(gate.shouldSend(snapshot("minecraft:the_nether","body"),1));
-        n.put("grab",new NbtCompound());assertTrue(gate.shouldSend(n,1));gate.sent(n,1);
+        n.put("grab",new CompoundTag());assertTrue(gate.shouldSend(n,1));gate.sent(n,1);
         n.remove("grab");assertTrue(gate.shouldSend(n,2));gate.sent(n,2);
-        var timeline=new NbtCompound();timeline.putLong("selected",12);n.put("timeline",timeline);gate.sent(n,3);
+        var timeline=new CompoundTag();timeline.putLong("selected",12);n.put("timeline",timeline);gate.sent(n,3);
         timeline.putLong("selected",11);assertTrue(gate.shouldSend(n,4));
         gate.sent(n,4);n.remove("timeline");assertTrue(gate.shouldSend(n,5));
     }

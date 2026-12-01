@@ -1,8 +1,7 @@
 package com.kuilunfuzhe.monvhua.features.activity.emotion;
 
-import net.minecraft.util.Identifier;
-
 import java.util.UUID;
+import net.minecraft.resources.ResourceLocation;
 
 /** Shared food-variant selection for the world bubble and picker preview. */
 public final class FoodAnimation {
@@ -28,7 +27,7 @@ public final class FoodAnimation {
         return (seed & 1L) == 0L ? Variant.APPLE : Variant.BREAD;
     }
 
-    public static Identifier textureFor(UUID playerUuid, long effectStartedAtGameTime) {
+    public static ResourceLocation textureFor(UUID playerUuid, long effectStartedAtGameTime) {
         return variantFor(playerUuid, effectStartedAtGameTime).texture();
     }
 
@@ -42,23 +41,23 @@ public final class FoodAnimation {
     }
 
     public enum Variant {
-        APPLE(18, Identifier.ofVanilla("textures/item/apple.png"), new BiteProfile(
+        APPLE(18, ResourceLocation.withDefaultNamespace("textures/item/apple.png"), new BiteProfile(
                 new double[]{0.110, 0.110, 0.014, -0.093},
                 new double[]{0.137, 0.047, 0.101, -0.030},
                 new double[]{0.077, 0.086, 0.086, 0.099}
         )),
         // Reserved for the client-side bread profile; it is never sent over the network.
-        BREAD(19, Identifier.ofVanilla("textures/item/bread.png"), new BiteProfile(
+        BREAD(19, ResourceLocation.withDefaultNamespace("textures/item/bread.png"), new BiteProfile(
                 new double[]{0.115, 0.115, 0.010, -0.103},
                 new double[]{0.132, 0.032, 0.090, -0.043},
                 new double[]{0.087, 0.100, 0.094, 0.107}
         ));
 
         private final int renderContentId;
-        private final Identifier texture;
+        private final ResourceLocation texture;
         private final BiteProfile biteProfile;
 
-        Variant(int renderContentId, Identifier texture, BiteProfile biteProfile) {
+        Variant(int renderContentId, ResourceLocation texture, BiteProfile biteProfile) {
             this.renderContentId = renderContentId;
             this.texture = texture;
             this.biteProfile = biteProfile;
@@ -68,7 +67,7 @@ public final class FoodAnimation {
             return renderContentId;
         }
 
-        public Identifier texture() {
+        public ResourceLocation texture() {
             return texture;
         }
 

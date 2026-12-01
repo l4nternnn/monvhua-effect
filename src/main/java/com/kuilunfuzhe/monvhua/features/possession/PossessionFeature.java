@@ -5,25 +5,25 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemGroups;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.util.Identifier;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.Item;
 
 public final class PossessionFeature {
-    public static final Identifier ITEM_ID = Identifier.of(MonvhuaMod.MOD_ID, "possession_wand");
+    public static final ResourceLocation ITEM_ID = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "possession_wand");
     public static final PossessionItem POSSESSION_ITEM;
 
     private static boolean initialized = false;
 
     static {
-        RegistryKey<Item> key = RegistryKey.of(RegistryKeys.ITEM, ITEM_ID);
-        POSSESSION_ITEM = new PossessionItem(new Item.Settings()
-                .registryKey(key)
-                .maxCount(1));
+        ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, ITEM_ID);
+        POSSESSION_ITEM = new PossessionItem(new Item.Properties()
+                .setId(key)
+                .stacksTo(1));
     }
 
     private PossessionFeature() {
@@ -35,8 +35,8 @@ public final class PossessionFeature {
         }
         initialized = true;
 
-        Registry.register(Registries.ITEM, ITEM_ID, POSSESSION_ITEM);
-        ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(entries -> entries.add(POSSESSION_ITEM));
+        Registry.register(BuiltInRegistries.ITEM, ITEM_ID, POSSESSION_ITEM);
+        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.TOOLS_AND_UTILITIES).register(entries -> entries.accept(POSSESSION_ITEM));
 
         PossessionPackets.registerC2S();
         PossessionPackets.registerS2C();

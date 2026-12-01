@@ -2,20 +2,19 @@ package com.kuilunfuzhe.monvhua.features.portal;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import net.minecraft.datafixer.DataFixTypes;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.PersistentState;
-import net.minecraft.world.PersistentStateType;
-
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.datafix.DataFixTypes;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
 
-public class PortalGroupStore extends PersistentState {
+public class PortalGroupStore extends SavedData {
     private static final int MAX_GROUP_NAME = 32;
     private static final int MAX_ENDPOINTS = 2;
 
@@ -27,7 +26,7 @@ public class PortalGroupStore extends PersistentState {
     public static final Codec<PortalGroupStore> CODEC = STORED_GROUP_CODEC.listOf()
             .xmap(PortalGroupStore::new, PortalGroupStore::toStoredGroups);
 
-    public static final PersistentStateType<PortalGroupStore> TYPE = new PersistentStateType<>(
+    public static final SavedDataType<PortalGroupStore> TYPE = new SavedDataType<>(
             "monvhua_portal_groups",
             PortalGroupStore::new,
             CODEC,
@@ -50,18 +49,18 @@ public class PortalGroupStore extends PersistentState {
             LinkedHashSet<BlockPos> endpoints = groups.computeIfAbsent(id, ignored -> new LinkedHashSet<>());
             for (BlockPos endpoint : stored.endpoints()) {
                 if (endpoint != null && endpoints.size() < MAX_ENDPOINTS) {
-                    endpoints.add(endpoint.toImmutable());
+                    endpoints.add(endpoint.immutable());
                 }
             }
             changed |= endpoints.size() != stored.endpoints().size();
         }
         if (changed) {
-            markDirty();
+            setDirty();
         }
     }
 
-    public static PortalGroupStore get(ServerWorld world) {
-        return world.getPersistentStateManager().getOrCreate(TYPE);
+    public static PortalGroupStore get(ServerLevel world) {
+        return world.getDataStorage().computeIfAbsent(TYPE);
     }
 
     public List<String> names() {
@@ -77,7 +76,7 @@ public class PortalGroupStore extends PersistentState {
         String id = sanitize(groupId);
         if (!id.isEmpty() && !groups.containsKey(id)) {
             groups.put(id, new LinkedHashSet<>());
-            markDirty();
+            setDirty();
         }
     }
 
@@ -90,13 +89,13 @@ public class PortalGroupStore extends PersistentState {
         if (positions != null) {
             for (BlockPos position : positions) {
                 if (position != null && next.size() < MAX_ENDPOINTS) {
-                    next.add(position.toImmutable());
+                    next.add(position.immutable());
                 }
             }
         }
         LinkedHashSet<BlockPos> previous = groups.put(id, next);
         if (previous == null || !previous.equals(next)) {
-            markDirty();
+            setDirty();
         }
     }
 
@@ -104,19 +103,19 @@ public class PortalGroupStore extends PersistentState {
         if (pos == null) {
             return;
         }
-        BlockPos immutable = pos.toImmutable();
+        BlockPos immutable = pos.immutable();
         boolean changed = false;
         for (LinkedHashSet<BlockPos> endpoints : groups.values()) {
             changed |= endpoints.remove(immutable);
         }
         if (changed) {
-            markDirty();
+            setDirty();
         }
     }
 
     public void deleteGroup(String groupId) {
         if (groups.remove(sanitize(groupId)) != null) {
-            markDirty();
+            setDirty();
         }
     }
 

@@ -1,35 +1,35 @@
 package com.kuilunfuzhe.monvhua.mixin;
 
 import com.kuilunfuzhe.monvhua.item.through.ThroughItem;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Hand;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(MinecraftClient.class)
+@Mixin(Minecraft.class)
 public abstract class ThroughItemUsePriorityMixin {
     @Shadow
-    private int itemUseCooldown;
+    private int rightClickDelay;
 
-    @Inject(method = "doItemUse", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
     private void monvhua$prioritizeThroughItemUse(CallbackInfo ci) {
-        MinecraftClient client = (MinecraftClient) (Object) this;
-        if (client.player == null || client.interactionManager == null) {
+        Minecraft client = (Minecraft) (Object) this;
+        if (client.player == null || client.gameMode == null) {
             return;
         }
-        if (!ThroughItem.isHoldingSecrecy(client.player.getMainHandStack())) {
+        if (!ThroughItem.isHoldingSecrecy(client.player.getMainHandItem())) {
             return;
         }
 
-        ActionResult result = client.interactionManager.interactItem(client.player, Hand.MAIN_HAND);
-        if (!result.isAccepted()) {
+        InteractionResult result = client.gameMode.useItem(client.player, InteractionHand.MAIN_HAND);
+        if (!result.consumesAction()) {
             return;
         }
-        itemUseCooldown = 4;
+        rightClickDelay = 4;
         ci.cancel();
     }
 }

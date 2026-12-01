@@ -6,8 +6,7 @@ import com.kuilunfuzhe.monvhua.network.carryentity.CarryTransformPackets;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-
+import net.minecraft.server.level.ServerPlayer;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
@@ -142,7 +141,7 @@ public final class CarryTransformConfig {
 		return getInstance();
 	}
 
-	public static void syncTo(ServerPlayerEntity player) {
+	public static void syncTo(ServerPlayer player) {
 		if (player == null) {
 			return;
 		}
@@ -153,7 +152,7 @@ public final class CarryTransformConfig {
 		if (server == null) {
 			return;
 		}
-		for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 			syncTo(player);
 		}
 	}

@@ -2,21 +2,21 @@ package com.kuilunfuzhe.monvhua.mixin;
 
 import com.kuilunfuzhe.monvhua.features.gravity.GravityMagic;
 import com.kuilunfuzhe.monvhua.features.gravity.InvertedSupportWorldView;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.TallPlantBlock;
-import net.minecraft.block.enums.DoubleBlockHalf;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldView;
-import net.minecraft.world.tick.ScheduledTickView;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.ScheduledTickAccess;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoublePlantBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -24,47 +24,47 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(TallPlantBlock.class)
+@Mixin(DoublePlantBlock.class)
 public abstract class InvertedTallPlantBlockMixin {
-    @Inject(method = "getPlacementState", at = @At("HEAD"), cancellable = true)
-    private void monvhua$getInvertedPlacementState(ItemPlacementContext context, CallbackInfoReturnable<BlockState> cir) {
-        World world = context.getWorld();
-        BlockPos pos = context.getBlockPos();
-        if (!GravityMagic.isInInvertedArea(world.getRegistryKey(), pos.toCenterPos())
-                || pos.getY() <= world.getBottomY()
-                || !world.getBlockState(pos.down()).isReplaceable()) {
+    @Inject(method = "getStateForPlacement", at = @At("HEAD"), cancellable = true)
+    private void monvhua$getInvertedPlacementState(BlockPlaceContext context, CallbackInfoReturnable<BlockState> cir) {
+        Level world = context.getLevel();
+        BlockPos pos = context.getClickedPos();
+        if (!GravityMagic.isInInvertedArea(world.dimension(), pos.getCenter())
+                || pos.getY() <= world.getMinY()
+                || !world.getBlockState(pos.below()).canBeReplaced()) {
             return;
         }
 
-        BlockState state = ((TallPlantBlock) (Object) this).getDefaultState().with(Properties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.LOWER);
-        if (state.canPlaceAt(new InvertedSupportWorldView(world, pos), pos)) {
+        BlockState state = ((DoublePlantBlock) (Object) this).defaultBlockState().setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.LOWER);
+        if (state.canSurvive(new InvertedSupportWorldView(world, pos), pos)) {
             cir.setReturnValue(state);
         }
     }
 
-    @Inject(method = "onPlaced", at = @At("HEAD"), cancellable = true)
-    private void monvhua$placeInvertedUpperHalf(World world, BlockPos pos, BlockState state, LivingEntity placer, ItemStack itemStack, CallbackInfo ci) {
+    @Inject(method = "setPlacedBy", at = @At("HEAD"), cancellable = true)
+    private void monvhua$placeInvertedUpperHalf(Level world, BlockPos pos, BlockState state, LivingEntity placer, ItemStack itemStack, CallbackInfo ci) {
         if (!monvhua$isInvertedLowerHalf(world, pos, state)) {
             return;
         }
 
-        BlockPos upperPos = pos.down();
-        BlockState upperState = ((TallPlantBlock) (Object) this).getDefaultState().with(Properties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER);
-        world.setBlockState(upperPos, TallPlantBlock.withWaterloggedState(world, upperPos, upperState), Block.NOTIFY_ALL);
+        BlockPos upperPos = pos.below();
+        BlockState upperState = ((DoublePlantBlock) (Object) this).defaultBlockState().setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER);
+        world.setBlock(upperPos, DoublePlantBlock.copyWaterloggedFrom(world, upperPos, upperState), Block.UPDATE_ALL);
         ci.cancel();
     }
 
-    @Inject(method = "canPlaceAt", at = @At("HEAD"), cancellable = true)
-    private void monvhua$allowInvertedHalfSupport(BlockState state, WorldView world, BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
-        if (!(world instanceof World realWorld)
-                || !state.contains(Properties.DOUBLE_BLOCK_HALF)) {
+    @Inject(method = "canSurvive", at = @At("HEAD"), cancellable = true)
+    private void monvhua$allowInvertedHalfSupport(BlockState state, LevelReader world, BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
+        if (!(world instanceof Level realWorld)
+                || !state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) {
             return;
         }
 
-        DoubleBlockHalf half = state.get(Properties.DOUBLE_BLOCK_HALF);
+        DoubleBlockHalf half = state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF);
         if (half == DoubleBlockHalf.UPPER) {
-            if (monvhua$isMatchingHalf(world, pos.up(), state, DoubleBlockHalf.LOWER)
-                    && monvhua$isInInvertedArea(realWorld, pos.up())) {
+            if (monvhua$isMatchingHalf(world, pos.above(), state, DoubleBlockHalf.LOWER)
+                    && monvhua$isInInvertedArea(realWorld, pos.above())) {
                 cir.setReturnValue(true);
             }
             return;
@@ -78,82 +78,82 @@ public abstract class InvertedTallPlantBlockMixin {
             return;
         }
 
-        if (state.canPlaceAt(new InvertedSupportWorldView(world, pos), pos)) {
+        if (state.canSurvive(new InvertedSupportWorldView(world, pos), pos)) {
             cir.setReturnValue(true);
         }
     }
 
-    @Inject(method = "getStateForNeighborUpdate", at = @At("HEAD"), cancellable = true)
-    private void monvhua$keepInvertedHalvesAttached(BlockState state, WorldView world, ScheduledTickView tickView, BlockPos pos,
+    @Inject(method = "updateShape", at = @At("HEAD"), cancellable = true)
+    private void monvhua$keepInvertedHalvesAttached(BlockState state, LevelReader world, ScheduledTickAccess tickView, BlockPos pos,
                                                     Direction direction, BlockPos neighborPos, BlockState neighborState,
-                                                    Random random, CallbackInfoReturnable<BlockState> cir) {
-        if (!(world instanceof World realWorld) || !state.contains(Properties.DOUBLE_BLOCK_HALF)) {
+                                                    RandomSource random, CallbackInfoReturnable<BlockState> cir) {
+        if (!(world instanceof Level realWorld) || !state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) {
             return;
         }
 
-        DoubleBlockHalf half = state.get(Properties.DOUBLE_BLOCK_HALF);
+        DoubleBlockHalf half = state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF);
         boolean hasNormalCounterpart = monvhua$hasNormalCounterpart(world, pos, state);
         boolean hasInvertedCounterpart = monvhua$hasInvertedCounterpart(world, pos, state);
         boolean invertedContext = hasInvertedCounterpart || !hasNormalCounterpart && monvhua$isInInvertedArea(realWorld, pos);
         if (half == DoubleBlockHalf.LOWER) {
             if (direction == Direction.DOWN && invertedContext) {
-                cir.setReturnValue(monvhua$isMatchingHalf(world, pos.down(), state, DoubleBlockHalf.UPPER) ? state : Blocks.AIR.getDefaultState());
+                cir.setReturnValue(monvhua$isMatchingHalf(world, pos.below(), state, DoubleBlockHalf.UPPER) ? state : Blocks.AIR.defaultBlockState());
             } else if (direction == Direction.UP && invertedContext) {
-                cir.setReturnValue(state.canPlaceAt(world, pos) ? state : Blocks.AIR.getDefaultState());
+                cir.setReturnValue(state.canSurvive(world, pos) ? state : Blocks.AIR.defaultBlockState());
             }
             return;
         }
 
         if (direction == Direction.UP && invertedContext) {
-            cir.setReturnValue(monvhua$isMatchingHalf(world, pos.up(), state, DoubleBlockHalf.LOWER) ? state : Blocks.AIR.getDefaultState());
+            cir.setReturnValue(monvhua$isMatchingHalf(world, pos.above(), state, DoubleBlockHalf.LOWER) ? state : Blocks.AIR.defaultBlockState());
         } else if (direction == Direction.DOWN && hasInvertedCounterpart) {
             cir.setReturnValue(state);
         }
     }
 
     @Unique
-    private boolean monvhua$isInvertedLowerHalf(World world, BlockPos pos, BlockState state) {
-        return state.contains(Properties.DOUBLE_BLOCK_HALF)
-                && state.get(Properties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.LOWER
-                && GravityMagic.isInInvertedArea(world.getRegistryKey(), pos.toCenterPos())
-                && world.getBlockState(pos.down()).isReplaceable()
+    private boolean monvhua$isInvertedLowerHalf(Level world, BlockPos pos, BlockState state) {
+        return state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
+                && state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.LOWER
+                && GravityMagic.isInInvertedArea(world.dimension(), pos.getCenter())
+                && world.getBlockState(pos.below()).canBeReplaced()
                 && monvhua$hasInvertedTallPlantSupport(world, pos, state);
     }
 
     @Unique
-    private boolean monvhua$hasInvertedTallPlantSupport(World world, BlockPos pos, BlockState state) {
-        if (!world.getBlockState(pos.up()).isReplaceable()) {
+    private boolean monvhua$hasInvertedTallPlantSupport(Level world, BlockPos pos, BlockState state) {
+        if (!world.getBlockState(pos.above()).canBeReplaced()) {
             return true;
         }
-        return state.canPlaceAt(new InvertedSupportWorldView(world, pos), pos);
+        return state.canSurvive(new InvertedSupportWorldView(world, pos), pos);
     }
 
     @Unique
-    private boolean monvhua$hasNormalCounterpart(WorldView world, BlockPos pos, BlockState state) {
-        DoubleBlockHalf half = state.get(Properties.DOUBLE_BLOCK_HALF);
+    private boolean monvhua$hasNormalCounterpart(LevelReader world, BlockPos pos, BlockState state) {
+        DoubleBlockHalf half = state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF);
         return half == DoubleBlockHalf.LOWER
-                ? monvhua$isMatchingHalf(world, pos.up(), state, DoubleBlockHalf.UPPER)
-                : monvhua$isMatchingHalf(world, pos.down(), state, DoubleBlockHalf.LOWER);
+                ? monvhua$isMatchingHalf(world, pos.above(), state, DoubleBlockHalf.UPPER)
+                : monvhua$isMatchingHalf(world, pos.below(), state, DoubleBlockHalf.LOWER);
     }
 
     @Unique
-    private boolean monvhua$hasInvertedCounterpart(WorldView world, BlockPos pos, BlockState state) {
-        DoubleBlockHalf half = state.get(Properties.DOUBLE_BLOCK_HALF);
+    private boolean monvhua$hasInvertedCounterpart(LevelReader world, BlockPos pos, BlockState state) {
+        DoubleBlockHalf half = state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF);
         return half == DoubleBlockHalf.LOWER
-                ? monvhua$isMatchingHalf(world, pos.down(), state, DoubleBlockHalf.UPPER)
-                : monvhua$isMatchingHalf(world, pos.up(), state, DoubleBlockHalf.LOWER);
+                ? monvhua$isMatchingHalf(world, pos.below(), state, DoubleBlockHalf.UPPER)
+                : monvhua$isMatchingHalf(world, pos.above(), state, DoubleBlockHalf.LOWER);
     }
 
     @Unique
-    private boolean monvhua$isInInvertedArea(World world, BlockPos pos) {
-        return GravityMagic.isInInvertedArea(world.getRegistryKey(), pos.toCenterPos());
+    private boolean monvhua$isInInvertedArea(Level world, BlockPos pos) {
+        return GravityMagic.isInInvertedArea(world.dimension(), pos.getCenter());
     }
 
     @Unique
-    private boolean monvhua$isMatchingHalf(WorldView world, BlockPos pos, BlockState state, DoubleBlockHalf half) {
+    private boolean monvhua$isMatchingHalf(LevelReader world, BlockPos pos, BlockState state, DoubleBlockHalf half) {
         BlockState other = world.getBlockState(pos);
-        return other.isOf(state.getBlock())
-                && other.contains(Properties.DOUBLE_BLOCK_HALF)
-                && other.get(Properties.DOUBLE_BLOCK_HALF) == half;
+        return other.is(state.getBlock())
+                && other.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
+                && other.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == half;
     }
 }

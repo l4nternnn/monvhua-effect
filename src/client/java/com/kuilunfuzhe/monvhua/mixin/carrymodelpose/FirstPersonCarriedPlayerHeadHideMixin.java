@@ -1,10 +1,10 @@
 package com.kuilunfuzhe.monvhua.mixin.carrymodelpose;
 
 import com.kuilunfuzhe.monvhua.features.carryentity.CarryAttachmentRenderState;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.model.Model;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.client.model.PlayerModel;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -20,9 +20,9 @@ public abstract class FirstPersonCarriedPlayerHeadHideMixin {
 	@Unique
 	private boolean monvhua$previousHatVisible;
 
-	@Inject(method = "render(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumer;III)V", at = @At("HEAD"))
-	private void monvhua$hideFirstPersonCarriedHead(MatrixStack matrices, VertexConsumer vertices, int light, int overlay, int color, CallbackInfo ci) {
-		if (!CarryAttachmentRenderState.isRenderingFirstPersonSelfCarriedEntity() || !((Object) this instanceof PlayerEntityModel playerModel)) {
+	@Inject(method = "renderToBuffer(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V", at = @At("HEAD"))
+	private void monvhua$hideFirstPersonCarriedHead(PoseStack matrices, VertexConsumer vertices, int light, int overlay, int color, CallbackInfo ci) {
+		if (!CarryAttachmentRenderState.isRenderingFirstPersonSelfCarriedEntity() || !((Object) this instanceof PlayerModel playerModel)) {
 			return;
 		}
 
@@ -33,9 +33,9 @@ public abstract class FirstPersonCarriedPlayerHeadHideMixin {
 		playerModel.hat.visible = false;
 	}
 
-	@Inject(method = "render(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumer;III)V", at = @At("RETURN"))
-	private void monvhua$restoreFirstPersonCarriedHead(MatrixStack matrices, VertexConsumer vertices, int light, int overlay, int color, CallbackInfo ci) {
-		if (!monvhua$hiddenFirstPersonCarriedHead || !((Object) this instanceof PlayerEntityModel playerModel)) {
+	@Inject(method = "renderToBuffer(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V", at = @At("RETURN"))
+	private void monvhua$restoreFirstPersonCarriedHead(PoseStack matrices, VertexConsumer vertices, int light, int overlay, int color, CallbackInfo ci) {
+		if (!monvhua$hiddenFirstPersonCarriedHead || !((Object) this instanceof PlayerModel playerModel)) {
 			return;
 		}
 

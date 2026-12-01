@@ -1,32 +1,31 @@
 package com.kuilunfuzhe.monvhua.features.possession;
 
 import com.kuilunfuzhe.monvhua.util.RaycastHelper;
-import com.kuilunfuzhe.monvhua.network.portal.PortalPackets;
+import com.kuilunfuzhe.monvhua.features.portal.network.PortalPackets;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.network.packet.Packet;
-import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
-import net.minecraft.network.packet.s2c.play.BlockUpdateS2CPacket;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.world.chunk.WorldChunk;
-import net.minecraft.text.Text;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Hand;
-import net.minecraft.util.PlayerInput;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.EntityHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec2f;
-import net.minecraft.util.math.Vec3d;
-
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
@@ -47,78 +46,78 @@ public final class PossessionManager {
     private PossessionManager() {
     }
 
-    public static boolean isController(ServerPlayerEntity player) {
-        return player != null && BY_CONTROLLER.containsKey(player.getUuid());
+    public static boolean isController(ServerPlayer player) {
+        return player != null && BY_CONTROLLER.containsKey(player.getUUID());
     }
 
-    public static boolean isTarget(ServerPlayerEntity player) {
-        return player != null && CONTROLLER_BY_TARGET.containsKey(player.getUuid());
+    public static boolean isTarget(ServerPlayer player) {
+        return player != null && CONTROLLER_BY_TARGET.containsKey(player.getUUID());
     }
 
-    public static ServerPlayerEntity getTarget(ServerPlayerEntity controller) {
+    public static ServerPlayer getTarget(ServerPlayer controller) {
         if (controller == null || controller.getServer() == null) {
             return null;
         }
-        Session session = BY_CONTROLLER.get(controller.getUuid());
-        return session == null ? null : controller.getServer().getPlayerManager().getPlayer(session.targetUuid());
+        Session session = BY_CONTROLLER.get(controller.getUUID());
+        return session == null ? null : controller.getServer().getPlayerList().getPlayer(session.targetUuid());
     }
 
-    public static ServerPlayerEntity getController(ServerPlayerEntity target) {
+    public static ServerPlayer getController(ServerPlayer target) {
         if (target == null || target.getServer() == null) {
             return null;
         }
-        UUID controllerUuid = CONTROLLER_BY_TARGET.get(target.getUuid());
+        UUID controllerUuid = CONTROLLER_BY_TARGET.get(target.getUUID());
         return controllerUuid == null
                 ? null
-                : target.getServer().getPlayerManager().getPlayer(controllerUuid);
+                : target.getServer().getPlayerList().getPlayer(controllerUuid);
     }
 
-    public static void refreshControllerView(ServerPlayerEntity target) {
-        ServerPlayerEntity controller = getController(target);
+    public static void refreshControllerView(ServerPlayer target) {
+        ServerPlayer controller = getController(target);
         if (controller != null) {
             sendHotbar(controller, target);
             sendInventory(controller, target);
         }
     }
 
-    public static void syncObservedBlock(ServerWorld world, BlockPos pos) {
+    public static void syncObservedBlock(ServerLevel world, BlockPos pos) {
         if (world == null || pos == null) {
             return;
         }
         for (Session session : BY_CONTROLLER.values()) {
-            ServerPlayerEntity controller = world.getServer().getPlayerManager().getPlayer(session.controllerUuid());
-            ServerPlayerEntity target = world.getServer().getPlayerManager().getPlayer(session.targetUuid());
-            if (controller == null || target == null || target.getWorld() != world || !isObservedChunk(target, pos)) {
+            ServerPlayer controller = world.getServer().getPlayerList().getPlayer(session.controllerUuid());
+            ServerPlayer target = world.getServer().getPlayerList().getPlayer(session.targetUuid());
+            if (controller == null || target == null || target.level() != world || !isObservedChunk(target, pos)) {
                 continue;
             }
             sendBlockFeedback(controller, world, pos);
         }
     }
 
-    public static void syncObservedEntityPacket(ServerWorld world, Entity entity, Packet<?> packet) {
+    public static void syncObservedEntityPacket(ServerLevel world, Entity entity, Packet<?> packet) {
         if (world == null || entity == null || packet == null) {
             return;
         }
         for (Session session : BY_CONTROLLER.values()) {
-            ServerPlayerEntity controller = world.getServer().getPlayerManager().getPlayer(session.controllerUuid());
-            ServerPlayerEntity target = world.getServer().getPlayerManager().getPlayer(session.targetUuid());
-            if (controller == null || target == null || target.getWorld() != world
-                    || target.squaredDistanceTo(entity) > (REMOTE_CHUNK_RADIUS * 16.0D + 16.0D) * (REMOTE_CHUNK_RADIUS * 16.0D + 16.0D)) {
+            ServerPlayer controller = world.getServer().getPlayerList().getPlayer(session.controllerUuid());
+            ServerPlayer target = world.getServer().getPlayerList().getPlayer(session.targetUuid());
+            if (controller == null || target == null || target.level() != world
+                    || target.distanceToSqr(entity) > (REMOTE_CHUNK_RADIUS * 16.0D + 16.0D) * (REMOTE_CHUNK_RADIUS * 16.0D + 16.0D)) {
                 continue;
             }
-            controller.networkHandler.sendPacket(packet);
+            controller.connection.send(packet);
         }
     }
 
-    public static void prepareTargetMovement(ServerPlayerEntity target) {
-        UUID controllerUuid = target == null ? null : CONTROLLER_BY_TARGET.get(target.getUuid());
+    public static void prepareTargetMovement(ServerPlayer target) {
+        UUID controllerUuid = target == null ? null : CONTROLLER_BY_TARGET.get(target.getUUID());
         Session session = controllerUuid == null ? null : BY_CONTROLLER.get(controllerUuid);
         if (session != null) {
             applySessionInput(target, session);
         }
     }
 
-    public static void start(ServerPlayerEntity controller, ServerPlayerEntity target, Hand hand) {
+    public static void start(ServerPlayer controller, ServerPlayer target, InteractionHand hand) {
         if (controller == null || target == null || controller == target) {
             return;
         }
@@ -127,52 +126,52 @@ public final class PossessionManager {
             return;
         }
         if (!controller.isAlive() || !target.isAlive()) {
-            controller.sendMessage(Text.literal("Target is not available."), true);
+            controller.displayClientMessage(Component.literal("Target is not available."), true);
             return;
         }
-        if (controller.getWorld() != target.getWorld()) {
-            controller.sendMessage(Text.literal("Possession currently requires the same dimension."), true);
-            return;
-        }
-
-        UUID existingController = CONTROLLER_BY_TARGET.get(target.getUuid());
-        if (existingController != null && !existingController.equals(controller.getUuid())) {
-            controller.sendMessage(Text.literal("Target is already possessed."), true);
+        if (controller.level() != target.level()) {
+            controller.displayClientMessage(Component.literal("Possession currently requires the same dimension."), true);
             return;
         }
 
-        int wandSlot = hand == Hand.MAIN_HAND ? controller.getInventory().getSelectedSlot() : -1;
-        if (wandSlot >= 0 && !controller.getInventory().getStack(wandSlot).isOf(PossessionFeature.POSSESSION_ITEM)) {
+        UUID existingController = CONTROLLER_BY_TARGET.get(target.getUUID());
+        if (existingController != null && !existingController.equals(controller.getUUID())) {
+            controller.displayClientMessage(Component.literal("Target is already possessed."), true);
+            return;
+        }
+
+        int wandSlot = hand == InteractionHand.MAIN_HAND ? controller.getInventory().getSelectedSlot() : -1;
+        if (wandSlot >= 0 && !controller.getInventory().getItem(wandSlot).is(PossessionFeature.POSSESSION_ITEM)) {
             return;
         }
 
         stopByController(controller, server);
         boolean targetWasFlying = target.getAbilities().flying;
-        boolean targetWasNoGravity = target.hasNoGravity();
-        BY_CONTROLLER.put(controller.getUuid(), new Session(
-                controller.getUuid(), target.getUuid(), wandSlot, targetWasFlying, targetWasNoGravity,
-                PlayerInput.DEFAULT, target.getYaw(), target.getPitch(), -1, target.getWorld().getTime(),
-                target.getWorld().getTime() - USE_INTERVAL_TICKS));
-        CONTROLLER_BY_TARGET.put(target.getUuid(), controller.getUuid());
+        boolean targetWasNoGravity = target.isNoGravity();
+        BY_CONTROLLER.put(controller.getUUID(), new Session(
+                controller.getUUID(), target.getUUID(), wandSlot, targetWasFlying, targetWasNoGravity,
+                Input.EMPTY, target.getYRot(), target.getXRot(), -1, target.level().getGameTime(),
+                target.level().getGameTime() - USE_INTERVAL_TICKS));
+        CONTROLLER_BY_TARGET.put(target.getUUID(), controller.getUUID());
         enforceGroundMovement(target);
-        ServerPlayNetworking.send(controller, new PossessionPackets.StateS2C(true, target.getId(), target.getUuid(), wandSlot));
+        ServerPlayNetworking.send(controller, new PossessionPackets.StateS2C(true, target.getId(), target.getUUID(), wandSlot));
         sendVisualState(controller, target);
         sendHotbar(controller, target);
         sendInventory(controller, target);
         syncRemoteChunks(controller, target, true);
-        controller.sendMessage(Text.literal("Possessing " + target.getName().getString()), true);
-        target.sendMessage(Text.literal("You are being possessed by " + controller.getName().getString()), true);
+        controller.displayClientMessage(Component.literal("Possessing " + target.getName().getString()), true);
+        target.displayClientMessage(Component.literal("You are being possessed by " + controller.getName().getString()), true);
     }
 
-    public static void applyInput(ServerPlayerEntity controller, int sequence, PlayerInput input, float yaw, float pitch) {
+    public static void applyInput(ServerPlayer controller, int sequence, Input input, float yaw, float pitch) {
         if (controller == null || input == null || controller.getServer() == null) {
             return;
         }
-        Session session = BY_CONTROLLER.get(controller.getUuid());
+        Session session = BY_CONTROLLER.get(controller.getUUID());
         if (session == null) {
             return;
         }
-        ServerPlayerEntity target = controller.getServer().getPlayerManager().getPlayer(session.targetUuid());
+        ServerPlayer target = controller.getServer().getPlayerList().getPlayer(session.targetUuid());
         if (!canContinue(controller, target)) {
             stopByController(controller, controller.getServer());
             return;
@@ -181,20 +180,20 @@ public final class PossessionManager {
             return;
         }
 
-        BY_CONTROLLER.put(controller.getUuid(), session.withInput(
+        BY_CONTROLLER.put(controller.getUUID(), session.withInput(
                 sequence,
                 input,
                 yaw,
                 Math.clamp(pitch, -90.0F, 90.0F),
-                target.getWorld().getTime()
+                target.level().getGameTime()
         ));
     }
 
-    public static void selectTargetSlot(ServerPlayerEntity controller, int slot) {
+    public static void selectTargetSlot(ServerPlayer controller, int slot) {
         if (slot < 0 || slot >= 9) {
             return;
         }
-        ServerPlayerEntity target = getTarget(controller);
+        ServerPlayer target = getTarget(controller);
         if (!canContinue(controller, target)) {
             if (controller != null && controller.getServer() != null) {
                 stopByController(controller, controller.getServer());
@@ -206,24 +205,24 @@ public final class PossessionManager {
         sendInventory(controller, target);
     }
 
-    public static void handleAction(ServerPlayerEntity controller, int action) {
-        ServerPlayerEntity target = getTarget(controller);
+    public static void handleAction(ServerPlayer controller, int action) {
+        ServerPlayer target = getTarget(controller);
         if (!canContinue(controller, target)) {
             if (controller != null) {
                 stopByController(controller, controller.getServer());
             }
             return;
         }
-        Session session = BY_CONTROLLER.get(controller.getUuid());
+        Session session = BY_CONTROLLER.get(controller.getUUID());
         if (session == null) {
             return;
         }
-        long now = target.getWorld().getTime();
+        long now = target.level().getGameTime();
         if (action == PossessionPackets.ActionC2S.USE) {
             if (now - session.lastUseTick() < USE_INTERVAL_TICKS) {
                 return;
             }
-            BY_CONTROLLER.put(controller.getUuid(), session.withUseTick(now));
+            BY_CONTROLLER.put(controller.getUUID(), session.withUseTick(now));
         }
 
         if (action == PossessionPackets.ActionC2S.ATTACK) {
@@ -231,11 +230,11 @@ public final class PossessionManager {
         } else if (action == PossessionPackets.ActionC2S.USE) {
             useFromTarget(target);
         } else if (action == PossessionPackets.ActionC2S.RELEASE_USE) {
-            target.stopUsingItem();
+            target.releaseUsingItem();
         } else if (action == PossessionPackets.ActionC2S.BREAKING) {
             breakFromTarget(controller, target);
         } else if (action == PossessionPackets.ActionC2S.BREAK_ABORT) {
-            abortBreaking(controller.getUuid(), target);
+            abortBreaking(controller.getUUID(), target);
         } else if (action == PossessionPackets.ActionC2S.SWAP_OFFHAND) {
             swapOffhandFromTarget(target);
             sendHotbar(controller, target);
@@ -253,19 +252,19 @@ public final class PossessionManager {
         sendVisualState(controller, target);
     }
 
-    public static void stopByController(ServerPlayerEntity controller, MinecraftServer server) {
+    public static void stopByController(ServerPlayer controller, MinecraftServer server) {
         if (controller == null) {
             return;
         }
-        stopByController(controller.getUuid(), server, true);
+        stopByController(controller.getUUID(), server, true);
     }
 
-    public static void cleanupForDisconnect(ServerPlayerEntity player, MinecraftServer server) {
+    public static void cleanupForDisconnect(ServerPlayer player, MinecraftServer server) {
         if (player == null) {
             return;
         }
-        stopByController(player.getUuid(), server, false);
-        UUID controllerUuid = CONTROLLER_BY_TARGET.get(player.getUuid());
+        stopByController(player.getUUID(), server, false);
+        UUID controllerUuid = CONTROLLER_BY_TARGET.get(player.getUUID());
         if (controllerUuid != null) {
             stopByController(controllerUuid, server, true);
         }
@@ -273,33 +272,33 @@ public final class PossessionManager {
 
     public static void tick(MinecraftServer server) {
         for (Session session : BY_CONTROLLER.values()) {
-            ServerPlayerEntity controller = server.getPlayerManager().getPlayer(session.controllerUuid());
-            ServerPlayerEntity target = server.getPlayerManager().getPlayer(session.targetUuid());
+            ServerPlayer controller = server.getPlayerList().getPlayer(session.controllerUuid());
+            ServerPlayer target = server.getPlayerList().getPlayer(session.targetUuid());
             if (!canContinue(controller, target)) {
                 stopByController(session.controllerUuid(), server, true);
                 continue;
             }
-            if (target.getWorld().getTime() - session.lastInputTick() > INPUT_TIMEOUT_TICKS) {
+            if (target.level().getGameTime() - session.lastInputTick() > INPUT_TIMEOUT_TICKS) {
                 stopByController(session.controllerUuid(), server, true);
                 continue;
             }
-            controller.setPlayerInput(PlayerInput.DEFAULT);
+            controller.setLastClientInput(Input.EMPTY);
             controller.setSprinting(false);
-            controller.setSneaking(false);
-            controller.setVelocity(Vec3d.ZERO);
-            controller.velocityModified = true;
+            controller.setShiftKeyDown(false);
+            controller.setDeltaMovement(Vec3.ZERO);
+            controller.hurtMarked = true;
             if (!keepControllerWandLocked(controller, session)) {
                 stopByController(session.controllerUuid(), server, true);
                 continue;
             }
             syncRemoteChunks(controller, target, false);
-            if (target.getWorld().getTime() % 2L == 0L) {
+            if (target.level().getGameTime() % 2L == 0L) {
                 sendVisualState(controller, target);
             }
-            if (target.getWorld().getTime() % 5L == 0L) {
+            if (target.level().getGameTime() % 5L == 0L) {
                 sendHotbar(controller, target);
             }
-            if (target.getWorld().getTime() % 10L == 0L) {
+            if (target.level().getGameTime() % 10L == 0L) {
                 sendInventory(controller, target);
             }
         }
@@ -316,74 +315,74 @@ public final class PossessionManager {
             BREAKING_BY_CONTROLLER.remove(controllerUuid);
             return;
         }
-        ServerPlayerEntity controller = server.getPlayerManager().getPlayer(controllerUuid);
-        ServerPlayerEntity target = server.getPlayerManager().getPlayer(session.targetUuid());
+        ServerPlayer controller = server.getPlayerList().getPlayer(controllerUuid);
+        ServerPlayer target = server.getPlayerList().getPlayer(session.targetUuid());
         abortBreaking(controllerUuid, target);
         if (controller != null) {
             ServerPlayNetworking.send(controller, PossessionPackets.StateS2C.inactive());
             if (notifyController) {
-                controller.sendMessage(Text.literal("Possession ended."), true);
+                controller.displayClientMessage(Component.literal("Possession ended."), true);
             }
         }
         if (target != null) {
-            target.setPlayerInput(PlayerInput.DEFAULT);
-            applyMovementInput(target, PlayerInput.DEFAULT);
+            target.setLastClientInput(Input.EMPTY);
+            applyMovementInput(target, Input.EMPTY);
             target.getAbilities().flying = session.targetWasFlying();
             target.setNoGravity(session.targetWasNoGravity());
-            target.sendAbilitiesUpdate();
-            target.sendMessage(Text.literal("Possession ended."), true);
+            target.onUpdateAbilities();
+            target.displayClientMessage(Component.literal("Possession ended."), true);
         }
     }
 
-    private static void applyMovementInput(ServerPlayerEntity target, PlayerInput input) {
+    private static void applyMovementInput(ServerPlayer target, Input input) {
         float sideways = input.left() == input.right() ? 0.0F : input.left() ? 1.0F : -1.0F;
         float forward = input.forward() == input.backward() ? 0.0F : input.forward() ? 1.0F : -1.0F;
-        Vec2f movement = new Vec2f(sideways, forward).normalize();
-        float movementScale = input.sneak() ? 0.3F : 1.0F;
-        target.sidewaysSpeed = movement.x * movementScale;
-        target.forwardSpeed = movement.y * movementScale;
-        target.upwardSpeed = 0.0F;
+        Vec2 movement = new Vec2(sideways, forward).normalized();
+        float movementScale = input.shift() ? 0.3F : 1.0F;
+        target.xxa = movement.x * movementScale;
+        target.zza = movement.y * movementScale;
+        target.yya = 0.0F;
         target.setJumping(input.jump());
-        target.setSprinting(input.sprint() && input.forward() && !input.backward() && !input.sneak());
-        target.setSneaking(input.sneak());
+        target.setSprinting(input.sprint() && input.forward() && !input.backward() && !input.shift());
+        target.setShiftKeyDown(input.shift());
     }
 
-    private static void applySessionInput(ServerPlayerEntity target, Session session) {
-        long age = target.getWorld().getTime() - session.lastInputTick();
-        PlayerInput input = age > INPUT_STALE_TICKS ? PlayerInput.DEFAULT : session.input();
+    private static void applySessionInput(ServerPlayer target, Session session) {
+        long age = target.level().getGameTime() - session.lastInputTick();
+        Input input = age > INPUT_STALE_TICKS ? Input.EMPTY : session.input();
         enforceGroundMovement(target);
-        target.setPlayerInput(input);
+        target.setLastClientInput(input);
         applyMovementInput(target, input);
-        target.setYaw(session.yaw());
-        target.setPitch(session.pitch());
-        target.setHeadYaw(session.yaw());
-        target.setBodyYaw(session.yaw());
+        target.setYRot(session.yaw());
+        target.setXRot(session.pitch());
+        target.setYHeadRot(session.yaw());
+        target.setYBodyRot(session.yaw());
     }
 
-    public static void enforceGroundMovement(ServerPlayerEntity target) {
-        boolean changed = target.getAbilities().flying || target.hasNoGravity();
+    public static void enforceGroundMovement(ServerPlayer target) {
+        boolean changed = target.getAbilities().flying || target.isNoGravity();
         target.getAbilities().flying = false;
         target.setNoGravity(false);
         if (changed) {
-            target.sendAbilitiesUpdate();
+            target.onUpdateAbilities();
         }
     }
 
-    private static void breakFromTarget(ServerPlayerEntity controller, ServerPlayerEntity target) {
-        UUID controllerUuid = controller.getUuid();
+    private static void breakFromTarget(ServerPlayer controller, ServerPlayer target) {
+        UUID controllerUuid = controller.getUUID();
         if (raycastEntityRespectingBlocks(target) != null) {
             abortBreaking(controllerUuid, target);
             return;
         }
 
-        HitResult hitResult = target.raycast(target.getBlockInteractionRange(), 0.0F, false);
+        HitResult hitResult = target.pick(target.blockInteractionRange(), 0.0F, false);
         if (!(hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
             abortBreaking(controllerUuid, target);
             return;
         }
 
         BlockPos pos = hit.getBlockPos();
-        Direction direction = hit.getSide();
+        Direction direction = hit.getDirection();
         BreakingState current = BREAKING_BY_CONTROLLER.get(controllerUuid);
         if (current == null || !current.matches(pos, direction)) {
             abortBreaking(controllerUuid, target);
@@ -394,50 +393,50 @@ public final class PossessionManager {
         continueBreaking(controllerUuid, target, current);
     }
 
-    private static void startBreaking(UUID controllerUuid, ServerPlayerEntity target, BlockPos pos, Direction direction) {
-        processBreakingAction(target, pos, direction, PlayerActionC2SPacket.Action.START_DESTROY_BLOCK);
-        if (!target.getWorld().getBlockState(pos).isAir()) {
-            BREAKING_BY_CONTROLLER.put(controllerUuid, new BreakingState(pos.toImmutable(), direction, target.getWorld().getTime()));
+    private static void startBreaking(UUID controllerUuid, ServerPlayer target, BlockPos pos, Direction direction) {
+        processBreakingAction(target, pos, direction, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
+        if (!target.level().getBlockState(pos).isAir()) {
+            BREAKING_BY_CONTROLLER.put(controllerUuid, new BreakingState(pos.immutable(), direction, target.level().getGameTime()));
         }
     }
 
-    private static void continueBreaking(UUID controllerUuid, ServerPlayerEntity target, BreakingState current) {
-        BlockState state = target.getWorld().getBlockState(current.pos());
+    private static void continueBreaking(UUID controllerUuid, ServerPlayer target, BreakingState current) {
+        BlockState state = target.level().getBlockState(current.pos());
         if (state.isAir()) {
             BREAKING_BY_CONTROLLER.remove(controllerUuid);
             return;
         }
 
-        long elapsedTicks = target.getWorld().getTime() - current.startTick();
-        float progress = state.calcBlockBreakingDelta(target, target.getWorld(), current.pos()) * (float) (elapsedTicks + 1L);
+        long elapsedTicks = target.level().getGameTime() - current.startTick();
+        float progress = state.getDestroyProgress(target, target.level(), current.pos()) * (float) (elapsedTicks + 1L);
         if (progress >= 1.0F) {
-            processBreakingAction(target, current.pos(), current.direction(), PlayerActionC2SPacket.Action.STOP_DESTROY_BLOCK);
+            processBreakingAction(target, current.pos(), current.direction(), ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK);
             syncBlockFeedback(target, current.pos(), current.direction());
             BREAKING_BY_CONTROLLER.remove(controllerUuid);
         }
     }
 
-    private static void abortBreaking(UUID controllerUuid, ServerPlayerEntity target) {
+    private static void abortBreaking(UUID controllerUuid, ServerPlayer target) {
         BreakingState current = BREAKING_BY_CONTROLLER.remove(controllerUuid);
         if (current != null && target != null) {
-            processBreakingAction(target, current.pos(), current.direction(), PlayerActionC2SPacket.Action.ABORT_DESTROY_BLOCK);
+            processBreakingAction(target, current.pos(), current.direction(), ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK);
         }
     }
 
-    private static void processBreakingAction(ServerPlayerEntity target, BlockPos pos, Direction direction, PlayerActionC2SPacket.Action action) {
-        target.interactionManager.processBlockBreakingAction(
+    private static void processBreakingAction(ServerPlayer target, BlockPos pos, Direction direction, ServerboundPlayerActionPacket.Action action) {
+        target.gameMode.handleBlockBreakAction(
                 pos,
                 action,
                 direction,
-                target.getWorld().getTopYInclusive(),
+                target.level().getMaxY(),
                 0
         );
     }
 
-    private static void sendHotbar(ServerPlayerEntity controller, ServerPlayerEntity target) {
+    private static void sendHotbar(ServerPlayer controller, ServerPlayer target) {
         List<ItemStack> hotbar = new ArrayList<>(9);
         for (int i = 0; i < 9; i++) {
-            hotbar.add(target.getInventory().getStack(i).copy());
+            hotbar.add(target.getInventory().getItem(i).copy());
         }
         ServerPlayNetworking.send(controller, new PossessionPackets.HotbarS2C(
                 target.getInventory().getSelectedSlot(),
@@ -445,11 +444,11 @@ public final class PossessionManager {
         ));
     }
 
-    private static void sendInventory(ServerPlayerEntity controller, ServerPlayerEntity target) {
+    private static void sendInventory(ServerPlayer controller, ServerPlayer target) {
         List<ItemStack> stacks = new ArrayList<>(PossessionPackets.InventoryS2C.MAX_SLOTS);
-        int size = Math.min(PossessionPackets.InventoryS2C.MAX_SLOTS, target.getInventory().size());
+        int size = Math.min(PossessionPackets.InventoryS2C.MAX_SLOTS, target.getInventory().getContainerSize());
         for (int i = 0; i < size; i++) {
-            stacks.add(target.getInventory().getStack(i).copy());
+            stacks.add(target.getInventory().getItem(i).copy());
         }
         while (stacks.size() < PossessionPackets.InventoryS2C.MAX_SLOTS) {
             stacks.add(ItemStack.EMPTY);
@@ -460,67 +459,67 @@ public final class PossessionManager {
         ));
     }
 
-    private static void sendVisualState(ServerPlayerEntity controller, ServerPlayerEntity target) {
+    private static void sendVisualState(ServerPlayer controller, ServerPlayer target) {
         if (controller == null || target == null) {
             return;
         }
         ServerPlayNetworking.send(controller, new PossessionPackets.VisualStateS2C(
                 target.isSprinting(),
-                target.isSneaking(),
+                target.isShiftKeyDown(),
                 target.isUsingItem(),
-                target.isUsingItem() ? target.getActiveHand() : Hand.MAIN_HAND
+                target.isUsingItem() ? target.getUsedItemHand() : InteractionHand.MAIN_HAND
         ));
     }
 
-    private static void syncRemoteChunks(ServerPlayerEntity controller, ServerPlayerEntity target, boolean force) {
-        if (!(target.getWorld() instanceof ServerWorld world)) {
+    private static void syncRemoteChunks(ServerPlayer controller, ServerPlayer target, boolean force) {
+        if (!(target.level() instanceof ServerLevel world)) {
             return;
         }
-        ChunkPos center = new ChunkPos(target.getBlockPos());
-        ChunkPos previous = REMOTE_CHUNK_CENTERS.get(controller.getUuid());
+        ChunkPos center = new ChunkPos(target.blockPosition());
+        ChunkPos previous = REMOTE_CHUNK_CENTERS.get(controller.getUUID());
         if (!force && center.equals(previous)) {
             return;
         }
-        REMOTE_CHUNK_CENTERS.put(controller.getUuid(), center);
+        REMOTE_CHUNK_CENTERS.put(controller.getUUID(), center);
 
         for (int dx = -REMOTE_CHUNK_RADIUS; dx <= REMOTE_CHUNK_RADIUS; dx++) {
             for (int dz = -REMOTE_CHUNK_RADIUS; dz <= REMOTE_CHUNK_RADIUS; dz++) {
-                WorldChunk chunk = world.getChunkManager().getWorldChunk(center.x + dx, center.z + dz);
+                LevelChunk chunk = world.getChunkSource().getChunkNow(center.x + dx, center.z + dz);
                 if (chunk == null) {
                     continue;
                 }
                 ServerPlayNetworking.send(controller, new PortalPackets.RemoteChunkS2C(
-                        target.getBlockPos(),
-                        world.getTime(),
+                        target.blockPosition(),
+                        world.getGameTime(),
                         chunk
                 ));
             }
         }
     }
 
-    private static boolean canContinue(ServerPlayerEntity controller, ServerPlayerEntity target) {
+    private static boolean canContinue(ServerPlayer controller, ServerPlayer target) {
         return controller != null
                 && target != null
                 && controller.isAlive()
                 && target.isAlive()
-                && controller.getWorld() == target.getWorld();
+                && controller.level() == target.level();
     }
 
-    private static void attackFromTarget(ServerPlayerEntity target) {
+    private static void attackFromTarget(ServerPlayer target) {
         EntityHitResult entityHit = raycastEntityRespectingBlocks(target);
         if (entityHit != null) {
             target.attack(entityHit.getEntity());
-            target.swingHand(Hand.MAIN_HAND, true);
+            target.swing(InteractionHand.MAIN_HAND, true);
         }
     }
 
-    private static void useFromTarget(ServerPlayerEntity target) {
+    private static void useFromTarget(ServerPlayer target) {
         EntityHitResult entityHit = raycastEntityRespectingBlocks(target);
         if (entityHit != null && tryUseEntity(target, entityHit)) {
             return;
         }
 
-        HitResult blockHit = target.raycast(target.getBlockInteractionRange(), 0.0F, false);
+        HitResult blockHit = target.pick(target.blockInteractionRange(), 0.0F, false);
         if (blockHit instanceof BlockHitResult hit && blockHit.getType() == HitResult.Type.BLOCK && tryUseBlock(target, hit)) {
             return;
         }
@@ -528,17 +527,17 @@ public final class PossessionManager {
         tryUseItem(target);
     }
 
-    private static boolean tryUseEntity(ServerPlayerEntity target, EntityHitResult hit) {
+    private static boolean tryUseEntity(ServerPlayer target, EntityHitResult hit) {
         Entity entity = hit.getEntity();
-        Vec3d localHit = hit.getPos().subtract(entity.getPos());
-        for (Hand hand : Hand.values()) {
-            ActionResult atLocation = entity.interactAt(target, localHit, hand);
-            if (atLocation.isAccepted()) {
+        Vec3 localHit = hit.getLocation().subtract(entity.position());
+        for (InteractionHand hand : InteractionHand.values()) {
+            InteractionResult atLocation = entity.interactAt(target, localHit, hand);
+            if (atLocation.consumesAction()) {
                 swingForInteractionResult(target, hand, atLocation);
                 return true;
             }
-            ActionResult result = target.interact(entity, hand);
-            if (result.isAccepted()) {
+            InteractionResult result = target.interactOn(entity, hand);
+            if (result.consumesAction()) {
                 swingForInteractionResult(target, hand, result);
                 return true;
             }
@@ -546,11 +545,11 @@ public final class PossessionManager {
         return false;
     }
 
-    private static boolean tryUseBlock(ServerPlayerEntity target, BlockHitResult hit) {
-        for (Hand hand : Hand.values()) {
-            ItemStack stack = target.getStackInHand(hand);
-            ActionResult result = target.interactionManager.interactBlock(target, target.getWorld(), stack, hand, hit);
-            if (result.isAccepted()) {
+    private static boolean tryUseBlock(ServerPlayer target, BlockHitResult hit) {
+        for (InteractionHand hand : InteractionHand.values()) {
+            ItemStack stack = target.getItemInHand(hand);
+            InteractionResult result = target.gameMode.useItemOn(target, target.level(), stack, hand, hit);
+            if (result.consumesAction()) {
                 swingForInteractionResult(target, hand, result);
                 syncBlockFeedback(target, hit);
                 return true;
@@ -559,46 +558,46 @@ public final class PossessionManager {
         return false;
     }
 
-    private static void syncBlockFeedback(ServerPlayerEntity target, BlockHitResult hit) {
-        syncBlockFeedback(target, hit.getBlockPos(), hit.getSide());
+    private static void syncBlockFeedback(ServerPlayer target, BlockHitResult hit) {
+        syncBlockFeedback(target, hit.getBlockPos(), hit.getDirection());
     }
 
-    private static void syncBlockFeedback(ServerPlayerEntity target, BlockPos clicked, Direction side) {
-        ServerPlayerEntity controller = getController(target);
-        if (controller == null || !(target.getWorld() instanceof ServerWorld world)) {
+    private static void syncBlockFeedback(ServerPlayer target, BlockPos clicked, Direction side) {
+        ServerPlayer controller = getController(target);
+        if (controller == null || !(target.level() instanceof ServerLevel world)) {
             return;
         }
 
         sendBlockFeedback(controller, world, clicked);
-        sendBlockFeedback(controller, world, clicked.offset(side));
-        sendBlockFeedback(controller, world, clicked.up());
-        sendBlockFeedback(controller, world, clicked.down());
+        sendBlockFeedback(controller, world, clicked.relative(side));
+        sendBlockFeedback(controller, world, clicked.above());
+        sendBlockFeedback(controller, world, clicked.below());
     }
 
-    private static void sendBlockFeedback(ServerPlayerEntity controller, ServerWorld world, BlockPos pos) {
-        controller.networkHandler.sendPacket(new BlockUpdateS2CPacket(pos, world.getBlockState(pos)));
+    private static void sendBlockFeedback(ServerPlayer controller, ServerLevel world, BlockPos pos) {
+        controller.connection.send(new ClientboundBlockUpdatePacket(pos, world.getBlockState(pos)));
         BlockEntity blockEntity = world.getBlockEntity(pos);
         if (blockEntity == null) {
             return;
         }
-        var packet = blockEntity.toUpdatePacket();
+        var packet = blockEntity.getUpdatePacket();
         if (packet != null) {
-            controller.networkHandler.sendPacket(packet);
+            controller.connection.send(packet);
         }
     }
 
-    private static boolean isObservedChunk(ServerPlayerEntity target, BlockPos pos) {
-        ChunkPos center = new ChunkPos(target.getBlockPos());
+    private static boolean isObservedChunk(ServerPlayer target, BlockPos pos) {
+        ChunkPos center = new ChunkPos(target.blockPosition());
         ChunkPos changed = new ChunkPos(pos);
         return Math.abs(center.x - changed.x) <= REMOTE_CHUNK_RADIUS
                 && Math.abs(center.z - changed.z) <= REMOTE_CHUNK_RADIUS;
     }
 
-    private static boolean tryUseItem(ServerPlayerEntity target) {
-        for (Hand hand : Hand.values()) {
-            ItemStack stack = target.getStackInHand(hand);
-            ActionResult result = target.interactionManager.interactItem(target, target.getWorld(), stack, hand);
-            if (result.isAccepted()) {
+    private static boolean tryUseItem(ServerPlayer target) {
+        for (InteractionHand hand : InteractionHand.values()) {
+            ItemStack stack = target.getItemInHand(hand);
+            InteractionResult result = target.gameMode.useItem(target, target.level(), stack, hand);
+            if (result.consumesAction()) {
                 swingForInteractionResult(target, hand, result);
                 return true;
             }
@@ -606,47 +605,47 @@ public final class PossessionManager {
         return false;
     }
 
-    private static void swingForInteractionResult(ServerPlayerEntity target, Hand hand, ActionResult result) {
-        if (result instanceof ActionResult.Success success
-                && success.swingSource() != ActionResult.SwingSource.NONE) {
-            target.swingHand(hand, true);
+    private static void swingForInteractionResult(ServerPlayer target, InteractionHand hand, InteractionResult result) {
+        if (result instanceof InteractionResult.Success success
+                && success.swingSource() != InteractionResult.SwingSource.NONE) {
+            target.swing(hand, true);
         }
     }
 
-    private static void swapOffhandFromTarget(ServerPlayerEntity target) {
+    private static void swapOffhandFromTarget(ServerPlayer target) {
         if (target.isSpectator()) {
             return;
         }
-        ItemStack offhand = target.getStackInHand(Hand.OFF_HAND);
-        target.setStackInHand(Hand.OFF_HAND, target.getStackInHand(Hand.MAIN_HAND));
-        target.setStackInHand(Hand.MAIN_HAND, offhand);
-        target.clearActiveItem();
+        ItemStack offhand = target.getItemInHand(InteractionHand.OFF_HAND);
+        target.setItemInHand(InteractionHand.OFF_HAND, target.getItemInHand(InteractionHand.MAIN_HAND));
+        target.setItemInHand(InteractionHand.MAIN_HAND, offhand);
+        target.stopUsingItem();
     }
 
-    private static void dropFromTarget(ServerPlayerEntity target, boolean entireStack) {
+    private static void dropFromTarget(ServerPlayer target, boolean entireStack) {
         if (!target.isSpectator()) {
-            target.dropSelectedItem(entireStack);
+            target.drop(entireStack);
         }
     }
 
-    private static EntityHitResult raycastEntityRespectingBlocks(ServerPlayerEntity target) {
-        EntityHitResult entityHit = RaycastHelper.raycastEntity(target, target.getEntityInteractionRange());
+    private static EntityHitResult raycastEntityRespectingBlocks(ServerPlayer target) {
+        EntityHitResult entityHit = RaycastHelper.raycastEntity(target, target.entityInteractionRange());
         if (entityHit == null) {
             return null;
         }
-        HitResult blockHit = target.raycast(target.getBlockInteractionRange(), 0.0F, false);
-        double entityDistanceSq = entityHit.getPos().squaredDistanceTo(target.getEyePos());
+        HitResult blockHit = target.pick(target.blockInteractionRange(), 0.0F, false);
+        double entityDistanceSq = entityHit.getLocation().distanceToSqr(target.getEyePosition());
         double blockDistanceSq = blockHit.getType() == HitResult.Type.BLOCK
-                ? blockHit.getPos().squaredDistanceTo(target.getEyePos())
+                ? blockHit.getLocation().distanceToSqr(target.getEyePosition())
                 : Double.MAX_VALUE;
         return entityDistanceSq <= blockDistanceSq ? entityHit : null;
     }
 
-    private static boolean keepControllerWandLocked(ServerPlayerEntity controller, Session session) {
+    private static boolean keepControllerWandLocked(ServerPlayer controller, Session session) {
         if (session.wandSlot() < 0) {
             return true;
         }
-        if (!controller.getInventory().getStack(session.wandSlot()).isOf(PossessionFeature.POSSESSION_ITEM)) {
+        if (!controller.getInventory().getItem(session.wandSlot()).is(PossessionFeature.POSSESSION_ITEM)) {
             return false;
         }
         controller.getInventory().setSelectedSlot(session.wandSlot());
@@ -654,9 +653,9 @@ public final class PossessionManager {
     }
 
     private record Session(UUID controllerUuid, UUID targetUuid, int wandSlot, boolean targetWasFlying,
-                           boolean targetWasNoGravity, PlayerInput input, float yaw, float pitch,
+                           boolean targetWasNoGravity, Input input, float yaw, float pitch,
                            int lastInputSequence, long lastInputTick, long lastUseTick) {
-        private Session withInput(int sequence, PlayerInput input, float yaw, float pitch, long tick) {
+        private Session withInput(int sequence, Input input, float yaw, float pitch, long tick) {
             return new Session(
                     controllerUuid,
                     targetUuid,

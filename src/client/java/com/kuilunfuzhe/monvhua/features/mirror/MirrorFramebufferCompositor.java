@@ -3,59 +3,59 @@ package com.kuilunfuzhe.monvhua.features.mirror;
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.DepthTestFunction;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.client.gl.Framebuffer;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gl.SimpleFramebuffer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.ScreenRect;
-import net.minecraft.client.gui.render.state.SimpleGuiElementRenderState;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.texture.TextureSetup;
-import net.minecraft.util.Identifier;
 import org.joml.Matrix3x2f;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.OptionalInt;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.gui.render.TextureSetup;
+import net.minecraft.client.gui.render.state.GuiElementRenderState;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.ResourceLocation;
 
 public final class MirrorFramebufferCompositor {
 	private static final RenderPipeline MIRROR_BLIT_PIPELINE = RenderPipelines.register(
 		RenderPipeline.builder()
-			.withLocation(Identifier.of(MonvhuaMod.MOD_ID, "pipeline/mirror_framebuffer_split"))
+			.withLocation(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "pipeline/mirror_framebuffer_split"))
 			.withVertexShader("core/blit_screen")
 			.withFragmentShader("core/blit_screen")
 			.withSampler("InSampler")
 			.withDepthWrite(false)
 			.withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
 			.withCull(false)
-			.withVertexFormat(VertexFormats.POSITION, VertexFormat.DrawMode.TRIANGLES)
+			.withVertexFormat(DefaultVertexFormat.POSITION, VertexFormat.Mode.TRIANGLES)
 			.build()
 	);
 	private static final RenderPipeline VIEWPORT_BLIT_PIPELINE = RenderPipelines.register(
 		RenderPipeline.builder()
-			.withLocation(Identifier.of(MonvhuaMod.MOD_ID, "pipeline/framebuffer_viewport"))
-			.withVertexShader(Identifier.of(MonvhuaMod.MOD_ID, "core/framebuffer_viewport"))
-			.withFragmentShader(Identifier.of(MonvhuaMod.MOD_ID, "core/framebuffer_viewport"))
+			.withLocation(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "pipeline/framebuffer_viewport"))
+			.withVertexShader(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "core/framebuffer_viewport"))
+			.withFragmentShader(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "core/framebuffer_viewport"))
 			.withSampler("InSampler")
 			.withDepthWrite(false)
 			.withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
 			.withCull(false)
-			.withVertexFormat(VertexFormats.POSITION_TEXTURE, VertexFormat.DrawMode.TRIANGLES)
+			.withVertexFormat(DefaultVertexFormat.POSITION_TEX, VertexFormat.Mode.TRIANGLES)
 			.build()
 	);
 	private static final RenderPipeline VIEWPORT_GUI_PIPELINE = RenderPipelines.register(
-		RenderPipeline.builder(RenderPipelines.POSITION_TEX_COLOR_SNIPPET)
-			.withLocation(Identifier.of(MonvhuaMod.MOD_ID, "pipeline/framebuffer_viewport_gui"))
+		RenderPipeline.builder(RenderPipelines.GUI_TEXTURED_SNIPPET)
+			.withLocation(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "pipeline/framebuffer_viewport_gui"))
 			.withoutBlend()
 			.withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
 			.withDepthWrite(false)
 			.withCull(false)
-			.withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, VertexFormat.DrawMode.QUADS)
+			.withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.QUADS)
 			.build()
 	);
 
@@ -66,24 +66,24 @@ public final class MirrorFramebufferCompositor {
 	private MirrorFramebufferCompositor() {
 	}
 
-	public static void renderDiagonalSplit(SimpleFramebuffer mirrorFramebuffer, Framebuffer mainFramebuffer) {
+	public static void renderDiagonalSplit(TextureTarget mirrorFramebuffer, RenderTarget mainFramebuffer) {
 		if (mirrorFramebuffer == null || mainFramebuffer == null) return;
-		if (mirrorFramebuffer.getColorAttachmentView() == null || mainFramebuffer.getColorAttachmentView() == null) return;
+		if (mirrorFramebuffer.getColorTextureView() == null || mainFramebuffer.getColorTextureView() == null) return;
 
 		GpuBuffer vertexBuffer = getSplitTriangleBuffer();
 		try (RenderPass pass = RenderSystem.getDevice()
 			.createCommandEncoder()
-			.createRenderPass(() -> "Monvhua mirror framebuffer split", mainFramebuffer.getColorAttachmentView(), OptionalInt.empty())) {
+			.createRenderPass(() -> "Monvhua mirror framebuffer split", mainFramebuffer.getColorTextureView(), OptionalInt.empty())) {
 			pass.setPipeline(MIRROR_BLIT_PIPELINE);
 			pass.setVertexBuffer(0, vertexBuffer);
-			pass.bindSampler("InSampler", mirrorFramebuffer.getColorAttachmentView());
+			pass.bindSampler("InSampler", mirrorFramebuffer.getColorTextureView());
 			pass.draw(0, 3);
 		}
 	}
 
 	public static void renderGuiRect(
-		SimpleFramebuffer source,
-		Framebuffer target,
+		TextureTarget source,
+		RenderTarget target,
 		int scaledX,
 		int scaledY,
 		int scaledWidth,
@@ -92,7 +92,7 @@ public final class MirrorFramebufferCompositor {
 		int scaledScreenHeight
 	) {
 		if (source == null || target == null) return;
-		if (source.getColorAttachmentView() == null || target.getColorAttachmentView() == null) return;
+		if (source.getColorTextureView() == null || target.getColorTextureView() == null) return;
 		if (scaledWidth <= 0 || scaledHeight <= 0 || scaledScreenWidth <= 0 || scaledScreenHeight <= 0) return;
 
 		float left = clamp01((float) scaledX / scaledScreenWidth);
@@ -107,27 +107,27 @@ public final class MirrorFramebufferCompositor {
 		);
 		try (RenderPass pass = RenderSystem.getDevice()
 			.createCommandEncoder()
-			.createRenderPass(() -> "Monvhua framebuffer viewport", target.getColorAttachmentView(), OptionalInt.empty())) {
+			.createRenderPass(() -> "Monvhua framebuffer viewport", target.getColorTextureView(), OptionalInt.empty())) {
 			pass.setPipeline(VIEWPORT_BLIT_PIPELINE);
 			pass.setVertexBuffer(0, vertexBuffer);
-			pass.bindSampler("InSampler", source.getColorAttachmentView());
+			pass.bindSampler("InSampler", source.getColorTextureView());
 			pass.draw(0, 6);
 		}
 	}
 
-	public static void renderGuiRect(DrawContext context, SimpleFramebuffer source, int x, int y, int width, int height) {
-		if (context == null || source == null || source.getColorAttachmentView() == null) return;
+	public static void renderGuiRect(GuiGraphics context, TextureTarget source, int x, int y, int width, int height) {
+		if (context == null || source == null || source.getColorTextureView() == null) return;
 		if (width <= 0 || height <= 0) return;
-		context.state.addSimpleElement(new ViewportRectRenderState(
+		context.guiRenderState.submitGuiElement(new ViewportRectRenderState(
 			VIEWPORT_GUI_PIPELINE,
-			TextureSetup.of(source.getColorAttachmentView()),
-			new Matrix3x2f(context.getMatrices()),
+			TextureSetup.singleTextureWithLightmap(source.getColorTextureView()),
+			new Matrix3x2f(context.pose()),
 			x,
 			y,
 			width,
 			height,
 			0xFFFFFFFF,
-			new ScreenRect(x, y, width, height)
+			new ScreenRectangle(x, y, width, height)
 		));
 	}
 
@@ -140,10 +140,10 @@ public final class MirrorFramebufferCompositor {
 		int width,
 		int height,
 		int color,
-		ScreenRect bounds
-	) implements SimpleGuiElementRenderState {
+		ScreenRectangle bounds
+	) implements GuiElementRenderState {
 		@Override
-		public void setupVertices(VertexConsumer vertices, float depth) {
+		public void buildVertices(VertexConsumer vertices, float depth) {
 			vertex(vertices, x, y, 0.0F, 1.0F, depth);
 			vertex(vertices, x, y + height, 0.0F, 0.0F, depth);
 			vertex(vertices, x + width, y + height, 1.0F, 0.0F, depth);
@@ -151,12 +151,12 @@ public final class MirrorFramebufferCompositor {
 		}
 
 		@Override
-		public ScreenRect scissorArea() {
+		public ScreenRectangle scissorArea() {
 			return null;
 		}
 
 		private void vertex(VertexConsumer vertices, float x, float y, float u, float v, float depth) {
-			vertices.vertex(pose, x, y, depth).texture(u, v).color(color);
+			vertices.addVertexWith2DPose(pose, x, y, depth).setUv(u, v).setColor(color);
 		}
 	}
 

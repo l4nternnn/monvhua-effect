@@ -1,18 +1,18 @@
 package com.kuilunfuzhe.monvhua.features.gravity;
 
 import com.kuilunfuzhe.monvhua.network.SafeClientNetworking;
-import com.kuilunfuzhe.monvhua.network.gravity.GravityPackets;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.projectile.ProjectileUtil;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.EntityHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.RaycastContext;
+import com.kuilunfuzhe.monvhua.features.gravity.network.GravityPackets;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -29,7 +29,7 @@ public final class SurfaceGravityClientEngine {
     }
 
     public static boolean isActive(Entity entity) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         return entity != null && client.player == entity && GravityMagic.hasNonNormalSurfaceGravity(entity);
     }
 
@@ -37,46 +37,46 @@ public final class SurfaceGravityClientEngine {
         return entity != null && GravityMagic.hasNonNormalSurfaceGravity(entity);
     }
 
-    public static Vec3d eyePos(Entity entity, float tickProgress) {
+    public static Vec3 eyePos(Entity entity, float tickProgress) {
         return GravityMagic.getSurfaceEyePos(entity, tickProgress);
     }
 
-    public static Vec3d look(Entity entity) {
+    public static Vec3 look(Entity entity) {
         return GravityMagic.getSurfaceLook(entity);
     }
 
-    public static HitResult raycast(MinecraftClient client, float tickProgress) {
-        if (client == null || client.world == null || client.player == null || !isActive(client.player)) {
+    public static HitResult raycast(Minecraft client, float tickProgress) {
+        if (client == null || client.level == null || client.player == null || !isActive(client.player)) {
             return null;
         }
-        ClientPlayerEntity player = client.player;
-        double blockReach = player.getBlockInteractionRange();
-        double entityReach = player.getEntityInteractionRange();
+        LocalPlayer player = client.player;
+        double blockReach = player.blockInteractionRange();
+        double entityReach = player.entityInteractionRange();
         double reach = Math.max(blockReach, entityReach);
-        Vec3d start = eyePos(player, tickProgress);
-        Vec3d look = look(player);
-        Vec3d end = start.add(look.multiply(reach));
+        Vec3 start = eyePos(player, tickProgress);
+        Vec3 look = look(player);
+        Vec3 end = start.add(look.scale(reach));
 
-        BlockHitResult blockHit = client.world.raycast(new RaycastContext(
+        BlockHitResult blockHit = client.level.clip(new ClipContext(
                 start,
                 end,
-                RaycastContext.ShapeType.OUTLINE,
-                RaycastContext.FluidHandling.NONE,
+                ClipContext.Block.OUTLINE,
+                ClipContext.Fluid.NONE,
                 player
         ));
-        double blockDistanceSq = blockHit.getType() == HitResult.Type.MISS ? reach * reach : start.squaredDistanceTo(blockHit.getPos());
+        double blockDistanceSq = blockHit.getType() == HitResult.Type.MISS ? reach * reach : start.distanceToSqr(blockHit.getLocation());
         double entityMaxSq = entityReach * entityReach;
-        Vec3d entityEnd = start.add(look.multiply(entityReach));
-        Box searchBox = player.getBoundingBox().stretch(look.multiply(entityReach)).expand(1.0D);
-        EntityHitResult entityHit = ProjectileUtil.raycast(
+        Vec3 entityEnd = start.add(look.scale(entityReach));
+        AABB searchBox = player.getBoundingBox().expandTowards(look.scale(entityReach)).inflate(1.0D);
+        EntityHitResult entityHit = ProjectileUtil.getEntityHitResult(
                 player,
                 start,
                 entityEnd,
                 searchBox,
-                entity -> !entity.isSpectator() && entity.canHit(),
+                entity -> !entity.isSpectator() && entity.isPickable(),
                 entityMaxSq
         );
-        if (entityHit != null && start.squaredDistanceTo(entityHit.getPos()) <= blockDistanceSq) {
+        if (entityHit != null && start.distanceToSqr(entityHit.getLocation()) <= blockDistanceSq) {
             return entityHit;
         }
         return blockHit;
@@ -115,7 +115,7 @@ public final class SurfaceGravityClientEngine {
         syncLook(entity, nextYaw, nextPitch, false);
     }
 
-    public static void tick(MinecraftClient client) {
+    public static void tick(Minecraft client) {
         if (client.player == null || !isActive(client.player)) {
             lastSyncedYaw = Float.NaN;
             lastSyncedPitch = Float.NaN;

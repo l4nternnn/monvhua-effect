@@ -1,7 +1,7 @@
 package com.kuilunfuzhe.monvhua.features.carryentity;
 
-import net.minecraft.entity.Entity;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 
 public final class CarriedPlayerViewState {
 	private static int localCarriedEntityId = -1;
@@ -33,12 +33,12 @@ public final class CarriedPlayerViewState {
 			applyLocalViewRotation(carried, carrier, tickProgress);
 			return;
 		}
-		localViewYawDegrees = MathHelper.clamp(
+		localViewYawDegrees = Mth.clamp(
 				localViewYawDegrees,
 				-CarryPoseTuning.CARRIED_VIEW_YAW_LIMIT_DEGREES,
 				CarryPoseTuning.CARRIED_VIEW_YAW_LIMIT_DEGREES
 		);
-		localViewPitchDegrees = MathHelper.clamp(
+		localViewPitchDegrees = Mth.clamp(
 				localViewPitchDegrees,
 				-CarryPoseTuning.CARRIED_VIEW_PITCH_UP_LIMIT_DEGREES,
 				CarryPoseTuning.CARRIED_VIEW_PITCH_DOWN_LIMIT_DEGREES
@@ -54,12 +54,12 @@ public final class CarriedPlayerViewState {
 			applyLocalViewRotation(carried, carrier, tickProgress);
 			return;
 		}
-		localViewYawDegrees = MathHelper.clamp(
+		localViewYawDegrees = Mth.clamp(
 				localViewYawDegrees - yawDeltaDegrees,
 				-CarryPoseTuning.CARRIED_VIEW_YAW_LIMIT_DEGREES,
 				CarryPoseTuning.CARRIED_VIEW_YAW_LIMIT_DEGREES
 		);
-		localViewPitchDegrees = MathHelper.clamp(
+		localViewPitchDegrees = Mth.clamp(
 				localViewPitchDegrees - pitchDeltaDegrees,
 				-CarryPoseTuning.CARRIED_VIEW_PITCH_UP_LIMIT_DEGREES,
 				CarryPoseTuning.CARRIED_VIEW_PITCH_DOWN_LIMIT_DEGREES
@@ -72,7 +72,7 @@ public final class CarriedPlayerViewState {
 			clearHeadViewRotation(carried.getId());
 			return;
 		}
-		updateHeadViewRotationFromWorldView(carried.getId(), carrier, carried, tickProgress, carried.getYaw(), carried.getPitch());
+		updateHeadViewRotationFromWorldView(carried.getId(), carrier, carried, tickProgress, carried.getYRot(), carried.getXRot());
 	}
 
 	private static void ensureLocalInitialized(Entity carried, Entity carrier) {
@@ -113,10 +113,10 @@ public final class CarriedPlayerViewState {
 	}
 
 	private static void setEntityViewRotation(Entity carried, float yawDegrees, float pitchDegrees) {
-		carried.setYaw(yawDegrees);
-		carried.setPitch(pitchDegrees);
-		carried.lastYaw = yawDegrees;
-		carried.lastPitch = pitchDegrees;
+		carried.setYRot(yawDegrees);
+		carried.setXRot(pitchDegrees);
+		carried.yRotO = yawDegrees;
+		carried.xRotO = pitchDegrees;
 	}
 
 	private static void updateHeadViewRotationFromWorldView(int entityId, Entity carrier, Entity carried, float tickProgress, float yawDegrees, float pitchDegrees) {

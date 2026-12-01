@@ -1,23 +1,22 @@
 package com.kuilunfuzhe.monvhua.features.possession;
 
-import com.kuilunfuzhe.monvhua.network.portal.PortalPackets;
+import com.kuilunfuzhe.monvhua.features.portal.network.PortalPackets;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.network.packet.s2c.play.ChunkData;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.util.math.ChunkSectionPos;
-import net.minecraft.world.Heightmap;
-import net.minecraft.world.chunk.ChunkSection;
-import net.minecraft.world.chunk.WorldChunk;
-
 import java.util.Map;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.SectionPos;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.protocol.game.ClientboundLevelChunkPacketData;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.levelgen.Heightmap;
 
 public final class PossessionRemoteChunkCache {
-    private static final Long2ObjectOpenHashMap<WorldChunk> CHUNKS = new Long2ObjectOpenHashMap<>();
-    private static ClientWorld world;
+    private static final Long2ObjectOpenHashMap<LevelChunk> CHUNKS = new Long2ObjectOpenHashMap<>();
+    private static ClientLevel world;
 
     private PossessionRemoteChunkCache() {
     }
@@ -27,42 +26,42 @@ public final class PossessionRemoteChunkCache {
         world = null;
     }
 
-    public static void load(MinecraftClient client, PortalPackets.RemoteChunkS2C packet) {
-        if (!PossessionClient.isActive() || client.world == null || packet == null) {
+    public static void load(Minecraft client, PortalPackets.RemoteChunkS2C packet) {
+        if (!PossessionClient.isActive() || client.level == null || packet == null) {
             return;
         }
-        if (world != client.world) {
+        if (world != client.level) {
             CHUNKS.clear();
-            world = client.world;
+            world = client.level;
         }
 
-        ChunkData data = packet.chunkData();
-        WorldChunk chunk = CHUNKS.get(ChunkPos.toLong(packet.chunkX(), packet.chunkZ()));
+        ClientboundLevelChunkPacketData data = packet.chunkData();
+        LevelChunk chunk = CHUNKS.get(ChunkPos.asLong(packet.chunkX(), packet.chunkZ()));
         if (chunk == null) {
-            chunk = new WorldChunk(client.world, new ChunkPos(packet.chunkX(), packet.chunkZ()));
+            chunk = new LevelChunk(client.level, new ChunkPos(packet.chunkX(), packet.chunkZ()));
             CHUNKS.put(chunk.getPos().toLong(), chunk);
         }
-        PacketByteBuf sections = data.getSectionsDataBuf();
-        Map<Heightmap.Type, long[]> heightmaps = data.getHeightmap();
-        chunk.loadFromPacket(sections, heightmaps,
-                data.getBlockEntities(packet.chunkX(), packet.chunkZ()));
+        FriendlyByteBuf sections = data.getReadBuffer();
+        Map<Heightmap.Types, long[]> heightmaps = data.getHeightmaps();
+        chunk.replaceWithPacketData(sections, heightmaps,
+                data.getBlockEntitiesTagsConsumer(packet.chunkX(), packet.chunkZ()));
     }
 
-    public static WorldChunk get(ClientWorld clientWorld, int chunkX, int chunkZ) {
-        return world == clientWorld ? CHUNKS.get(ChunkPos.toLong(chunkX, chunkZ)) : null;
+    public static LevelChunk get(ClientLevel clientWorld, int chunkX, int chunkZ) {
+        return world == clientWorld ? CHUNKS.get(ChunkPos.asLong(chunkX, chunkZ)) : null;
     }
 
-    public static void appendActiveSections(ClientWorld clientWorld, LongOpenHashSet sections) {
+    public static void appendActiveSections(ClientLevel clientWorld, LongOpenHashSet sections) {
         if (world != clientWorld) {
             return;
         }
-        for (WorldChunk chunk : CHUNKS.values()) {
-            ChunkSection[] chunkSections = chunk.getSectionArray();
+        for (LevelChunk chunk : CHUNKS.values()) {
+            LevelChunkSection[] chunkSections = chunk.getSections();
             for (int index = 0; index < chunkSections.length; index++) {
-                if (!chunkSections[index].isEmpty()) {
-                    sections.add(ChunkSectionPos.asLong(
+                if (!chunkSections[index].hasOnlyAir()) {
+                    sections.add(SectionPos.asLong(
                             chunk.getPos().x,
-                            clientWorld.sectionIndexToCoord(index),
+                            clientWorld.getSectionYFromSectionIndex(index),
                             chunk.getPos().z
                     ));
                 }
@@ -70,7 +69,7 @@ public final class PossessionRemoteChunkCache {
         }
     }
 
-    public static int loadedChunkCount(ClientWorld clientWorld) {
+    public static int loadedChunkCount(ClientLevel clientWorld) {
         return world == clientWorld ? CHUNKS.size() : 0;
     }
 }

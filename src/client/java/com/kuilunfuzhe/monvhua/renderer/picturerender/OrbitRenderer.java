@@ -1,15 +1,19 @@
 package com.kuilunfuzhe.monvhua.renderer.picturerender;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.*;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -29,7 +33,7 @@ public class OrbitRenderer {
      * @param selfRotateSpeed 图片自旋速度（每tick旋转的度数，基于gameTime/20.0换算）
      * @param startAngle      初始角度偏移（度数），用于在圆周上均匀分布多张图片
      */
-    private record OrbitImage(Identifier texture, double radius, double speed, double yOffset, float selfRotateSpeed, double startAngle) {}
+    private record OrbitImage(ResourceLocation texture, double radius, double speed, double yOffset, float selfRotateSpeed, double startAngle) {}
 
     /** 预定义的8张轨道旋转图片，交替使用两种纹理，起始角度均匀分布（间隔45度） */
     private static final List<OrbitImage> ORBIT_IMAGES = new ArrayList<>();
@@ -53,7 +57,7 @@ public class OrbitRenderer {
      * @param player            目标玩家
      * @param currentPlayerStage 当前玩家的WitchStage阶段
      */
-    public static void render(MatrixStack matrices, VertexConsumerProvider consumers, PlayerEntity player, int currentPlayerStage) {
+    public static void render(PoseStack matrices, MultiBufferSource consumers, Player player, int currentPlayerStage) {
         if (!BackTextureRenderer.imagesEnabled) return;
 
         // 根据玩家身份和阶段决定渲染哪些图片
@@ -73,16 +77,16 @@ public class OrbitRenderer {
         if (imagesToRender.isEmpty()) return;
 
         if (player == null) return;
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.world == null) return;
-        Camera camera = client.gameRenderer.getCamera();
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null) return;
+        Camera camera = client.gameRenderer.getMainCamera();
 
         // 轨道圆心：玩家位置 + 半身高，即玩家身体中心
-        Vec3d targetPos = player.getPos().add(0, player.getHeight() / 2, 0);
-        Vec3d center = player.getPos().add(0, player.getHeight() * 0.5, 0);
+        Vec3 targetPos = player.position().add(0, player.getBbHeight() / 2, 0);
+        Vec3 center = player.position().add(0, player.getBbHeight() * 0.5, 0);
 
         // 基于游戏时间的角度基准：每秒（20tick）旋转360度，即完整一圈/秒
-        long gameTime = player.getWorld().getTime();
+        long gameTime = player.level().getGameTime();
         double angleBase = (gameTime / 20.0) * 360;
 
         for (OrbitImage img : imagesToRender) {
@@ -93,17 +97,17 @@ public class OrbitRenderer {
             // 通过三角函数计算轨道上的水平位置
             double x = img.radius * Math.cos(rad);
             double z = img.radius * Math.sin(rad);
-            Vec3d worldPos = center.add(x, img.yOffset, z);
+            Vec3 worldPos = center.add(x, img.yOffset, z);
 
             // 根据世界坐标计算光照，使图片融入环境光
-            int light = WorldRenderer.getLightmapCoordinates(client.world, BlockPos.ofFloored(worldPos));
-            int overlay = OverlayTexture.DEFAULT_UV;
+            int light = LevelRenderer.getLightColor(client.level, BlockPos.containing(worldPos));
+            int overlay = OverlayTexture.NO_OVERLAY;
 
             // 每张图片大小为0.2格见方
             float size = 0.2f;
             float half = size / 2;
 
-            matrices.push();
+            matrices.pushPose();
             // 平移到图片的世界坐标（相对于相机）
             matrices.translate(worldPos.x - targetPos.x, worldPos.y - targetPos.y, worldPos.z - targetPos.z);
 
@@ -111,23 +115,23 @@ public class OrbitRenderer {
             float yaw = (float) Math.toDegrees(Math.atan2(targetPos.z - worldPos.z, targetPos.x - worldPos.x)) + 90;
             float pitch = (float) Math.toDegrees(Math.atan2(targetPos.y - worldPos.y,
                     Math.hypot(targetPos.x - worldPos.x, targetPos.z - worldPos.z)));
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(pitch));
+            matrices.mulPose(Axis.YP.rotationDegrees(-yaw));
+            matrices.mulPose(Axis.XP.rotationDegrees(pitch));
 
             // 图片自旋：基于游戏时间和自旋速度，绕Z轴旋转
             float selfAngle = (float) ((gameTime * img.selfRotateSpeed / 20.0) % 360);
-            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(selfAngle));
+            matrices.mulPose(Axis.ZP.rotationDegrees(selfAngle));
 
-            RenderLayer layer = RenderLayer.getEntityTranslucent(img.texture);
+            RenderType layer = RenderType.entityTranslucent(img.texture);
             VertexConsumer vertex = consumers.getBuffer(layer);
-            Matrix4f posMat = matrices.peek().getPositionMatrix();
+            Matrix4f posMat = matrices.last().pose();
 
             // 半透明绘制（alpha=128），左下→左上→右上→右下
-            vertex.vertex(posMat, -half, -half, 0).color(255,255,255,128).texture(0,0).overlay(overlay).light(light).normal(0,0,1);
-            vertex.vertex(posMat, -half, half, 0).color(255,255,255,128).texture(0,1).overlay(overlay).light(light).normal(0,0,1);
-            vertex.vertex(posMat, half, half, 0).color(255,255,255,128).texture(1,1).overlay(overlay).light(light).normal(0,0,1);
-            vertex.vertex(posMat, half, -half, 0).color(255,255,255,128).texture(1,0).overlay(overlay).light(light).normal(0,0,1);
-            matrices.pop();
+            vertex.addVertex(posMat, -half, -half, 0).setColor(255,255,255,128).setUv(0,0).setOverlay(overlay).setLight(light).setNormal(0,0,1);
+            vertex.addVertex(posMat, -half, half, 0).setColor(255,255,255,128).setUv(0,1).setOverlay(overlay).setLight(light).setNormal(0,0,1);
+            vertex.addVertex(posMat, half, half, 0).setColor(255,255,255,128).setUv(1,1).setOverlay(overlay).setLight(light).setNormal(0,0,1);
+            vertex.addVertex(posMat, half, -half, 0).setColor(255,255,255,128).setUv(1,0).setOverlay(overlay).setLight(light).setNormal(0,0,1);
+            matrices.popPose();
         }
     }
 }

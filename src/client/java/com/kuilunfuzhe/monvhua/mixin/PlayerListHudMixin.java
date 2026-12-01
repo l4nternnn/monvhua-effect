@@ -1,9 +1,9 @@
 package com.kuilunfuzhe.monvhua.mixin;
 
 import com.kuilunfuzhe.monvhua.features.playerlist.PlayerListRestrictClient;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.hud.PlayerListHud;
-import net.minecraft.world.GameMode;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.PlayerTabOverlay;
+import net.minecraft.world.level.GameType;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * 混合 PlayerListHud.render()，在玩家列表限制启用时阻止生存/冒险模式玩家看到玩家列表。
  */
-@Mixin(PlayerListHud.class)
+@Mixin(PlayerTabOverlay.class)
 public abstract class PlayerListHudMixin {
 
     @Inject(method = "render", at = @At("HEAD"), cancellable = true)
@@ -21,13 +21,13 @@ public abstract class PlayerListHudMixin {
             return;
         }
 
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.player == null || client.interactionManager == null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.player == null || client.gameMode == null) {
             return;
         }
 
-        GameMode gameMode = client.interactionManager.getCurrentGameMode();
-        if (gameMode == GameMode.SURVIVAL || gameMode == GameMode.ADVENTURE) {
+        GameType gameMode = client.gameMode.getPlayerMode();
+        if (gameMode == GameType.SURVIVAL || gameMode == GameType.ADVENTURE) {
             ci.cancel();
         }
     }

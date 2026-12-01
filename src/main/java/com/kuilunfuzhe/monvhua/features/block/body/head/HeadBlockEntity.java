@@ -2,8 +2,8 @@ package com.kuilunfuzhe.monvhua.features.block.body.head;
 
 import com.kuilunfuzhe.monvhua.entity.ModBlockEntities;
 import com.kuilunfuzhe.monvhua.features.block.body.BodyPartBlockEntity;
-import net.minecraft.block.BlockState;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * 头部方块实体，继承自 {@link BodyPartBlockEntity}。

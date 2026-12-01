@@ -2,18 +2,18 @@ package com.kuilunfuzhe.monvhua.features.activity.emotion;
 
 import com.kuilunfuzhe.monvhua.features.activity.EmotionCatalog;
 import com.kuilunfuzhe.monvhua.features.activity.UiActivityClient;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.hud.ChatHud;
-import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.Util;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 
 final class EmotionPickerOverlay {
     private static final int BUTTON_SIZE = 18;
@@ -50,7 +50,7 @@ final class EmotionPickerOverlay {
         candidateId = UiActivityClient.selectedContentId();
     }
 
-    void render(DrawContext context, int mouseX, int mouseY) {
+    void render(GuiGraphics context, int mouseX, int mouseY) {
         Layout layout = layout();
         renderButton(context, layout.button(), mouseX, mouseY);
         if (!open) {
@@ -62,7 +62,7 @@ final class EmotionPickerOverlay {
         drawBorder(context, layout.panel(), 0xFF6D747E);
 
         int currentHover = contentAt(layout, mouseX, mouseY);
-        long now = Util.getMeasuringTimeMs();
+        long now = Util.getMillis();
         if (currentHover != hoveredId) {
             hoveredId = currentHover;
             hoverStartedAt = now;
@@ -83,7 +83,7 @@ final class EmotionPickerOverlay {
             context.fill(cell.x(), cell.y(), cell.right(), cell.bottom(), background);
             drawBorder(context, cell, candidate ? 0xFFE5C46A : 0xFF4E555F);
         }
-        context.createNewRootLayer();
+        context.nextStratum();
         for (int index = 0; index < contentIds.size(); index++) {
             int contentId = contentIds.get(index);
             Rect cell = cellAt(layout, index);
@@ -146,7 +146,7 @@ final class EmotionPickerOverlay {
         EmotionCatalog.Entry entry = EmotionCatalog.byId(contentId);
         if (contentId > 0 && entry != null && entry.type() != EmotionCatalog.Type.PROCEDURAL
                 && entry.type() != EmotionCatalog.Type.BLOCK_DISPLAY) {
-            EmotionTextureManager.textureFor(contentId, true, Util.getMeasuringTimeMs());
+            EmotionTextureManager.textureFor(contentId, true, Util.getMillis());
         }
         if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
             pendingConfirmId = contentId;
@@ -154,7 +154,7 @@ final class EmotionPickerOverlay {
         }
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             pendingConfirmId = -1;
-            long now = Util.getMeasuringTimeMs();
+            long now = Util.getMillis();
             if (lastClickId == contentId && now - lastClickAt <= DOUBLE_CLICK_MILLIS) {
                 confirm(contentId);
                 lastClickId = -1;
@@ -198,22 +198,22 @@ final class EmotionPickerOverlay {
         pendingConfirmId = -1;
     }
 
-    private void renderButton(DrawContext context, Rect button, int mouseX, int mouseY) {
+    private void renderButton(GuiGraphics context, Rect button, int mouseX, int mouseY) {
         boolean hovered = button.contains(mouseX, mouseY);
         context.fill(button.x(), button.y(), button.right(), button.bottom(),
                 open ? 0xE04A535E : hovered ? 0xD83B424C : 0xC82A3038);
         drawBorder(context, button, hovered || open ? 0xFFE2C66F : 0xFF69717C);
-        int textX = button.x() + (button.width() - screen.getTextRenderer().getWidth(":)")) / 2;
-        context.drawTextWithShadow(screen.getTextRenderer(), ":)", textX, button.y() + 5, 0xFFF4F4F4);
+        int textX = button.x() + (button.width() - screen.getFont().width(":)")) / 2;
+        context.drawString(screen.getFont(), ":)", textX, button.y() + 5, 0xFFF4F4F4);
     }
 
-    private void renderButtonTooltip(DrawContext context, Rect button, int mouseX, int mouseY) {
+    private void renderButtonTooltip(GuiGraphics context, Rect button, int mouseX, int mouseY) {
         if (button.contains(mouseX, mouseY)) {
-            context.drawTooltip(screen.getTextRenderer(), Text.translatable("gui.monvhua.emotion_picker"), mouseX, mouseY);
+            context.setTooltipForNextFrame(screen.getFont(), Component.translatable("gui.monvhua.emotion_picker"), mouseX, mouseY);
         }
     }
 
-    private void renderCellContent(DrawContext context, Rect cell, int contentId, boolean animate) {
+    private void renderCellContent(GuiGraphics context, Rect cell, int contentId, boolean animate) {
         int inset = 4;
         if (contentId == 0) {
             int centerY = cell.y() + cell.height() / 2;
@@ -240,7 +240,7 @@ final class EmotionPickerOverlay {
                 previewY += (previewHeight - drawHeight) / 2;
                 previewWidth = drawWidth;
                 previewHeight = drawHeight;
-                context.drawTexture(
+                context.blit(
                         RenderPipelines.GUI_TEXTURED,
                         entry.resourceId(),
                         previewX,
@@ -256,12 +256,12 @@ final class EmotionPickerOverlay {
                 );
             }
             EmotionProceduralPreviewRenderer.render(context, contentId, previewX, previewY,
-                    previewWidth, previewHeight, Util.getMeasuringTimeMs(), animate);
+                    previewWidth, previewHeight, Util.getMillis(), animate);
             return;
         }
-        Identifier texture = EmotionTextureManager.textureForPreview(contentId, animate, Util.getMeasuringTimeMs());
+        ResourceLocation texture = EmotionTextureManager.textureForPreview(contentId, animate, Util.getMillis());
         if (texture == null) {
-            context.drawTextWithShadow(screen.getTextRenderer(), "...", cell.x() + 18, cell.y() + 22, 0xFFB8BEC7);
+            context.drawString(screen.getFont(), "...", cell.x() + 18, cell.y() + 22, 0xFFB8BEC7);
             return;
         }
         EmotionTextureManager.PreviewRegion region = EmotionTextureManager.previewRegion(contentId);
@@ -281,7 +281,7 @@ final class EmotionPickerOverlay {
             drawX = cell.x() + (cell.width() - drawWidth) / 2;
             drawY = cell.y() + (cell.height() - drawHeight) / 2;
         }
-        context.drawTexture(
+        context.blit(
                 RenderPipelines.GUI_TEXTURED,
                 texture,
                 drawX,
@@ -297,20 +297,20 @@ final class EmotionPickerOverlay {
         );
     }
 
-    private void renderConfirmation(DrawContext context, Rect confirmation, int mouseX, int mouseY) {
+    private void renderConfirmation(GuiGraphics context, Rect confirmation, int mouseX, int mouseY) {
         context.fill(confirmation.x(), confirmation.y(), confirmation.right(), confirmation.bottom(), 0xF01D2127);
         drawBorder(context, confirmation, 0xFFE5C46A);
         int middle = confirmation.x() + confirmation.width() / 2;
         context.fill(middle, confirmation.y() + 2, middle + 1, confirmation.bottom() - 2, 0xFF5B626C);
         int okColor = mouseX < middle && confirmation.contains(mouseX, mouseY) ? 0xFF83D09B : 0xFFE7ECE9;
         int cancelColor = mouseX >= middle && confirmation.contains(mouseX, mouseY) ? 0xFFE28282 : 0xFFE7ECE9;
-        context.drawCenteredTextWithShadow(screen.getTextRenderer(), "OK",
+        context.drawCenteredString(screen.getFont(), "OK",
                 confirmation.x() + confirmation.width() / 4, confirmation.y() + 8, okColor);
-        context.drawCenteredTextWithShadow(screen.getTextRenderer(), "X",
+        context.drawCenteredString(screen.getFont(), "X",
                 middle + confirmation.width() / 4, confirmation.y() + 8, cancelColor);
     }
 
-    private void renderScrollbar(DrawContext context, Layout layout) {
+    private void renderScrollbar(GuiGraphics context, Layout layout) {
         Rect thumb = scrollbarThumb(layout);
         if (thumb == null) {
             return;
@@ -370,8 +370,8 @@ final class EmotionPickerOverlay {
     }
 
     private Layout layout() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        ChatHud chatHud = client.inGameHud.getChatHud();
+        Minecraft client = Minecraft.getInstance();
+        ChatComponent chatHud = client.gui.getChat();
         int margin = 6;
         int desiredButtonX = 4 + chatHud.getWidth() + 6;
         int buttonX = Math.clamp(desiredButtonX, margin, Math.max(margin, screen.width - BUTTON_SIZE - margin));
@@ -418,7 +418,7 @@ final class EmotionPickerOverlay {
         return new Layout(button, panel, viewport, scrollbar, confirmation, columns, contentHeight, maxScroll);
     }
 
-    private static void drawBorder(DrawContext context, Rect rect, int color) {
+    private static void drawBorder(GuiGraphics context, Rect rect, int color) {
         context.fill(rect.x(), rect.y(), rect.right(), rect.y() + 1, color);
         context.fill(rect.x(), rect.bottom() - 1, rect.right(), rect.bottom(), color);
         context.fill(rect.x(), rect.y(), rect.x() + 1, rect.bottom(), color);

@@ -2,74 +2,74 @@ package com.kuilunfuzhe.monvhua.features.forensics.cleaning;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
-import net.minecraft.command.CommandSource;
-import net.minecraft.command.argument.EntityArgumentType;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
-import net.minecraft.command.argument.Vec3ArgumentType;
-import net.minecraft.server.command.CommandManager;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.entity.decoration.DisplayEntity.ItemDisplayEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Hand;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.coordinates.Vec3Argument;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Display.ItemDisplay;
 import java.util.*;
 public final class CleaningCommands {
     private CleaningCommands(){}
     public static void initialize(){WaterCleaning.initialize();CommandRegistrationCallback.EVENT.register((d,a,e)->{
-        var strength=CommandManager.argument("strength",DoubleArgumentType.doubleArg(0,1));
+        var strength=Commands.argument("strength",DoubleArgumentType.doubleArg(0,1));
         for(var method:ForensicCleaningApi.Method.values()){
-            var node=CommandManager.literal(method.name().toLowerCase(java.util.Locale.ROOT));
-            for(boolean preview:new boolean[]{true,false})node.then(CommandManager.literal(preview?"preview":"apply").executes(c->{
-                var request=new ForensicCleaningApi.SceneRequest(UUID.randomUUID(),Vec3ArgumentType.getVec3(c,"center"),DoubleArgumentType.getDouble(c,"radius"),DoubleArgumentType.getDouble(c,"strength"),method);
-                var result=preview?ForensicCleaningApi.previewScene(c.getSource().getWorld(),request):ForensicCleaningApi.cleanScene(c.getSource().getWorld(),request);
-                var text=Text.literal(result.message()+"；变化补丁 "+result.changed()+"；跳过未加载区块 "+result.skipped());
-                if(result.status()==ForensicCleaningApi.Status.REJECTED)c.getSource().sendError(text);else c.getSource().sendFeedback(()->text,false);
+            var node=Commands.literal(method.name().toLowerCase(java.util.Locale.ROOT));
+            for(boolean preview:new boolean[]{true,false})node.then(Commands.literal(preview?"preview":"apply").executes(c->{
+                var request=new ForensicCleaningApi.SceneRequest(UUID.randomUUID(),Vec3Argument.getVec3(c,"center"),DoubleArgumentType.getDouble(c,"radius"),DoubleArgumentType.getDouble(c,"strength"),method);
+                var result=preview?ForensicCleaningApi.previewScene(c.getSource().getLevel(),request):ForensicCleaningApi.cleanScene(c.getSource().getLevel(),request);
+                var text=Component.literal(result.message()+"；变化补丁 "+result.changed()+"；跳过未加载区块 "+result.skipped());
+                if(result.status()==ForensicCleaningApi.Status.REJECTED)c.getSource().sendFailure(text);else c.getSource().sendSuccess(()->text,false);
                 return result.changed();
             }));strength.then(node);
         }
-        d.register(CommandManager.literal("mvforensics").requires(s->s.hasPermissionLevel(2)).then(CommandManager.literal("clean").then(CommandManager.literal("scene")
-            .then(CommandManager.argument("center",Vec3ArgumentType.vec3(false)).then(CommandManager.argument("radius",DoubleArgumentType.doubleArg(.1,16)).then(strength))))));
-        var clean=CommandManager.literal("clean");
+        d.register(Commands.literal("mvforensics").requires(s->s.hasPermission(2)).then(Commands.literal("clean").then(Commands.literal("scene")
+            .then(Commands.argument("center",Vec3Argument.vec3(false)).then(Commands.argument("radius",DoubleArgumentType.doubleArg(.1,16)).then(strength))))));
+        var clean=Commands.literal("clean");
         for(boolean weapon:new boolean[]{true,false}){
-            var mode=CommandManager.argument(weapon?"hand":"part",StringArgumentType.word())
-                .suggests((c,b)->CommandSource.suggestMatching(weapon?List.of("mainhand","offhand"):List.of("all","hands","torso","left_sole","right_sole"),b));
-            var amount=CommandManager.argument("strength",DoubleArgumentType.doubleArg(0,1));
-            for(boolean preview:new boolean[]{true,false})amount.then(CommandManager.literal(preview?"preview":"apply")
+            var mode=Commands.argument(weapon?"hand":"part",StringArgumentType.word())
+                .suggests((c,b)->SharedSuggestionProvider.suggest(weapon?List.of("mainhand","offhand"):List.of("all","hands","torso","left_sole","right_sole"),b));
+            var amount=Commands.argument("strength",DoubleArgumentType.doubleArg(0,1));
+            for(boolean preview:new boolean[]{true,false})amount.then(Commands.literal(preview?"preview":"apply")
                 .executes(c->cleanTargets(c,weapon,preview)));
             mode.then(amount);
-            clean.then(CommandManager.literal(weapon?"weapon":"body").then(CommandManager.argument("targets",EntityArgumentType.entities()).then(mode)));
+            clean.then(Commands.literal(weapon?"weapon":"body").then(Commands.argument("targets",EntityArgument.entities()).then(mode)));
         }
-        d.register(CommandManager.literal("mvforensics").requires(s->s.hasPermissionLevel(2)).then(clean));
+        d.register(Commands.literal("mvforensics").requires(s->s.hasPermission(2)).then(clean));
     });}
-    private static int cleanTargets(CommandContext<ServerCommandSource> c,boolean weapon,boolean preview)
+    private static int cleanTargets(CommandContext<CommandSourceStack> c,boolean weapon,boolean preview)
             throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         var source=c.getSource();var server=source.getServer();
         double strength=DoubleArgumentType.getDouble(c,"strength");
         String mode=StringArgumentType.getString(c,weapon?"hand":"part");
-        Hand hand=mode.equals("mainhand")?Hand.MAIN_HAND:mode.equals("offhand")?Hand.OFF_HAND:null;
+        InteractionHand hand=mode.equals("mainhand")?InteractionHand.MAIN_HAND:mode.equals("offhand")?InteractionHand.OFF_HAND:null;
         Set<ForensicCleaningApi.Part> parts=EnumSet.noneOf(ForensicCleaningApi.Part.class);
         if(!weapon)for(var part:ForensicCleaningApi.Part.values())if(mode.equals("all")||mode.equals(part.slot))parts.add(part);
-        if(weapon?hand==null:parts.isEmpty()){source.sendError(Text.literal("无效手别或部位，请使用补全选项"));return 0;}
+        if(weapon?hand==null:parts.isEmpty()){source.sendFailure(Component.literal("无效手别或部位，请使用补全选项"));return 0;}
         int changed=0;
-        for(var target:EntityArgumentType.getEntities(c,"targets")){
+        for(var target:EntityArgument.getEntities(c,"targets")){
             ForensicCleaningApi.Result result;
             if(weapon){
-                if(!(target instanceof ServerPlayerEntity p)){source.sendError(Text.literal("武器目标必须是在线玩家"));continue;}
-                var captured=ForensicCleaningApi.currentWeaponTarget(server,p.getUuid(),hand);
-                if(captured.isEmpty()){source.sendError(Text.literal(p.getName().getString()+"：手持物品无效或残留引用无效"));continue;}
-                var request=new ForensicCleaningApi.WeaponRequest(UUID.randomUUID(),p.getUuid(),hand,captured.get().residueId(),captured.get().revision(),strength);
+                if(!(target instanceof ServerPlayer p)){source.sendFailure(Component.literal("武器目标必须是在线玩家"));continue;}
+                var captured=ForensicCleaningApi.currentWeaponTarget(server,p.getUUID(),hand);
+                if(captured.isEmpty()){source.sendFailure(Component.literal(p.getName().getString()+"：手持物品无效或残留引用无效"));continue;}
+                var request=new ForensicCleaningApi.WeaponRequest(UUID.randomUUID(),p.getUUID(),hand,captured.get().residueId(),captured.get().revision(),strength);
                 result=preview?ForensicCleaningApi.previewWeapon(server,request):ForensicCleaningApi.cleanWeapon(server,request);
             }else{
-                UUID player=target instanceof ServerPlayerEntity?target.getUuid():null;
-                UUID corpse=target instanceof ItemDisplayEntity?target.getUuid():null;
+                UUID player=target instanceof ServerPlayer?target.getUUID():null;
+                UUID corpse=target instanceof ItemDisplay?target.getUUID():null;
                 var life=player!=null?ForensicCleaningApi.currentPlayerLifeId(server,player)
                     :corpse!=null?ForensicCleaningApi.currentCorpseLifeId(server,corpse):Optional.<String>empty();
-                if(life.isEmpty()){source.sendError(Text.literal("身体目标必须是在线存活玩家或已加载遗体显示实体"));continue;}
+                if(life.isEmpty()){source.sendFailure(Component.literal("身体目标必须是在线存活玩家或已加载遗体显示实体"));continue;}
                 var request=new ForensicCleaningApi.BodyRequest(UUID.randomUUID(),player,corpse,life.get(),parts,strength);
                 result=preview?ForensicCleaningApi.previewBody(server,request):ForensicCleaningApi.cleanBody(server,request);
             }
-            Text text=Text.literal(target.getName().getString()+"："+result.message()+"；可见残留移除 "+result.visibleRemoved()+"；可转移量移除 "+result.transferableRemoved());
-            if(result.status()==ForensicCleaningApi.Status.REJECTED)source.sendError(text);else source.sendFeedback(()->text,false);
+            Component text=Component.literal(target.getName().getString()+"："+result.message()+"；可见残留移除 "+result.visibleRemoved()+"；可转移量移除 "+result.transferableRemoved());
+            if(result.status()==ForensicCleaningApi.Status.REJECTED)source.sendFailure(text);else source.sendSuccess(()->text,false);
             changed+=result.changed();
         }
         return changed;

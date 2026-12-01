@@ -11,37 +11,37 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.NbtComponent;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityType;
-import net.minecraft.entity.ItemEntity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.attribute.EntityAttributes;
-import net.minecraft.entity.decoration.ArmorStandEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemGroups;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.scoreboard.Scoreboard;
-import net.minecraft.scoreboard.ScoreboardObjective;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Registry;
+import net.minecraft.core.Rotations;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.hit.EntityHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.EulerAngle;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.RaycastContext;
-import net.minecraft.world.World;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.Scoreboard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -147,11 +147,11 @@ public class Evil_Eyes {
     /** 清空信号UUID：发送全零UUID到客户端表示"清除标记列表"，作为批量更新的前置操作 */
     private static final UUID CLEAR_SIGNAL = new UUID(0, 0);
 
-    private static void sendMarkedListToClient(ServerPlayerEntity player, Map<UUID, Long> marks, int maxDisplayCount) {
+    private static void sendMarkedListToClient(ServerPlayer player, Map<UUID, Long> marks, int maxDisplayCount) {
         ServerPlayNetworking.send(player, new EntityMarkedS2C(CLEAR_SIGNAL, ""));
         for (Map.Entry<UUID, Long> entry : marks.entrySet()) {
             UUID uuid = entry.getKey();
-            Entity e = player.getWorld().getEntity(uuid);
+            Entity e = player.level().getEntity(uuid);
             // 过滤锚点盔甲架
             if (!canMarkTarget(e)) {
                 marks.remove(uuid);
@@ -170,25 +170,25 @@ public class Evil_Eyes {
     }
 
     private static boolean isAnchorStand(Entity e) {
-        if (!(e instanceof ArmorStandEntity as)) return false;
-        Text name = as.getCustomName();
+        if (!(e instanceof ArmorStand as)) return false;
+        Component name = as.getCustomName();
         return name != null && "clairvoyance_evil_eyes".equals(name.getString());
     }
 
-    private static boolean hasClairvoyanceItem(ServerPlayerEntity player) {
-        for (int i = 0; i < player.getInventory().size(); i++) {
-            if (player.getInventory().getStack(i).getItem() == CLAIRVOYANCE_ITEM) {
+    private static boolean hasClairvoyanceItem(ServerPlayer player) {
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            if (player.getInventory().getItem(i).getItem() == CLAIRVOYANCE_ITEM) {
                 return true;
             }
         }
         return false;
     }
 
-    private static void syncGazeAlert(ServerPlayerEntity player, Entity watcher, int type, long now) {
+    private static void syncGazeAlert(ServerPlayer player, Entity watcher, int type, long now) {
         if (player == null || watcher == null) {
             return;
         }
-        String key = player.getUuid() + ":" + type + ":" + watcher.getUuid();
+        String key = player.getUUID() + ":" + type + ":" + watcher.getUUID();
         Long lastSync = gazeAlertLastSync.get(key);
         if (lastSync != null && now - lastSync < GAZE_ALERT_SYNC_INTERVAL_TICKS) {
             return;
@@ -205,8 +205,8 @@ public class Evil_Eyes {
     }
 
     private static boolean isTaggedPlayer(Entity entity) {
-        return entity instanceof ServerPlayerEntity
-                && entity.getCommandTags().contains("eye_ignore");
+        return entity instanceof ServerPlayer
+                && entity.getTags().contains("eye_ignore");
     }
 
     /**
@@ -216,13 +216,13 @@ public class Evil_Eyes {
      * @param mgr    全局配置管理器，用于将原始分数映射为阶段值
      * @return 阶段编号（1~N），记分板不存在或无分数时返回1
      */
-    public static int getPlayerStage(ServerPlayerEntity player, GlobalConfigManager mgr) {
+    public static int getPlayerStage(ServerPlayer player, GlobalConfigManager mgr) {
         Scoreboard scoreboard = player.getScoreboard();
-        ScoreboardObjective objective = scoreboard.getNullableObjective("monvhua");
+        Objective objective = scoreboard.getObjective("monvhua");
         if (objective == null) return 1;
-        var score = scoreboard.getScore(player, objective);
+        var score = scoreboard.getPlayerScoreInfo(player, objective);
         if (score == null) return 1;
-        int rawScore = Math.clamp(score.getScore(), 0, 100);
+        int rawScore = Math.clamp(score.value(), 0, 100);
         return mgr.getStageByScore(rawScore);
     }
 
@@ -235,13 +235,13 @@ public class Evil_Eyes {
         if (stack == null || stack.isEmpty()) {
             return CLEAR_SIGNAL;
         }
-        NbtComponent existing = stack.get(DataComponentTypes.CUSTOM_DATA);
-        NbtCompound nbt = existing != null ? existing.copyNbt() : new NbtCompound();
+        CustomData existing = stack.get(DataComponents.CUSTOM_DATA);
+        CompoundTag nbt = existing != null ? existing.copyTag() : new CompoundTag();
         UUID itemId = parseUuid(nbt.getString(SIGNED_EVIL_ID_KEY).orElse(null));
         if (itemId == null) {
             itemId = UUID.randomUUID();
             nbt.putString(SIGNED_EVIL_ID_KEY, itemId.toString());
-            stack.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(nbt));
+            stack.set(DataComponents.CUSTOM_DATA, CustomData.of(nbt));
         }
         return itemId;
     }
@@ -261,11 +261,11 @@ public class Evil_Eyes {
         if (stack == null || stack.isEmpty()) {
             return null;
         }
-        NbtComponent customData = stack.get(DataComponentTypes.CUSTOM_DATA);
+        CustomData customData = stack.get(DataComponents.CUSTOM_DATA);
         if (customData == null) {
             return null;
         }
-        NbtCompound nbt = customData.copyNbt();
+        CompoundTag nbt = customData.copyTag();
         return parseUuid(nbt.getString(SIGNED_EVIL_KEY).orElse(null));
     }
 
@@ -282,29 +282,29 @@ public class Evil_Eyes {
         if (!currentId.equals(itemId)) {
             return false;
         }
-        NbtComponent customData = stack.get(DataComponentTypes.CUSTOM_DATA);
+        CustomData customData = stack.get(DataComponents.CUSTOM_DATA);
         if (customData == null) {
             return false;
         }
-        NbtCompound nbt = customData.copyNbt();
+        CompoundTag nbt = customData.copyTag();
         nbt.remove(SIGNED_EVIL_KEY);
         nbt.remove(SIGNED_EVIL_ID_KEY);
-        stack.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(nbt));
+        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(nbt));
         return true;
     }
 
-    private static String signedItemLabel(ItemStack stack, ServerPlayerEntity holder) {
-        String itemName = stack.getName().getString();
+    private static String signedItemLabel(ItemStack stack, ServerPlayer holder) {
+        String itemName = stack.getHoverName().getString();
         String holderName = holder == null ? "Unknown" : holder.getName().getString();
         return itemName + " @ " + holderName;
     }
 
-    public static void syncSignedItemListToClient(ServerPlayerEntity player) {
+    public static void syncSignedItemListToClient(ServerPlayer player) {
         ServerPlayNetworking.send(player, new SignedItemListS2C(true, CLEAR_SIGNAL, ""));
-        UUID ownerUuid = player.getUuid();
-        for (ServerPlayerEntity holder : player.getServer().getPlayerManager().getPlayerList()) {
-            for (int i = 0; i < holder.getInventory().size(); i++) {
-                ItemStack stack = holder.getInventory().getStack(i);
+        UUID ownerUuid = player.getUUID();
+        for (ServerPlayer holder : player.getServer().getPlayerList().getPlayers()) {
+            for (int i = 0; i < holder.getInventory().getContainerSize(); i++) {
+                ItemStack stack = holder.getInventory().getItem(i);
                 if (!isSignedItemOwnedBy(stack, ownerUuid)) {
                     continue;
                 }
@@ -312,12 +312,12 @@ public class Evil_Eyes {
                 ServerPlayNetworking.send(player, new SignedItemListS2C(false, itemId, signedItemLabel(stack, holder)));
             }
         }
-        for (ServerWorld world : player.getServer().getWorlds()) {
-            for (Entity entity : world.iterateEntities()) {
+        for (ServerLevel world : player.getServer().getAllLevels()) {
+            for (Entity entity : world.getAllEntities()) {
                 if (!(entity instanceof ItemEntity itemEntity)) {
                     continue;
                 }
-                ItemStack stack = itemEntity.getStack();
+                ItemStack stack = itemEntity.getItem();
                 if (!isSignedItemOwnedBy(stack, ownerUuid)) {
                     continue;
                 }
@@ -327,24 +327,24 @@ public class Evil_Eyes {
         }
     }
 
-    public static boolean deleteSignedItemMark(ServerPlayerEntity player, UUID itemId) {
-        UUID ownerUuid = player.getUuid();
+    public static boolean deleteSignedItemMark(ServerPlayer player, UUID itemId) {
+        UUID ownerUuid = player.getUUID();
         boolean removed = false;
-        for (ServerPlayerEntity holder : player.getServer().getPlayerManager().getPlayerList()) {
-            for (int i = 0; i < holder.getInventory().size(); i++) {
-                ItemStack stack = holder.getInventory().getStack(i);
+        for (ServerPlayer holder : player.getServer().getPlayerList().getPlayers()) {
+            for (int i = 0; i < holder.getInventory().getContainerSize(); i++) {
+                ItemStack stack = holder.getInventory().getItem(i);
                 if (clearSignedItemMark(stack, ownerUuid, itemId)) {
-                    holder.getInventory().markDirty();
+                    holder.getInventory().setChanged();
                     removed = true;
                 }
             }
         }
-        for (ServerWorld world : player.getServer().getWorlds()) {
-            for (Entity entity : world.iterateEntities()) {
+        for (ServerLevel world : player.getServer().getAllLevels()) {
+            for (Entity entity : world.getAllEntities()) {
                 if (!(entity instanceof ItemEntity itemEntity)) {
                     continue;
                 }
-                if (clearSignedItemMark(itemEntity.getStack(), ownerUuid, itemId)) {
+                if (clearSignedItemMark(itemEntity.getItem(), ownerUuid, itemId)) {
                     removed = true;
                 }
             }
@@ -386,19 +386,19 @@ public class Evil_Eyes {
         }
     }
 
-    public static void syncUnmarkCooldownListToClient(ServerPlayerEntity player) {
+    public static void syncUnmarkCooldownListToClient(ServerPlayer player) {
         ServerPlayNetworking.send(player, new UnmarkCooldownS2C(true, CLEAR_SIGNAL, "", 0));
-        Map<UUID, Long> cooldowns = recentlyUnmarked.get(player.getUuid());
+        Map<UUID, Long> cooldowns = recentlyUnmarked.get(player.getUUID());
         if (cooldowns == null) {
             return;
         }
-        long now = player.getWorld().getTime();
+        long now = player.level().getGameTime();
         for (Map.Entry<UUID, Long> entry : cooldowns.entrySet()) {
             int remainingTicks = (int) Math.max(0L, entry.getValue() - now);
             if (remainingTicks <= 0) {
                 continue;
             }
-            Entity entity = player.getWorld().getEntity(entry.getKey());
+            Entity entity = player.level().getEntity(entry.getKey());
             String name = entity == null ? entry.getKey().toString().substring(0, 8) : tag_pitch.entityDisplayName(entity);
             ServerPlayNetworking.send(player, new UnmarkCooldownS2C(false, entry.getKey(), name, remainingTicks));
         }
@@ -406,14 +406,14 @@ public class Evil_Eyes {
 
     // 保留视线检测方法（虽然后面不用，但其他功能可能调用）
     private static boolean hasLineOfSight(Entity entity, Entity target) {
-        World world = entity.getWorld();
-        Vec3d start = entity.getEyePos();
-        Vec3d end = target.getEyePos();
-        RaycastContext context = new RaycastContext(start, end,
-                RaycastContext.ShapeType.COLLIDER,
-                RaycastContext.FluidHandling.NONE,
+        Level world = entity.level();
+        Vec3 start = entity.getEyePosition();
+        Vec3 end = target.getEyePosition();
+        ClipContext context = new ClipContext(start, end,
+                ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE,
                 entity);
-        HitResult result = world.raycast(context);
+        HitResult result = world.clip(context);
         return result.getType() == HitResult.Type.MISS ||
                 (result.getType() == HitResult.Type.ENTITY && ((EntityHitResult) result).getEntity() == target);
     }
@@ -426,10 +426,10 @@ public class Evil_Eyes {
      */
     public static void sendExplosionToNearbyPlayers(Entity stand, MinecraftServer server) {
         if (stand == null) return;
-        Vec3d pos = stand.getPos();
+        Vec3 pos = stand.position();
         // 向半径64格（64^2=4096）内的所有玩家发送爆炸包
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-            if (player.squaredDistanceTo(pos) < PARTICLE_BROADCAST_RANGE_SQ) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (player.distanceToSqr(pos) < PARTICLE_BROADCAST_RANGE_SQ) {
                 ServerPlayNetworking.send(player, new ExplosionParticleS2C(pos));
             }
         }
@@ -441,7 +441,7 @@ public class Evil_Eyes {
     /** 锚点位置信息记录（用于玩家放置的盔甲架锚点追踪） */
     public static class AnchorInfo {
         /** 锚点世界坐标 */
-        public Vec3d pos;
+        public Vec3 pos;
         /** 最后一次被扫描到的时间戳 */
         public long lastSeenTime;
     }
@@ -452,8 +452,8 @@ public class Evil_Eyes {
      * @param player 目标玩家
      * @return 是否正在观看某个实体
      */
-    public static boolean isWatching(ServerPlayerEntity player) {
-        return watchingPlayers.containsKey(player.getUuid());
+    public static boolean isWatching(ServerPlayer player) {
+        return watchingPlayers.containsKey(player.getUUID());
     }
 
     /**
@@ -463,8 +463,8 @@ public class Evil_Eyes {
      * @param player 目标玩家
      * @param server 服务端实例
      */
-    public static void forceStopWatching(ServerPlayerEntity player, MinecraftServer server) {
-        watchingPlayers.remove(player.getUuid());
+    public static void forceStopWatching(ServerPlayer player, MinecraftServer server) {
+        watchingPlayers.remove(player.getUUID());
         CameraWatchManager.stopWatching(player, server);
         ServerPlayNetworking.send(player, new ForceExitViewS2C());
     }
@@ -473,9 +473,9 @@ public class Evil_Eyes {
      * 启动一个带超时追踪的观看会话（供 /watch 命令等调用）
      * 添加到 watchingPlayers 使得 tick 处理器能进行超时强制退出和次数消耗
      */
-    public static void startWatchSession(ServerPlayerEntity player, UUID targetUuid, long currentTick) {
-        watchingPlayers.remove(player.getUuid());
-        watchingPlayers.put(player.getUuid(), new WatchingInfo(targetUuid, currentTick));
+    public static void startWatchSession(ServerPlayer player, UUID targetUuid, long currentTick) {
+        watchingPlayers.remove(player.getUUID());
+        watchingPlayers.put(player.getUUID(), new WatchingInfo(targetUuid, currentTick));
         CameraWatchManager.startWatching(player, targetUuid, player.getServer());
     }
 
@@ -494,11 +494,11 @@ public class Evil_Eyes {
             .put(targetUuid, expiryTick);
     }
 
-    public static boolean addMark(ServerPlayerEntity marker, Entity target, long expiryTick) {
+    public static boolean addMark(ServerPlayer marker, Entity target, long expiryTick) {
         if (marker == null || !canMarkTarget(target)) {
             return false;
         }
-        addMark(marker.getUuid(), target.getUuid(), expiryTick);
+        addMark(marker.getUUID(), target.getUUID(), expiryTick);
         return true;
     }
 
@@ -514,8 +514,8 @@ public class Evil_Eyes {
     /**
      * 同步标记列表到客户端（供 signed_evil 等功能使用）
      */
-    public static void syncMarkedListToClient(ServerPlayerEntity marker) {
-        Map<UUID, Long> marks = playerMarkedEntities.get(marker.getUuid());
+    public static void syncMarkedListToClient(ServerPlayer marker) {
+        Map<UUID, Long> marks = playerMarkedEntities.get(marker.getUUID());
         if (marks == null) {
             ServerPlayNetworking.send(marker, new EntityMarkedS2C(CLEAR_SIGNAL, ""));
             return;
@@ -525,18 +525,18 @@ public class Evil_Eyes {
         sendMarkedListToClient(marker, marks, maxMarks);
     }
 
-    public static void syncAnchorListToClient(ServerPlayerEntity player) {
-        ServerPlayNetworking.send(player, new AnchorListS2C(true, CLEAR_SIGNAL, Vec3d.ZERO, ""));
+    public static void syncAnchorListToClient(ServerPlayer player) {
+        ServerPlayNetworking.send(player, new AnchorListS2C(true, CLEAR_SIGNAL, Vec3.ZERO, ""));
         int index = 1;
         for (Map.Entry<UUID, UUID> entry : armorStandOwner.entrySet().stream().toList()) {
-            if (!entry.getValue().equals(player.getUuid())) {
+            if (!entry.getValue().equals(player.getUUID())) {
                 continue;
             }
-            Entity stand = player.getWorld().getEntity(entry.getKey());
-            if (!(stand instanceof ArmorStandEntity) || !stand.isAlive()) {
+            Entity stand = player.level().getEntity(entry.getKey());
+            if (!(stand instanceof ArmorStand) || !stand.isAlive()) {
                 continue;
             }
-            Vec3d pos = stand.getPos();
+            Vec3 pos = stand.position();
             String label = String.format(Locale.ROOT, "Anchor %d (%.0f, %.0f, %.0f)", index++, pos.x, pos.y, pos.z);
             ServerPlayNetworking.send(player, new AnchorListS2C(false, entry.getKey(), pos, label));
         }
@@ -551,7 +551,7 @@ public class Evil_Eyes {
      */
     public static int clearAnchorsForPlayer(UUID playerUuid, MinecraftServer server) {
         int count = 0;
-        World world = server.getWorld(World.OVERWORLD);
+        Level world = server.getLevel(Level.OVERWORLD);
         if (world == null) return 0;
         for (Map.Entry<UUID, UUID> entry : armorStandOwner.entrySet().stream().toList()) {
             if (entry.getValue().equals(playerUuid)) {
@@ -604,32 +604,32 @@ public class Evil_Eyes {
 //        ExitViewC2S.register();        // 客户端到服务端
 //        ForceExitViewS2C.register();   // 客户端到服务端
 
-        Identifier id = Identifier.of("monvhua", "clairvoyance");
-        RegistryKey<Item> key = RegistryKey.of(RegistryKeys.ITEM, id);
-        Item.Settings settings = new Item.Settings()
-                .registryKey(key)
-                .maxCount(1);
+        ResourceLocation id = ResourceLocation.fromNamespaceAndPath("monvhua", "clairvoyance");
+        ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, id);
+        Item.Properties settings = new Item.Properties()
+                .setId(key)
+                .stacksTo(1);
         CLAIRVOYANCE_ITEM = new ClairvoyanceItem(settings);
 
 
-        Registry.register(Registries.ITEM, id, CLAIRVOYANCE_ITEM);
-        ItemGroupEvents.modifyEntriesEvent(ItemGroups.TOOLS).register(entries -> entries.add(CLAIRVOYANCE_ITEM));
+        Registry.register(BuiltInRegistries.ITEM, id, CLAIRVOYANCE_ITEM);
+        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.TOOLS_AND_UTILITIES).register(entries -> entries.accept(CLAIRVOYANCE_ITEM));
 
 
 
         // 处理客户端请求全局配置
         ServerPlayNetworking.registerGlobalReceiver(RequestGlobalConfigC2S.ID, (packet, context) -> {
-            ServerPlayerEntity player = context.player();
+            ServerPlayer player = context.player();
             String configJson = configManager.getConfigJson(); // 你需要实现这个方法，将当前配置序列化为 JSON
             ServerPlayNetworking.send(player, new GlobalConfigS2C(configJson));
         });
 
 // 处理客户端更新配置（仅允许 OP 或创造模式玩家执行）
         ServerPlayNetworking.registerGlobalReceiver(UpdateGlobalConfigC2S.ID, (packet, context) -> {
-            ServerPlayerEntity player = context.player();
+            ServerPlayer player = context.player();
             // 权限检查：建议只允许服主或拥有特定权限的玩家修改
-            if (!player.hasPermissionLevel(2)) {
-                player.sendMessage(Text.literal("§c你没有权限修改全局配置"), true);
+            if (!player.hasPermissions(2)) {
+                player.displayClientMessage(Component.literal("§c你没有权限修改全局配置"), true);
                 return;
             }
             // 更新配置管理器中的数据
@@ -650,10 +650,10 @@ public class Evil_Eyes {
             // 广播给所有在线玩家
             String newConfigJson = configManager.getConfigJson();
             GlobalConfigS2C configPacket = new GlobalConfigS2C(newConfigJson);
-            for (ServerPlayerEntity onlinePlayer : player.getServer().getPlayerManager().getPlayerList()) {
+            for (ServerPlayer onlinePlayer : player.getServer().getPlayerList().getPlayers()) {
                 ServerPlayNetworking.send(onlinePlayer, configPacket);
             }
-            player.sendMessage(Text.literal("§a全局配置已更新"), true);
+            player.displayClientMessage(Component.literal("§a全局配置已更新"), true);
         });
 
 
@@ -664,87 +664,87 @@ public class Evil_Eyes {
         });
 
         ServerPlayNetworking.registerGlobalReceiver(RequestAnchorListC2S.ID, (payload, context) -> {
-            ServerPlayerEntity player = context.player();
+            ServerPlayer player = context.player();
             syncAnchorListToClient(player);
             syncSignedItemListToClient(player);
             syncUnmarkCooldownListToClient(player);
         });
 
         ServerPlayNetworking.registerGlobalReceiver(DeleteSignedItemC2S.ID, (payload, context) -> {
-            ServerPlayerEntity player = context.player();
+            ServerPlayer player = context.player();
             boolean removed = deleteSignedItemMark(player, payload.itemId());
-            player.sendMessage(Text.literal(removed ? "\u00a7a\u5df2\u79fb\u9664\u7269\u54c1\u6807\u8bb0" : "\u00a7c\u672a\u627e\u5230\u7269\u54c1\u6807\u8bb0"), true);
+            player.displayClientMessage(Component.literal(removed ? "\u00a7a\u5df2\u79fb\u9664\u7269\u54c1\u6807\u8bb0" : "\u00a7c\u672a\u627e\u5230\u7269\u54c1\u6807\u8bb0"), true);
         });
 
         ServerPlayNetworking.registerGlobalReceiver(ClearUnmarkCooldownC2S.ID, (payload, context) -> {
-            ServerPlayerEntity player = context.player();
-            clearUnmarkCooldown(player.getUuid(), payload.entityUuid());
+            ServerPlayer player = context.player();
+            clearUnmarkCooldown(player.getUUID(), payload.entityUuid());
             syncUnmarkCooldownListToClient(player);
-            player.sendMessage(Text.literal("\u00a7a\u5df2\u5237\u65b0\u5220\u9664\u51b7\u5374"), true);
+            player.displayClientMessage(Component.literal("\u00a7a\u5df2\u5237\u65b0\u5220\u9664\u51b7\u5374"), true);
         });
 
         ServerPlayNetworking.registerGlobalReceiver(MarkEntityC2S.ID, (payload, context) -> {
-            ServerPlayerEntity player = context.player();
-            World world = player.getWorld();
-            Entity target = world.getEntityById(payload.entityId());
-            if (player.getMainHandStack().getItem() != CLAIRVOYANCE_ITEM) return;
+            ServerPlayer player = context.player();
+            Level world = player.level();
+            Entity target = world.getEntity(payload.entityId());
+            if (player.getMainHandItem().getItem() != CLAIRVOYANCE_ITEM) return;
             if (!canMarkTarget(target)) {
-                player.sendMessage(Text.literal("§c只能标记带有 player tag 的玩家或生物"), true);
+                player.displayClientMessage(Component.literal("§c只能标记带有 player tag 的玩家或生物"), true);
                 return;
             }
 
             int stage = getPlayerStage(player, configManager);
             int maxMarks = configManager.getStageConfig(stage).maxMarks();
-            if (getCurrentMarkCount(player.getUuid()) >= maxMarks) {
-                player.sendMessage(Text.literal("§c已达当前阶段最大标记数量 (" + maxMarks + ")"), true);
+            if (getCurrentMarkCount(player.getUUID()) >= maxMarks) {
+                player.displayClientMessage(Component.literal("§c已达当前阶段最大标记数量 (" + maxMarks + ")"), true);
                 return;
             }
 
-            Map<UUID, Long> marks = playerMarkedEntities.computeIfAbsent(player.getUuid(), k -> new ConcurrentHashMap<>());
-            UUID targetUuid = target.getUuid();
-            long now = world.getTime();
+            Map<UUID, Long> marks = playerMarkedEntities.computeIfAbsent(player.getUUID(), k -> new ConcurrentHashMap<>());
+            UUID targetUuid = target.getUUID();
+            long now = world.getGameTime();
 
             if (marks.containsKey(targetUuid)) {
                 marks.remove(targetUuid);
-                addUnmarkCooldown(player.getUuid(), targetUuid, world.getTime() + COOLDOWN_TICKS);
-                player.sendMessage(Text.literal("§e已取消标记 " + tag_pitch.entityDisplayName(target)), true);
+                addUnmarkCooldown(player.getUUID(), targetUuid, world.getGameTime() + COOLDOWN_TICKS);
+                player.displayClientMessage(Component.literal("§e已取消标记 " + tag_pitch.entityDisplayName(target)), true);
                 sendMarkedListToClient(player, marks, maxMarks);
                 syncUnmarkCooldownListToClient(player);
             } else {
                 if (marks.size() >= MAX_MARKED_ENTITIES) {
-                    player.sendMessage(Text.literal("§c标记已达绝对上限 (" + MAX_MARKED_ENTITIES + " 个)"), true);
+                    player.displayClientMessage(Component.literal("§c标记已达绝对上限 (" + MAX_MARKED_ENTITIES + " 个)"), true);
                     return;
                 }
                 long expire = now + INITIAL_MARK_TICKS; // 2秒
                 marks.put(targetUuid, expire);
-                player.sendMessage(Text.literal("§a你感觉 " + tag_pitch.entityDisplayName(target) + " 在§6注视§r你"), true);
+                player.displayClientMessage(Component.literal("§a你感觉 " + tag_pitch.entityDisplayName(target) + " 在§6注视§r你"), true);
                 sendMarkedListToClient(player, marks, maxMarks);
             }
         });
 
 // 1.5 手动取消标记（从GUI点击删除）
         ServerPlayNetworking.registerGlobalReceiver(UnmarkEntityC2S.ID, (payload, context) -> {
-            ServerPlayerEntity player = context.player();
+            ServerPlayer player = context.player();
             UUID targetUuid = payload.entityUuid();
-            Map<UUID, Long> marks = playerMarkedEntities.get(player.getUuid());
+            Map<UUID, Long> marks = playerMarkedEntities.get(player.getUUID());
             if (marks == null || !marks.containsKey(targetUuid)) return;
             marks.remove(targetUuid);
-            addUnmarkCooldown(player.getUuid(), targetUuid, player.getWorld().getTime() + COOLDOWN_TICKS);
+            addUnmarkCooldown(player.getUUID(), targetUuid, player.level().getGameTime() + COOLDOWN_TICKS);
             int stage = getPlayerStage(player, configManager);
             int maxMarks = configManager.getStageConfig(stage).maxMarks();
             sendMarkedListToClient(player, marks, maxMarks);
             syncUnmarkCooldownListToClient(player);
-            player.sendMessage(Text.literal("§e已移除标记"), true);
+            player.displayClientMessage(Component.literal("§e已移除标记"), true);
         });
 
 // 2. 观看计时消耗每日次数 + 超时强制退出
         ServerTickEvents.END_SERVER_TICK.register(server -> {
-            long now = server.getWorld(World.OVERWORLD).getTime();
+            long now = server.getLevel(Level.OVERWORLD).getGameTime();
             // 遍历副本避免并发修改
             for (Map.Entry<UUID, WatchingInfo> entry : watchingPlayers.entrySet().stream().toList()) {
                 UUID playerUuid = entry.getKey();
                 WatchingInfo info = entry.getValue();
-                ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerUuid);
+                ServerPlayer player = server.getPlayerList().getPlayer(playerUuid);
                 if (player == null) continue;
 
                 int stage = getPlayerStage(player, configManager);
@@ -754,66 +754,66 @@ public class Evil_Eyes {
                 if (Boolean.getBoolean("monvhua.clairvoyance.legacyTimeout") && elapsed >= requiredTicks) {
                     if (!info.counted) {
                         // 第一次达到时长，扣除每日次数
-                        player.sendMessage(Text.literal("§e魔力流失，观看消耗次数"), true);
+                        player.displayClientMessage(Component.literal("§e魔力流失，观看消耗次数"), true);
                         info.counted = true;
                     }
                     // 无论是否已扣除，只要达到时长就强制退出观看
                     CameraWatchManager.stopWatching(player, server);
                     ServerPlayNetworking.send(player, new ForceExitViewS2C());
                     watchingPlayers.remove(playerUuid);
-                    player.sendMessage(Text.literal("§8头昏脑胀，看来只能看到这了"), true);
+                    player.displayClientMessage(Component.literal("§8头昏脑胀，看来只能看到这了"), true);
                 }
             }
         });
 
         // 3. 退出观看
         ServerPlayNetworking.registerGlobalReceiver(ExitViewC2S.ID, (payload, context) -> {
-            ServerPlayerEntity player = context.player();
-            playerMarkedEntities.remove(player.getUuid());
+            ServerPlayer player = context.player();
+            playerMarkedEntities.remove(player.getUUID());
             CameraWatchManager.stopWatching(player, player.getServer());
-            watchingPlayers.remove(player.getUuid());
+            watchingPlayers.remove(player.getUUID());
             ServerPlayNetworking.send(player, new ForceExitViewS2C());
-            player.sendMessage(Text.literal("§e已退出观看"), true);
+            player.displayClientMessage(Component.literal("§e已退出观看"), true);
         });
 
         // 4. 选择观看实体（需在锚点30格范围内）
         ServerPlayNetworking.registerGlobalReceiver(SelectView.ID, (payload, context) -> {
-            ServerPlayerEntity player = context.player();
+            ServerPlayer player = context.player();
             UUID selected = payload.entityUuid();
-            Map<UUID, Long> marks = playerMarkedEntities.get(player.getUuid());
+            Map<UUID, Long> marks = playerMarkedEntities.get(player.getUUID());
             if (marks == null || !marks.containsKey(selected)) return;
             Long expire = marks.get(selected);
-            if (expire == null || expire <= player.getWorld().getTime()) return;
+            if (expire == null || expire <= player.level().getGameTime()) return;
 
             // 检查被观看实体是否在锚点30格范围内或自身30格范围内（自动标记同理）
-            Entity targetEntity = player.getWorld().getEntity(selected);
+            Entity targetEntity = player.level().getEntity(selected);
             if (targetEntity == null) return;
             if (!canMarkTarget(targetEntity)) {
                 marks.remove(selected);
                 syncMarkedListToClient(player);
-                player.sendMessage(Text.literal("搂c鐩爣涓嶅彲琚崈閲岀溂瑙傜湅"), true);
+                player.displayClientMessage(Component.literal("搂c鐩爣涓嶅彲琚崈閲岀溂瑙傜湅"), true);
                 return;
             }
-            boolean nearAnchor = targetEntity.squaredDistanceTo(player) < ANCHOR_RANGE_SQ;
+            boolean nearAnchor = targetEntity.distanceToSqr(player) < ANCHOR_RANGE_SQ;
             if (!nearAnchor) {
                 for (Map.Entry<UUID, UUID> entry : armorStandOwner.entrySet()) {
-                    if (!entry.getValue().equals(player.getUuid())) continue;
-                    Entity anchor = player.getWorld().getEntity(entry.getKey());
-                    if (anchor != null && anchor.isAlive() && targetEntity.squaredDistanceTo(anchor) < ANCHOR_RANGE_SQ) {
+                    if (!entry.getValue().equals(player.getUUID())) continue;
+                    Entity anchor = player.level().getEntity(entry.getKey());
+                    if (anchor != null && anchor.isAlive() && targetEntity.distanceToSqr(anchor) < ANCHOR_RANGE_SQ) {
                         nearAnchor = true;
                         break;
                     }
                 }
             }
             if (!nearAnchor) {
-                player.sendMessage(Text.literal("§c目标不在任何锚点30格范围内"), true);
+                player.displayClientMessage(Component.literal("§c目标不在任何锚点30格范围内"), true);
                 return;
             }
-            watchingPlayers.remove(player.getUuid());
-            watchingPlayers.put(player.getUuid(), new WatchingInfo(selected, player.getWorld().getTime()));
+            watchingPlayers.remove(player.getUUID());
+            watchingPlayers.put(player.getUUID(), new WatchingInfo(selected, player.level().getGameTime()));
 
             // 根据玩家偏好选择观看系统
-            String mode = com.kuilunfuzhe.monvhua.MonvhuaMod.VIEW_MODE_PREFERENCE.getOrDefault(player.getUuid(), "viewport");
+            String mode = com.kuilunfuzhe.monvhua.MonvhuaMod.VIEW_MODE_PREFERENCE.getOrDefault(player.getUUID(), "viewport");
             if ("legacy".equals(mode)) {
                 // 旧系统：通知客户端使用本地盔甲架相机
                 ServerPlayNetworking.send(player, new SelectView(selected));
@@ -825,12 +825,12 @@ public class Evil_Eyes {
 
         // 5. 受伤退出
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
-            if (entity instanceof ServerPlayerEntity player) {
-                if (playerMarkedEntities.containsKey(player.getUuid())) {
-                    playerMarkedEntities.remove(player.getUuid());
+            if (entity instanceof ServerPlayer player) {
+                if (playerMarkedEntities.containsKey(player.getUUID())) {
+                    playerMarkedEntities.remove(player.getUUID());
                     CameraWatchManager.stopWatching(player, player.getServer());
                     ServerPlayNetworking.send(player, new ForceExitViewS2C());
-                    player.sendMessage(Text.literal("§c受到攻击，观看中断"), true);
+                    player.displayClientMessage(Component.literal("§c受到攻击，观看中断"), true);
                 }
             }
             return true;
@@ -838,12 +838,12 @@ public class Evil_Eyes {
 
         // 6. 清理过期标记、死亡实体和超出范围实体
         ServerTickEvents.END_SERVER_TICK.register(server -> {
-            long now = server.getWorld(World.OVERWORLD).getTime();
-            boolean periodicSync = server.getTicks() % 40 == 0;
+            long now = server.getLevel(Level.OVERWORLD).getGameTime();
+            boolean periodicSync = server.getTickCount() % 40 == 0;
             for (Map.Entry<UUID, Map<UUID, Long>> playerEntry : playerMarkedEntities.entrySet()) {
                 UUID playerUuid = playerEntry.getKey();
                 Map<UUID, Long> marks = playerEntry.getValue();
-                ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerUuid);
+                ServerPlayer player = server.getPlayerList().getPlayer(playerUuid);
                 boolean changed = false;
                 // 获取该玩家超出范围的追踪表
                 Map<UUID, Long> outRange = outOfRangeSince.computeIfAbsent(playerUuid, k -> new ConcurrentHashMap<>());
@@ -852,7 +852,7 @@ public class Evil_Eyes {
                     Map.Entry<UUID, Long> entry = it.next();
                     UUID entityUuid = entry.getKey();
                     long expire = entry.getValue();
-                    Entity entity = server.getWorld(World.OVERWORLD).getEntity(entityUuid);
+                    Entity entity = server.getLevel(Level.OVERWORLD).getEntity(entityUuid);
                     if (expire <= now || !canMarkTarget(entity)) {
                         it.remove();
                         changed = true;
@@ -861,13 +861,13 @@ public class Evil_Eyes {
                     }
                     // 超出范围检测（仅当玩家在线时）
                     if (player != null && entity != null) {
-                        boolean inRange = entity.squaredDistanceTo(player) < ANCHOR_RANGE_SQ;
+                        boolean inRange = entity.distanceToSqr(player) < ANCHOR_RANGE_SQ;
                         // 检查是否在锚点30格内
                         if (!inRange) {
                             for (Map.Entry<UUID, UUID> ae : armorStandOwner.entrySet()) {
                                 if (!ae.getValue().equals(playerUuid)) continue;
-                                Entity anchor = server.getWorld(World.OVERWORLD).getEntity(ae.getKey());
-                                if (anchor != null && anchor.isAlive() && entity.squaredDistanceTo(anchor) < ANCHOR_RANGE_SQ) {
+                                Entity anchor = server.getLevel(Level.OVERWORLD).getEntity(ae.getKey());
+                                if (anchor != null && anchor.isAlive() && entity.distanceToSqr(anchor) < ANCHOR_RANGE_SQ) {
                                     inRange = true;
                                     break;
                                 }
@@ -903,100 +903,100 @@ public class Evil_Eyes {
 
         // 7. 自动标记：实体看向手持千里眼的玩家（注视检测）
         ServerTickEvents.END_SERVER_TICK.register(server -> {
-            if (server.getTicks() % 5 != 0) return; // 每5tick（0.25秒）执行一次，降低开销
-            World world = server.getWorld(World.OVERWORLD);
+            if (server.getTickCount() % 5 != 0) return; // 每5tick（0.25秒）执行一次，降低开销
+            Level world = server.getLevel(Level.OVERWORLD);
             if (world == null) return;
-            for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                 if (!hasClairvoyanceItem(player)) continue;
                 int stage = getPlayerStage(player, configManager);
                 int maxMarks = configManager.getStageConfig(stage).maxMarks();
-                Map<UUID, Long> marks = playerMarkedEntities.computeIfAbsent(player.getUuid(), k -> new ConcurrentHashMap<>());
+                Map<UUID, Long> marks = playerMarkedEntities.computeIfAbsent(player.getUUID(), k -> new ConcurrentHashMap<>());
                 double range = ANCHOR_RANGE;
-                Box searchBox = player.getBoundingBox().expand(range);
-                for (Entity entity : world.getOtherEntities(player, searchBox, e ->
+                AABB searchBox = player.getBoundingBox().inflate(range);
+                for (Entity entity : world.getEntities(player, searchBox, e ->
                         canMarkTarget(e) && e != player)) {
-                    boolean alreadyMarked = marks.containsKey(entity.getUuid());
-                    if (isUnmarkCoolingDown(player.getUuid(), entity.getUuid(), world.getTime())) continue;
+                    boolean alreadyMarked = marks.containsKey(entity.getUUID());
+                    if (isUnmarkCoolingDown(player.getUUID(), entity.getUUID(), world.getGameTime())) continue;
                     if (!hasLineOfSight(entity, player)) continue;
-                    Vec3d toPlayer = player.getPos().subtract(entity.getPos()).normalize();
-                    Vec3d entityLook = entity.getRotationVec(1.0f);
+                    Vec3 toPlayer = player.position().subtract(entity.position()).normalize();
+                    Vec3 entityLook = entity.getViewVector(1.0f);
                     // 点积>0.5表示实体视线与玩家方向夹角<60°，即实体大致在看向玩家
-                    if (entityLook.dotProduct(toPlayer) < 0.5) continue;
-                    long now = world.getTime();
+                    if (entityLook.dot(toPlayer) < 0.5) continue;
+                    long now = world.getGameTime();
                     syncGazeAlert(player, entity, GAZE_ALERT_TYPE_PLAYER, now);
                     if (alreadyMarked) continue;
-                    if (getCurrentMarkCount(player.getUuid()) >= maxMarks) continue;
-                    marks.put(entity.getUuid(), now + configuredMarkExpireTicks(stage));
+                    if (getCurrentMarkCount(player.getUUID()) >= maxMarks) continue;
+                    marks.put(entity.getUUID(), now + configuredMarkExpireTicks(stage));
                     sendMarkedListToClient(player, marks, maxMarks);
-                    player.sendMessage(Text.literal(tag_pitch.entityDisplayName(entity) + "在注视着你"), true);
+                    player.displayClientMessage(Component.literal(tag_pitch.entityDisplayName(entity) + "在注视着你"), true);
                 }
             }
         });
 
         // ==================== 盔甲架锚点功能 ====================
         ServerPlayNetworking.registerGlobalReceiver(PlaceParrotC2S.ID, (packet, context) -> {
-            ServerPlayerEntity player = context.player();
-            World world = player.getWorld();
-            Vec3d pos = packet.pos();
+            ServerPlayer player = context.player();
+            Level world = player.level();
+            Vec3 pos = packet.pos();
 
 //            LOGGER.info("收到放置盔甲架请求，玩家：{}，位置：{}", player.getName().getString(), pos);
-            BlockPos blockPos = BlockPos.ofFloored(pos);
-            if (!world.getBlockState(blockPos).isAir() && !world.getBlockState(blockPos).isReplaceable()) {
-                player.sendMessage(Text.literal("§c位置不可用"), true);
+            BlockPos blockPos = BlockPos.containing(pos);
+            if (!world.getBlockState(blockPos).isAir() && !world.getBlockState(blockPos).canBeReplaced()) {
+                player.displayClientMessage(Component.literal("§c位置不可用"), true);
                 return;
             }
 
             int stage = getPlayerStage(player, configManager);
             int maxMarks = configManager.getStageConfig(stage).maxMarks();
-            if (getCurrentMarkCount(player.getUuid()) >= maxMarks) {
-                player.sendMessage(Text.literal("§c已达当前阶段最大总标记数 (" + maxMarks + ")"), true);
+            if (getCurrentMarkCount(player.getUUID()) >= maxMarks) {
+                player.displayClientMessage(Component.literal("§c已达当前阶段最大总标记数 (" + maxMarks + ")"), true);
                 return;
             }
-            if (!configManager.canPlaceParrot(player.getUuid(), stage)) {
-                player.sendMessage(Text.literal("§c今日放置锚点次数已达上限"), true);
+            if (!configManager.canPlaceParrot(player.getUUID(), stage)) {
+                player.displayClientMessage(Component.literal("§c今日放置锚点次数已达上限"), true);
 //                LOGGER.warn("放置被拒绝：次数或活跃数达上限");
                 return;
             }
 
-            ArmorStandEntity armorStand = new ArmorStandEntity(EntityType.ARMOR_STAND, world);
-            armorStand.setPosition(pos.x, pos.y, pos.z);
+            ArmorStand armorStand = new ArmorStand(EntityType.ARMOR_STAND, world);
+            armorStand.setPos(pos.x, pos.y, pos.z);
             float angle = 90.0F; // 角度制，需转弧度
-            EulerAngle rotation = new EulerAngle((float)Math.toRadians(angle), 0.0F, 0.0F);
+            Rotations rotation = new Rotations((float)Math.toRadians(angle), 0.0F, 0.0F);
 // 先设置所有属性（包括反射设置小体型）
-            armorStand.getAttributeInstance(EntityAttributes.SCALE).setBaseValue(0.3);   // 缩小到30%
-            armorStand.setHideBasePlate(true);
+            armorStand.getAttribute(Attributes.SCALE).setBaseValue(0.3);   // 缩小到30%
+            armorStand.setNoBasePlate(true);
             armorStand.setShowArms(false);
             armorStand.setNoGravity(true);
             armorStand.setSilent(true);
             armorStand.setInvulnerable(false);
             armorStand.setInvisible(false);
-            armorStand.setCustomName(Text.literal("clairvoyance_evil_eyes"));
+            armorStand.setCustomName(Component.literal("clairvoyance_evil_eyes"));
             armorStand.setCustomNameVisible(false);
-            armorStand.getAttributeInstance(EntityAttributes.MAX_HEALTH).setBaseValue(1.0);
+            armorStand.getAttribute(Attributes.MAX_HEALTH).setBaseValue(1.0);
             armorStand.setHealth(1.0f);
 //            armorStand.setMarker(true);
 // 反射设置小体型
             try {
-                Method setSmall = ArmorStandEntity.class.getDeclaredMethod("setSmall", boolean.class);
+                Method setSmall = ArmorStand.class.getDeclaredMethod("setSmall", boolean.class);
                 setSmall.setAccessible(true);
                 setSmall.invoke(armorStand, true);
             } catch (Exception e) {
 //                LOGGER.warn("无法设置小体型", e);
             }
 // 只生成一次
-            if (!world.spawnEntity(armorStand)) {
+            if (!world.addFreshEntity(armorStand)) {
 //                LOGGER.error("盔甲架生成失败！");
-                player.sendMessage(Text.literal("§c锚点生成失败"), true);
+                player.displayClientMessage(Component.literal("§c锚点生成失败"), true);
                 return;
             }
 // 生成成功后记录
-            UUID standUuid = armorStand.getUuid();
-            UUID ownerUuid = player.getUuid();
+            UUID standUuid = armorStand.getUUID();
+            UUID ownerUuid = player.getUUID();
             armorStandOwner.put(standUuid, ownerUuid);
-            armorStandSpawnTick.put(standUuid, world.getTime());
+            armorStandSpawnTick.put(standUuid, world.getGameTime());
             configManager.recordPlaceParrot(ownerUuid, stage);
             syncAnchorListToClient(player);
-            player.sendMessage(Text.literal("§a锚点已放置"), true);
+            player.displayClientMessage(Component.literal("§a锚点已放置"), true);
 //            LOGGER.info("盔甲架 {} 已生成，存活: {}", standUuid, armorStand.isAlive());
 
 
@@ -1005,7 +1005,7 @@ public class Evil_Eyes {
 
         // ==================== 盔甲架锚点扫描逻辑（增加视线检测） ====================
         ServerTickEvents.END_SERVER_TICK.register(server -> {
-            World world = server.getWorld(World.OVERWORLD);
+            Level world = server.getLevel(Level.OVERWORLD);
             if (world == null) return;
             // 在扫描循环中，对每个活着的盔甲架：
             particleTickCounter++;
@@ -1014,11 +1014,11 @@ public class Evil_Eyes {
                     Entity stand = world.getEntity(standId);
                     if (stand == null || !stand.isAlive()) continue;
                     // 计算胸口位置：盔甲架位置 + 向上 0.6 格（因为小体型时胸口较低，可调整）
-                    Vec3d chestPos = stand.getPos().add(0, 0.6, 0);
+                    Vec3 chestPos = stand.position().add(0, 0.6, 0);
                     // 发送给附近玩家（以盔甲架为中心半径 64 格内）
                     // 广播给所有附近玩家
-                    for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-                        if (player.squaredDistanceTo(stand) < PARTICLE_BROADCAST_RANGE_SQ) { // 64格半径
+                    for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                        if (player.distanceToSqr(stand) < PARTICLE_BROADCAST_RANGE_SQ) { // 64格半径
                             ServerPlayNetworking.send(player, new AnchorParticleS2C(standId, chestPos, 0));
                             ServerPlayNetworking.send(player, new AnchorParticleS2C(standId, chestPos, 1));
                         }
@@ -1040,7 +1040,7 @@ public class Evil_Eyes {
 
                 // 在遍历 armorStandOwner 的循环中，检查超时
                 Long spawnTick = armorStandSpawnTick.get(standId);
-                if (spawnTick != null && world.getTime() - spawnTick >= ANCHOR_TIMEOUT_TICKS) { // 3600tick=180秒=3分钟，到期销毁锚点
+                if (spawnTick != null && world.getGameTime() - spawnTick >= ANCHOR_TIMEOUT_TICKS) { // 3600tick=180秒=3分钟，到期销毁锚点
                     sendExplosionToNearbyPlayers(stand, server);
 
                     stand.remove(Entity.RemovalReason.DISCARDED);   // 销毁盔甲架
@@ -1048,14 +1048,14 @@ public class Evil_Eyes {
                     if (owner != null) configManager.removeActiveParrot(owner);
                     armorStandSpawnTick.remove(standId);
                     // 可选：通知玩家
-                    ServerPlayerEntity player = server.getPlayerManager().getPlayer(owner);
-                    if (player != null) player.sendMessage(Text.literal("§c锚点已失去联系"), true);
+                    ServerPlayer player = server.getPlayerList().getPlayer(owner);
+                    if (player != null) player.displayClientMessage(Component.literal("§c锚点已失去联系"), true);
                     continue; // 跳过后续扫描
                 }
 
                 UUID ownerId = armorStandOwner.get(standId);
                 if (ownerId == null) continue;
-                ServerPlayerEntity owner = server.getPlayerManager().getPlayer(ownerId);
+                ServerPlayer owner = server.getPlayerList().getPlayer(ownerId);
                 if (owner == null) continue;
 
                 Map<UUID, Long> marks = playerMarkedEntities.computeIfAbsent(ownerId, k -> new ConcurrentHashMap<>());
@@ -1063,39 +1063,39 @@ public class Evil_Eyes {
                 int maxMarks = configManager.getStageConfig(stage).maxMarks();
 
                 double range = ANCHOR_RANGE;
-                Box searchBox = stand.getBoundingBox().expand(range);
-                List<LivingEntity> nearby = world.getEntitiesByClass(LivingEntity.class, searchBox,
+                AABB searchBox = stand.getBoundingBox().inflate(range);
+                List<LivingEntity> nearby = world.getEntitiesOfClass(LivingEntity.class, searchBox,
                         e -> canMarkTarget(e) && e != owner && e != stand);
 
                 for (LivingEntity living : nearby) {
-                    boolean alreadyMarked = marks.containsKey(living.getUuid());
-                    if (isUnmarkCoolingDown(ownerId, living.getUuid(), world.getTime())) continue;
+                    boolean alreadyMarked = marks.containsKey(living.getUUID());
+                    if (isUnmarkCoolingDown(ownerId, living.getUUID(), world.getGameTime())) continue;
 
                     // 1. 视线检测：从实体眼睛到盔甲架是否有遮挡
                     if (!hasLineOfSight(living, stand)) continue;
 
                     // 2. 方向检测：实体是否面向盔甲架（点积 > 0.5 表示大致看向目标）
-                    Vec3d toStand = stand.getPos().subtract(living.getEyePos()).normalize();
-                    Vec3d lookVec = living.getRotationVec(1.0f);
-                    if (lookVec.dotProduct(toStand) < 0.5) continue;
+                    Vec3 toStand = stand.position().subtract(living.getEyePosition()).normalize();
+                    Vec3 lookVec = living.getViewVector(1.0f);
+                    if (lookVec.dot(toStand) < 0.5) continue;
 
                     // 通过检测，标记该实体
-                    long now = world.getTime();
+                    long now = world.getGameTime();
                     syncGazeAlert(owner, living, GAZE_ALERT_TYPE_ANCHOR, now);
                     if (alreadyMarked) continue;
                     if (getCurrentMarkCount(ownerId) >= maxMarks) continue;
                     long expire = now + configuredMarkExpireTicks(stage);
-                    marks.put(living.getUuid(), expire);
+                    marks.put(living.getUUID(), expire);
                     sendMarkedListToClient(owner, marks, maxMarks);
-                    owner.sendMessage(Text.literal("§a[锚点] " + tag_pitch.entityDisplayName(living) + " 在注视着你"), true);
+                    owner.displayClientMessage(Component.literal("§a[锚点] " + tag_pitch.entityDisplayName(living) + " 在注视着你"), true);
                 }
             }
         });
 
         // 在 Evil_Eyes.initialize 末尾添加
         ServerTickEvents.END_SERVER_TICK.register(server -> {
-            if (server.getTicks() % TICKS_PER_SECOND == 0) { // 每秒同步一次阶段
-                for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+            if (server.getTickCount() % TICKS_PER_SECOND == 0) { // 每秒同步一次阶段
+                for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                     int stage = getPlayerStage(player, configManager);
                     ServerPlayNetworking.send(player, new PlayerStageS2C(stage));
                 }
@@ -1104,8 +1104,8 @@ public class Evil_Eyes {
 
         // 全局锚点死亡处理器（替代之前的逐个注册方式，避免监听器泄漏）
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
-            if (!(entity instanceof ArmorStandEntity)) return;
-            UUID standId = entity.getUuid();
+            if (!(entity instanceof ArmorStand)) return;
+            UUID standId = entity.getUUID();
             if (!armorStandOwner.containsKey(standId)) return;
             UUID ownerId = armorStandOwner.remove(standId);
             armorStandSpawnTick.remove(standId);

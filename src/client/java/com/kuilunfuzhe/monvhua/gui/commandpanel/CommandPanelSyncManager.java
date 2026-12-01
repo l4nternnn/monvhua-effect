@@ -6,9 +6,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.kuilunfuzhe.monvhua.network.commandpanel.CommandPanelPackets;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.text.Text;
-
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -55,7 +54,7 @@ public final class CommandPanelSyncManager {
     public static void clear() { pending = null; }
 
     public static void uploadLocal() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         try {
             Path file = file();
             String json = Files.exists(file) ? Files.readString(file) : "[]";
@@ -101,7 +100,7 @@ public final class CommandPanelSyncManager {
             writeAtomically(file(), compatible);
             ClientPlayNetworking.send(new CommandPanelPackets.SyncDecisionC2S(received.revision(), true));
             clear();
-            MinecraftClient.getInstance().setScreen(new CommandPanelScreen());
+            Minecraft.getInstance().setScreen(new CommandPanelScreen());
         } catch (Exception exception) {
             notifyPlayer("收到的命令面板配置无效，未覆盖本地文件：" + exception.getMessage());
         }
@@ -110,7 +109,7 @@ public final class CommandPanelSyncManager {
     public static void reject() {
         if (pending != null) ClientPlayNetworking.send(new CommandPanelPackets.SyncDecisionC2S(pending.revision(), false));
         clear();
-        MinecraftClient.getInstance().setScreen(new CommandPanelScreen());
+        Minecraft.getInstance().setScreen(new CommandPanelScreen());
     }
 
     private static String normalizeForStorage(String json, long incomingRevision) {
@@ -190,12 +189,12 @@ public final class CommandPanelSyncManager {
     }
 
     private static void notifyPlayer(String message) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player != null) client.player.sendMessage(Text.literal(message), false);
+        Minecraft client = Minecraft.getInstance();
+        if (client.player != null) client.player.displayClientMessage(Component.literal(message), false);
     }
 
     private static Path file() {
-        return MinecraftClient.getInstance().runDirectory.toPath().resolve("config/monvhua_command_panel.json");
+        return Minecraft.getInstance().gameDirectory.toPath().resolve("config/monvhua_command_panel.json");
     }
 
     public record Pending(String source, long revision, String json) {}

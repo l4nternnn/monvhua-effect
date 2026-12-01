@@ -3,13 +3,12 @@ package com.kuilunfuzhe.monvhua.features.hold_hands;
 import com.kuilunfuzhe.monvhua.network.hold_hands.HoldHandsSyncS2CPacket;
 import com.kuilunfuzhe.monvhua.network.SafeClientNetworking;
 import com.kuilunfuzhe.monvhua.network.hold_hands.HoldHandsInputC2SPacket;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.util.PlayerInput;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.client.Minecraft;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.phys.Vec3;
 
 public final class HoldHandsClientState {
     private static final Map<Integer, HoldHandData> ACTIVE = new ConcurrentHashMap<>();
@@ -66,23 +65,23 @@ public final class HoldHandsClientState {
                 ? HoldHandsSkeletalPose.HandSide.LEFT
                 : HoldHandsSkeletalPose.HandSide.RIGHT;
         boolean passive = packet.role() == HoldHandsSyncS2CPacket.ROLE_PASSIVE;
-        Vec3d incomingPoint = new Vec3d(packet.sharedHandX(), packet.sharedHandY(), packet.sharedHandZ());
+        Vec3 incomingPoint = new Vec3(packet.sharedHandX(), packet.sharedHandY(), packet.sharedHandZ());
         float tension = clamp01(packet.tension());
         long pairKey = pairKey(packet.entityId(), packet.partnerId());
         PairPoint previousPair = PAIR_POINTS.get(pairKey);
         if (previousPair != null && packet.serverTick() < previousPair.serverTick()) {
             return;
         }
-        Vec3d sharedHandPoint = stabilizePairPoint(previousPair, incomingPoint, tension);
+        Vec3 sharedHandPoint = stabilizePairPoint(previousPair, incomingPoint, tension);
         float visualTension = previousPair == null ? tension
                 : previousPair.visualTension() + (tension - previousPair.visualTension()) * 0.28F;
         int predictionTicks = previousPair != null && packet.serverTick() == previousPair.serverTick()
                 ? previousPair.predictionTicks() : 0;
         PAIR_POINTS.put(pairKey, new PairPoint(incomingPoint, sharedHandPoint,
-                new Vec3d(packet.velocityX(), packet.velocityY(), packet.velocityZ()), packet.serverTick(), predictionTicks,
+                new Vec3(packet.velocityX(), packet.velocityY(), packet.velocityZ()), packet.serverTick(), predictionTicks,
                 tension, visualTension));
-        float defaultDistance = MathHelper.clamp(packet.defaultDistance(), 0.82F, 1.26F);
-        float holdBodyYaw = MathHelper.wrapDegrees(packet.holdBodyYaw());
+        float defaultDistance = Mth.clamp(packet.defaultDistance(), 0.82F, 1.26F);
+        float holdBodyYaw = Mth.wrapDegrees(packet.holdBodyYaw());
         ACTIVE.put(packet.entityId(), new HoldHandData(passive, handSide, packet.partnerId(),
                 defaultDistance, holdBodyYaw, sharedHandPoint));
     }
@@ -95,21 +94,21 @@ public final class HoldHandsClientState {
     }
 
     /** Sends only local input intent. Position and velocity never come from the client. */
-    public static void tickInput(MinecraftClient client) {
-        if (client == null || client.player == null || client.getNetworkHandler() == null
+    public static void tickInput(Minecraft client) {
+        if (client == null || client.player == null || client.getConnection() == null
                 || !isHoldingHands(client.player.getId())) {
             return;
         }
-        PlayerInput input = client.player.input.playerInput;
+        Input input = client.player.input.keyPresses;
         SafeClientNetworking.send(new HoldHandsInputC2SPacket(
-                client.world == null ? 0L : client.world.getTime(), inputSequence++,
+                client.level == null ? 0L : client.level.getGameTime(), inputSequence++,
                 input.forward(), input.backward(), input.left(), input.right(),
-                input.jump(), input.sneak(), input.sprint(), client.player.getYaw()));
+                input.jump(), input.shift(), input.sprint(), client.player.getYRot()));
     }
 
     /** Bounded visual prediction of the shared hand point; entity positions remain server-authoritative. */
-    public static void tickPrediction(MinecraftClient client) {
-        if (client == null || client.world == null || PAIR_POINTS.isEmpty()) {
+    public static void tickPrediction(Minecraft client) {
+        if (client == null || client.level == null || PAIR_POINTS.isEmpty()) {
             return;
         }
         for (Map.Entry<Long, PairPoint> entry : PAIR_POINTS.entrySet()) {
@@ -117,11 +116,11 @@ public final class HoldHandsClientState {
             if (point.predictionTicks() >= 2) {
                 continue;
             }
-            Vec3d velocity = point.velocity();
-            if (velocity == null || velocity.lengthSquared() <= 0.000001D) {
+            Vec3 velocity = point.velocity();
+            if (velocity == null || velocity.lengthSqr() <= 0.000001D) {
                 continue;
             }
-            Vec3d step = HoldHandsLinkGeometry.clampSpeed(velocity, 0.08D);
+            Vec3 step = HoldHandsLinkGeometry.clampSpeed(velocity, 0.08D);
             PairPoint predicted = new PairPoint(point.rawPoint(), point.sharedHandPoint().add(step), velocity,
                     point.serverTick(), point.predictionTicks() + 1, point.tension(), point.visualTension());
             PAIR_POINTS.replace(entry.getKey(), point, predicted);
@@ -157,7 +156,7 @@ public final class HoldHandsClientState {
         return data != null ? data.holdBodyYaw() : fallback;
     }
 
-    public static Vec3d getSharedHandPoint(int entityId) {
+    public static Vec3 getSharedHandPoint(int entityId) {
         HoldHandData data = ACTIVE.get(entityId);
         if (data == null) {
             return null;
@@ -175,11 +174,11 @@ public final class HoldHandsClientState {
         return point == null ? 0.0F : point.visualTension();
     }
 
-    private static Vec3d stabilizePairPoint(PairPoint previousPair, Vec3d incoming, float tension) {
+    private static Vec3 stabilizePairPoint(PairPoint previousPair, Vec3 incoming, float tension) {
         if (previousPair == null) {
             return stabilizeClientPoint(null, incoming, tension);
         }
-        if (previousPair.rawPoint().squaredDistanceTo(incoming) <= CLIENT_PAIR_RAW_EPSILON * CLIENT_PAIR_RAW_EPSILON) {
+        if (previousPair.rawPoint().distanceToSqr(incoming) <= CLIENT_PAIR_RAW_EPSILON * CLIENT_PAIR_RAW_EPSILON) {
             return previousPair.sharedHandPoint();
         }
         return stabilizeClientPoint(previousPair.sharedHandPoint(), incoming, tension);
@@ -192,11 +191,11 @@ public final class HoldHandsClientState {
         return ((long) low << 32) ^ (high & 0xffffffffL);
     }
 
-    private static Vec3d stabilizeClientPoint(Vec3d previous, Vec3d incoming, float tension) {
+    private static Vec3 stabilizeClientPoint(Vec3 previous, Vec3 incoming, float tension) {
         if (incoming == null) {
             return null;
         }
-        if (previous == null || previous.lengthSquared() <= 0.000001D) {
+        if (previous == null || previous.lengthSqr() <= 0.000001D) {
             return incoming;
         }
 
@@ -221,10 +220,10 @@ public final class HoldHandsClientState {
     }
 
     private record HoldHandData(boolean passive, HoldHandsSkeletalPose.HandSide handSide, int partnerId,
-                                 float defaultDistance, float holdBodyYaw, Vec3d sharedHandPoint) {
+                                 float defaultDistance, float holdBodyYaw, Vec3 sharedHandPoint) {
     }
 
-    private record PairPoint(Vec3d rawPoint, Vec3d sharedHandPoint, Vec3d velocity,
+    private record PairPoint(Vec3 rawPoint, Vec3 sharedHandPoint, Vec3 velocity,
                              long serverTick, int predictionTicks, float tension, float visualTension) {
     }
 }

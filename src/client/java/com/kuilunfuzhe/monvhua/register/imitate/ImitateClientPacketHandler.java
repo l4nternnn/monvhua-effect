@@ -17,8 +17,8 @@ import com.kuilunfuzhe.monvhua.network.imitate.SilencePacket;
 import com.kuilunfuzhe.monvhua.network.imitate.SilenceTargetsS2CPacket;
 import com.kuilunfuzhe.monvhua.network.imitate.SoundWaveStartS2CPacket;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.phys.Vec3;
 
 public class ImitateClientPacketHandler {
 
@@ -34,25 +34,25 @@ public class ImitateClientPacketHandler {
 
         ClientPlayNetworking.registerGlobalReceiver(ImitateOpenUIPacket.ID, (packet, context) -> {
             context.client().execute(() -> {
-                MinecraftClient client = MinecraftClient.getInstance();
+                Minecraft client = Minecraft.getInstance();
                 client.setScreen(new ImitateScreen(packet.witchStage()));
             });
         });
 
         ClientPlayNetworking.registerGlobalReceiver(SoundWaveStartS2CPacket.ID, (packet, context) -> {
             context.client().execute(() -> {
-                Vec3d center = new Vec3d(packet.x(), packet.y(), packet.z());
+                Vec3 center = new Vec3(packet.x(), packet.y(), packet.z());
                 SoundWaveClientManager.startShockwave(center, packet.maxRadius());
             });
         });
 
         ClientPlayNetworking.registerGlobalReceiver(ImitateSyncS2CPacket.ID, (packet, context) -> {
             context.client().execute(() -> {
-                MinecraftClient client = MinecraftClient.getInstance();
+                Minecraft client = Minecraft.getInstance();
                 if (client.player != null) {
                     String roleName = packet.roleName().isEmpty() ? null : packet.roleName();
                     ImitateClientManager.setImitate(
-                        client.player.getUuid(),
+                        client.player.getUUID(),
                         roleName,
                         packet.endTime(),
                         packet.switchCooldownEnd(),
@@ -64,8 +64,8 @@ public class ImitateClientPacketHandler {
 
         ClientPlayNetworking.registerGlobalReceiver(SilenceTargetsS2CPacket.ID, (packet, context) -> {
             context.client().execute(() -> {
-                MinecraftClient client = MinecraftClient.getInstance();
-                if (client.currentScreen instanceof SilenceTargetScreen screen) {
+                Minecraft client = Minecraft.getInstance();
+                if (client.screen instanceof SilenceTargetScreen screen) {
                     screen.receiveTargets(packet);
                 }
             });
@@ -73,7 +73,7 @@ public class ImitateClientPacketHandler {
 
         ClientPlayNetworking.registerGlobalReceiver(ImitateConfigS2CPacket.ID, (packet, context) -> {
             context.client().execute(() -> {
-                MinecraftClient client = MinecraftClient.getInstance();
+                Minecraft client = Minecraft.getInstance();
                 ImitateConfig newConfig = packet.getConfig();
                 ImitateConfig.setInstance(newConfig);
                 
@@ -83,9 +83,9 @@ public class ImitateClientPacketHandler {
 
         ClientPlayNetworking.registerGlobalReceiver(ResetCooldownsS2CPacket.ID, (packet, context) -> {
             context.client().execute(() -> {
-                MinecraftClient client = MinecraftClient.getInstance();
+                Minecraft client = Minecraft.getInstance();
                 if (client.player != null) {
-                    ImitateClientManager.resetCooldowns(client.player.getUuid());
+                    ImitateClientManager.resetCooldowns(client.player.getUUID());
                 }
             });
         });

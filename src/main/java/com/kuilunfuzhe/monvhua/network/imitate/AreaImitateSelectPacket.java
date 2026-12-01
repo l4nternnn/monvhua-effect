@@ -2,25 +2,25 @@ package com.kuilunfuzhe.monvhua.network.imitate;
 
 import com.kuilunfuzhe.monvhua.features.imitate.ImitateManager;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 
-public record AreaImitateSelectPacket(String roleName, double centerX, double centerY, double centerZ, double radius) implements CustomPayload {
+public record AreaImitateSelectPacket(String roleName, double centerX, double centerY, double centerZ, double radius) implements CustomPacketPayload {
 
-    public static final Id<AreaImitateSelectPacket> ID = new Id<>(Identifier.of("monvhua", "area_imitate_select"));
-    public static final PacketCodec<RegistryByteBuf, AreaImitateSelectPacket> CODEC =
-            PacketCodec.of(AreaImitateSelectPacket::write, AreaImitateSelectPacket::new);
+    public static final Type<AreaImitateSelectPacket> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "area_imitate_select"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, AreaImitateSelectPacket> CODEC =
+            StreamCodec.ofMember(AreaImitateSelectPacket::write, AreaImitateSelectPacket::new);
 
-    private AreaImitateSelectPacket(RegistryByteBuf buf) {
-        this(buf.readString(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readDouble());
+    private AreaImitateSelectPacket(RegistryFriendlyByteBuf buf) {
+        this(buf.readUtf(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readDouble());
     }
 
-    private void write(RegistryByteBuf buf) {
-        buf.writeString(roleName);
+    private void write(RegistryFriendlyByteBuf buf) {
+        buf.writeUtf(roleName);
         buf.writeDouble(centerX);
         buf.writeDouble(centerY);
         buf.writeDouble(centerZ);
@@ -28,7 +28,7 @@ public record AreaImitateSelectPacket(String roleName, double centerX, double ce
     }
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 
@@ -44,7 +44,7 @@ public record AreaImitateSelectPacket(String roleName, double centerX, double ce
     public static void registerHandler() {
         ServerPlayNetworking.registerGlobalReceiver(ID, (packet, context) -> {
             context.server().execute(() -> {
-                ServerPlayerEntity player = context.player();
+                ServerPlayer player = context.player();
                 String roleName = packet.roleName;
                 double centerX = packet.centerX;
                 double centerY = packet.centerY;
@@ -52,26 +52,26 @@ public record AreaImitateSelectPacket(String roleName, double centerX, double ce
                 double radius = packet.radius;
 
                 ImitateManager.setAreaImitate(player, roleName, centerX, centerY, centerZ, radius);
-                Text coloredName = ImitateManager.getColoredRoleName(roleName);
-                player.sendMessage(Text.literal("§a已开始区域模仿: ").append(coloredName).append(Text.literal(" §a范围: " + radius + "格")), true);
+                Component coloredName = ImitateManager.getColoredRoleName(roleName);
+                player.displayClientMessage(Component.literal("§a已开始区域模仿: ").append(coloredName).append(Component.literal(" §a范围: " + radius + "格")), true);
 
                 syncToClient(player);
             });
         });
     }
 
-    private static void syncToClient(ServerPlayerEntity player) {
+    private static void syncToClient(ServerPlayer player) {
         String roleName = ImitateManager.getImitateName(player);
         long endTime = 0;
         long switchCooldownEnd = 0;
         long soundWaveCooldownEnd = 0;
 
         if (roleName != null) {
-            endTime = ImitateManager.getImitateEndTime(player.getUuid());
+            endTime = ImitateManager.getImitateEndTime(player.getUUID());
         }
 
-        switchCooldownEnd = ImitateManager.getSwitchCooldownEndTime(player.getUuid());
-        soundWaveCooldownEnd = ImitateManager.getSoundWaveCooldownEndTime(player.getUuid());
+        switchCooldownEnd = ImitateManager.getSwitchCooldownEndTime(player.getUUID());
+        soundWaveCooldownEnd = ImitateManager.getSoundWaveCooldownEndTime(player.getUUID());
 
         ServerPlayNetworking.send(player, new ImitateSyncS2CPacket(roleName, endTime, switchCooldownEnd, soundWaveCooldownEnd));
     }

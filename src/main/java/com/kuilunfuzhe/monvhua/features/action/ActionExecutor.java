@@ -3,22 +3,21 @@ package com.kuilunfuzhe.monvhua.features.action;
 import com.kuilunfuzhe.monvhua.features.block.body.BodyPartManager;
 import com.kuilunfuzhe.monvhua.network.action.ActionPackets.ActionPoseS2C;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.entity.attribute.EntityAttributes;
-import net.minecraft.entity.player.HungerManager;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.registry.entry.RegistryEntry;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvent;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.food.FoodData;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import java.util.Map;
 
 public class ActionExecutor {
@@ -31,14 +30,14 @@ public class ActionExecutor {
         }
     }
 
-    public static void execute(ActionConfig.ActionDef action, ServerPlayerEntity player, Map<String, String> vars) {
+    public static void execute(ActionConfig.ActionDef action, ServerPlayer player, Map<String, String> vars) {
         if (!action.enabled) return;
-        if (player.hasPermissionLevel(action.requiredPermissionLevel)) {
+        if (player.hasPermissions(action.requiredPermissionLevel)) {
             dispatch(ActionType.from(action.actionType), action.actionParams, player, vars);
         }
     }
 
-    private static void dispatch(ActionType type, Map<String, Object> params, ServerPlayerEntity player, Map<String, String> vars) {
+    private static void dispatch(ActionType type, Map<String, Object> params, ServerPlayer player, Map<String, String> vars) {
         switch (type) {
             case COMMAND -> execCommand(params, player, vars);
             case CHAT -> execChat(params, player, vars);
@@ -75,16 +74,16 @@ public class ActionExecutor {
         return false;
     }
 
-    private static String resolve(String tpl, ServerPlayerEntity player, Map<String, String> vars) {
+    private static String resolve(String tpl, ServerPlayer player, Map<String, String> vars) {
         if (tpl == null) return "";
         String s = tpl;
         s = s.replace("${player}", player.getName().getString());
         s = s.replace("${playerX}", String.format("%.1f", player.getX()));
         s = s.replace("${playerY}", String.format("%.1f", player.getY()));
         s = s.replace("${playerZ}", String.format("%.1f", player.getZ()));
-        s = s.replace("${playerWorld}", player.getWorld().getRegistryKey().getValue().toString());
+        s = s.replace("${playerWorld}", player.level().dimension().location().toString());
         s = s.replace("${playerHealth}", String.format("%.1f", player.getHealth()));
-        s = s.replace("${playerUUID}", player.getUuid().toString());
+        s = s.replace("${playerUUID}", player.getUUID().toString());
         if (vars != null) {
             for (Map.Entry<String, String> e : vars.entrySet()) {
                 s = s.replace("${" + e.getKey() + "}", e.getValue() != null ? e.getValue() : "");
@@ -93,48 +92,48 @@ public class ActionExecutor {
         return s;
     }
 
-    private static void execCommand(Map<String, Object> params, ServerPlayerEntity player, Map<String, String> vars) {
+    private static void execCommand(Map<String, Object> params, ServerPlayer player, Map<String, String> vars) {
         String cmd = resolve(str(params, "command"), player, vars);
         if (cmd.isEmpty()) return;
         boolean asConsole = bool(params, "asConsole");
         MinecraftServer server = player.getServer();
         if (server == null) return;
         if (asConsole) {
-            server.getCommandManager().executeWithPrefix(server.getCommandSource().withLevel(4), cmd);
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withPermission(4), cmd);
         } else {
-            server.getCommandManager().executeWithPrefix(player.getCommandSource(), cmd);
+            server.getCommands().performPrefixedCommand(player.createCommandSourceStack(), cmd);
         }
     }
 
-    private static void execChat(Map<String, Object> params, ServerPlayerEntity player, Map<String, String> vars) {
+    private static void execChat(Map<String, Object> params, ServerPlayer player, Map<String, String> vars) {
         String msg = resolve(str(params, "message"), player, vars);
         if (msg.isEmpty()) return;
         String target = str(params, "target");
         if ("global".equalsIgnoreCase(target)) {
             MinecraftServer server = player.getServer();
             if (server != null) {
-                server.getPlayerManager().broadcast(Text.literal(msg), false);
+                server.getPlayerList().broadcastSystemMessage(Component.literal(msg), false);
             }
         } else {
-            player.sendMessage(Text.literal(msg), false);
+            player.displayClientMessage(Component.literal(msg), false);
         }
     }
 
-    private static void execSound(Map<String, Object> params, ServerPlayerEntity player, Map<String, String> vars) {
+    private static void execSound(Map<String, Object> params, ServerPlayer player, Map<String, String> vars) {
         String soundStr = str(params, "sound");
         if (soundStr.isEmpty()) return;
-        Identifier id = Identifier.tryParse(soundStr);
+        ResourceLocation id = ResourceLocation.tryParse(soundStr);
         if (id == null) return;
-        SoundEvent soundEvent = Registries.SOUND_EVENT.get(id);
+        SoundEvent soundEvent = BuiltInRegistries.SOUND_EVENT.getValue(id);
         if (soundEvent == null) return;
         float volume = (float) num(params, "volume");
         if (volume <= 0) volume = 1.0f;
         float pitch = (float) num(params, "pitch");
         if (pitch <= 0) pitch = 1.0f;
-        player.playSoundToPlayer(soundEvent, SoundCategory.PLAYERS, volume, pitch);
+        player.playNotifySound(soundEvent, SoundSource.PLAYERS, volume, pitch);
     }
 
-    private static void execAttribute(Map<String, Object> params, ServerPlayerEntity player, Map<String, String> vars) {
+    private static void execAttribute(Map<String, Object> params, ServerPlayer player, Map<String, String> vars) {
         String attr = str(params, "attribute").toLowerCase();
         String op = str(params, "operation").toLowerCase();
         double value = num(params, "value");
@@ -148,31 +147,31 @@ public class ActionExecutor {
                 }
             }
             case "max_health" -> {
-                var inst = player.getAttributeInstance(EntityAttributes.MAX_HEALTH);
+                var inst = player.getAttribute(Attributes.MAX_HEALTH);
                 if (inst != null) {
                     if ("add".equals(op)) inst.setBaseValue(inst.getBaseValue() + value);
                     else inst.setBaseValue(value);
                 }
             }
             case "hunger" -> {
-                HungerManager hm = player.getHungerManager();
+                FoodData hm = player.getFoodData();
                 if ("add".equals(op)) hm.setFoodLevel(hm.getFoodLevel() + (int) value);
                 else hm.setFoodLevel((int) value);
             }
             case "saturation" -> {
-                HungerManager hm = player.getHungerManager();
-                if ("add".equals(op)) hm.setSaturationLevel(hm.getSaturationLevel() + (float) value);
-                else hm.setSaturationLevel((float) value);
+                FoodData hm = player.getFoodData();
+                if ("add".equals(op)) hm.setSaturation(hm.getSaturationLevel() + (float) value);
+                else hm.setSaturation((float) value);
             }
             case "movement_speed" -> {
-                var inst = player.getAttributeInstance(EntityAttributes.MOVEMENT_SPEED);
+                var inst = player.getAttribute(Attributes.MOVEMENT_SPEED);
                 if (inst != null) {
                     if ("add".equals(op)) inst.setBaseValue(inst.getBaseValue() + value);
                     else inst.setBaseValue(value);
                 }
             }
             case "attack_damage" -> {
-                var inst = player.getAttributeInstance(EntityAttributes.ATTACK_DAMAGE);
+                var inst = player.getAttribute(Attributes.ATTACK_DAMAGE);
                 if (inst != null) {
                     if ("add".equals(op)) inst.setBaseValue(inst.getBaseValue() + value);
                     else inst.setBaseValue(value);
@@ -181,7 +180,7 @@ public class ActionExecutor {
         }
     }
 
-    private static void execTeleport(Map<String, Object> params, ServerPlayerEntity player, Map<String, String> vars) {
+    private static void execTeleport(Map<String, Object> params, ServerPlayer player, Map<String, String> vars) {
         double x = num(params, "x");
         double y = num(params, "y");
         double z = num(params, "z");
@@ -193,53 +192,53 @@ public class ActionExecutor {
         double tz = params.containsKey("z") ? z : pz;
         String worldStr = str(params, "world");
         if (!worldStr.isEmpty()) {
-            Identifier worldId = Identifier.tryParse(worldStr);
+            ResourceLocation worldId = ResourceLocation.tryParse(worldStr);
             if (worldId != null) {
                 MinecraftServer server = player.getServer();
                 if (server != null) {
-                    ServerWorld targetWorld = server.getWorld(RegistryKey.of(RegistryKeys.WORLD, worldId));
+                    ServerLevel targetWorld = server.getLevel(ResourceKey.create(Registries.DIMENSION, worldId));
                     if (targetWorld != null) {
-                        player.teleport(targetWorld, tx, ty, tz, java.util.Set.of(), player.getYaw(), player.getPitch(), false);
+                        player.teleportTo(targetWorld, tx, ty, tz, java.util.Set.of(), player.getYRot(), player.getXRot(), false);
                         return;
                     }
                 }
             }
         }
-        player.teleport(tx, ty, tz, false);
+        player.randomTeleport(tx, ty, tz, false);
     }
 
-    private static void execGiveItem(Map<String, Object> params, ServerPlayerEntity player, Map<String, String> vars) {
+    private static void execGiveItem(Map<String, Object> params, ServerPlayer player, Map<String, String> vars) {
         String itemStr = str(params, "item");
         if (itemStr.isEmpty()) return;
-        Identifier id = Identifier.tryParse(itemStr);
+        ResourceLocation id = ResourceLocation.tryParse(itemStr);
         if (id == null) return;
-        Item item = Registries.ITEM.get(id);
+        Item item = BuiltInRegistries.ITEM.getValue(id);
         if (item == null) return;
         int count = inum(params, "count");
         if (count <= 0) count = 1;
         ItemStack stack = new ItemStack(item, count);
-        if (!player.getInventory().insertStack(stack)) {
-            player.dropItem(stack, false);
+        if (!player.getInventory().add(stack)) {
+            player.drop(stack, false);
         }
     }
 
-    private static void execPotionEffect(Map<String, Object> params, ServerPlayerEntity player, Map<String, String> vars) {
+    private static void execPotionEffect(Map<String, Object> params, ServerPlayer player, Map<String, String> vars) {
         String effectStr = str(params, "effect");
         if (effectStr.isEmpty()) return;
-        Identifier id = Identifier.tryParse(effectStr);
+        ResourceLocation id = ResourceLocation.tryParse(effectStr);
         if (id == null) return;
-        RegistryEntry<net.minecraft.entity.effect.StatusEffect> entry = Registries.STATUS_EFFECT.getEntry(id).orElse(null);
+        Holder<net.minecraft.world.effect.MobEffect> entry = BuiltInRegistries.MOB_EFFECT.get(id).orElse(null);
         if (entry == null) return;
         int duration = inum(params, "duration");
         if (duration <= 0) duration = 200;
         int amplifier = inum(params, "amplifier");
         boolean ambient = bool(params, "ambient");
         boolean showParticles = params.containsKey("showParticles") ? bool(params, "showParticles") : true;
-        player.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
+        player.addEffect(new net.minecraft.world.effect.MobEffectInstance(
                 entry, duration, amplifier, ambient, showParticles, true));
     }
 
-    private static void execTitle(Map<String, Object> params, ServerPlayerEntity player, Map<String, String> vars) {
+    private static void execTitle(Map<String, Object> params, ServerPlayer player, Map<String, String> vars) {
         String title = resolve(str(params, "title"), player, vars);
         String subtitle = resolve(str(params, "subtitle"), player, vars);
         if (title.isEmpty() && subtitle.isEmpty()) return;
@@ -250,15 +249,15 @@ public class ActionExecutor {
         int fadeOut = inum(params, "fadeOut");
         if (fadeOut <= 0) fadeOut = 20;
         if (!title.isEmpty()) {
-            player.networkHandler.sendPacket(new net.minecraft.network.packet.s2c.play.TitleS2CPacket(Text.literal(title)));
+            player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket(Component.literal(title)));
         }
         if (!subtitle.isEmpty()) {
-            player.networkHandler.sendPacket(new net.minecraft.network.packet.s2c.play.SubtitleS2CPacket(Text.literal(subtitle)));
+            player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket(Component.literal(subtitle)));
         }
-        player.networkHandler.sendPacket(new net.minecraft.network.packet.s2c.play.TitleFadeS2CPacket(fadeIn, stay, fadeOut));
+        player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket(fadeIn, stay, fadeOut));
     }
 
-    private static void execBodyPose(Map<String, Object> params, ServerPlayerEntity player, Map<String, String> vars) {
+    private static void execBodyPose(Map<String, Object> params, ServerPlayer player, Map<String, String> vars) {
         String[] parts = {"head", "torso", "left_arm", "right_arm", "left_leg", "right_leg"};
         float[] poseValues = new float[18];
         for (int i = 0; i < 6; i++) {
@@ -273,7 +272,7 @@ public class ActionExecutor {
         if (durationTicks <= 0) durationTicks = 40;
         ActionPoseS2C packet = new ActionPoseS2C(player.getId(), poseValues, durationTicks);
         if (player.getServer() != null) {
-            for (ServerPlayerEntity target : player.getServer().getPlayerManager().getPlayerList()) {
+            for (ServerPlayer target : player.getServer().getPlayerList().getPlayers()) {
                 ServerPlayNetworking.send(target, packet);
             }
         }
@@ -282,7 +281,7 @@ public class ActionExecutor {
         }
     }
 
-    public static String executePreviewText(ActionConfig.ActionDef action, ServerPlayerEntity player) {
+    public static String executePreviewText(ActionConfig.ActionDef action, ServerPlayer player) {
         if (action == null) return "";
         Map<String, String> vars = Map.of("trigger", "preview");
 
@@ -358,10 +357,10 @@ public class ActionExecutor {
         return sb.toString();
     }
 
-    public static void executePreview(ActionConfig.ActionDef action, ServerPlayerEntity player) {
+    public static void executePreview(ActionConfig.ActionDef action, ServerPlayer player) {
         if (action == null) return;
         String text = executePreviewText(action, player);
-        player.sendMessage(Text.literal("§e===== 动作预览: " + action.name + " ====="), false);
-        player.sendMessage(Text.literal("§b" + text), false);
+        player.displayClientMessage(Component.literal("§e===== 动作预览: " + action.name + " ====="), false);
+        player.displayClientMessage(Component.literal("§b" + text), false);
     }
 }

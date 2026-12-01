@@ -1,29 +1,28 @@
 package com.kuilunfuzhe.monvhua.features.kl1;
 
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtString;
-import net.minecraft.network.packet.c2s.common.CustomClickActionC2SPacket;
-import net.minecraft.network.packet.s2c.common.ClearDialogS2CPacket;
-import net.minecraft.network.packet.s2c.common.ShowDialogS2CPacket;
-import net.minecraft.network.packet.s2c.play.PlaySoundS2CPacket;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvent;
-import net.minecraft.text.HoverEvent;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
-
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.protocol.common.ClientboundClearDialogPacket;
+import net.minecraft.network.protocol.common.ClientboundShowDialogPacket;
+import net.minecraft.network.protocol.common.ServerboundCustomClickActionPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.item.ItemStack;
 
 final class Kl1Communications {
     enum Phone {
@@ -49,38 +48,38 @@ final class Kl1Communications {
 
     record Message(String text, Phone target) {}
 
-    private static final Identifier WARDEN = Identifier.of("monvhua", "warden_message");
-    private static final Identifier PRIVATE = Identifier.of("monvhua", "phone_message");
-    private static final Identifier CLOSE = Identifier.of("monvhua", "phone_close");
-    private static final Map<Identifier, Phone> MODELS = new HashMap<>();
+    private static final ResourceLocation WARDEN = ResourceLocation.fromNamespaceAndPath("monvhua", "warden_message");
+    private static final ResourceLocation PRIVATE = ResourceLocation.fromNamespaceAndPath("monvhua", "phone_message");
+    private static final ResourceLocation CLOSE = ResourceLocation.fromNamespaceAndPath("monvhua", "phone_close");
+    private static final Map<ResourceLocation, Phone> MODELS = new HashMap<>();
     private static final Map<String, Phone> TARGETS = new HashMap<>();
-    private static final SoundEvent SENT = SoundEvent.of(Identifier.ofVanilla("block.amethyst_block.resonate"));
-    private static final SoundEvent RECEIVED = SoundEvent.of(Identifier.of("manosaba", "gugu"));
+    private static final SoundEvent SENT = SoundEvent.createVariableRangeEvent(ResourceLocation.withDefaultNamespace("block.amethyst_block.resonate"));
+    private static final SoundEvent RECEIVED = SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("manosaba", "gugu"));
 
     static {
         for (var phone : Phone.values()) {
             TARGETS.put(phone.key, phone);
             if (phone != Phone.MASTER) {
-                MODELS.put(Identifier.of("manosaba", "phone_" + phone.key), phone);
+                MODELS.put(ResourceLocation.fromNamespaceAndPath("manosaba", "phone_" + phone.key), phone);
             }
         }
     }
 
-    static boolean handles(Identifier id) {
+    static boolean handles(ResourceLocation id) {
         return WARDEN.equals(id) || PRIVATE.equals(id) || CLOSE.equals(id);
     }
 
-    static boolean warden(Identifier id) {
+    static boolean warden(ResourceLocation id) {
         return WARDEN.equals(id);
     }
 
-    static boolean close(Identifier id) {
+    static boolean close(ResourceLocation id) {
         return CLOSE.equals(id);
     }
 
-    static Message read(CustomClickActionC2SPacket packet) {
-        if (!(packet.payload().orElse(null) instanceof NbtCompound data)
-                || !(data.get("msg") instanceof NbtString text)) {
+    static Message read(ServerboundCustomClickActionPacket packet) {
+        if (!(packet.payload().orElse(null) instanceof CompoundTag data)
+                || !(data.get("msg") instanceof StringTag text)) {
             return null;
         }
         String body = text.asString().orElseThrow().replace("\r\n", "\n").replace('\r', '\n');
@@ -91,16 +90,16 @@ final class Kl1Communications {
     }
 
     private static Phone model(ItemStack stack) {
-        return stack.isEmpty() ? null : MODELS.get(stack.get(DataComponentTypes.ITEM_MODEL));
+        return stack.isEmpty() ? null : MODELS.get(stack.get(DataComponents.ITEM_MODEL));
     }
 
-    static EnumSet<Phone> heldPhones(ServerPlayerEntity player) {
+    static EnumSet<Phone> heldPhones(ServerPlayer player) {
         var held = EnumSet.noneOf(Phone.class);
-        for (var stack : player.getInventory().getMainStacks()) {
+        for (var stack : player.getInventory().getNonEquipmentItems()) {
             addPhone(held, stack);
         }
-        addPhone(held, player.getOffHandStack());
-        if (player.getCommandTags().contains("master") || player.getCommandTags().contains("changwu")) {
+        addPhone(held, player.getOffhandItem());
+        if (player.getTags().contains("master") || player.getTags().contains("changwu")) {
             held.add(Phone.MASTER);
         }
         return held;
@@ -113,111 +112,111 @@ final class Kl1Communications {
         }
     }
 
-    static boolean holds(ServerPlayerEntity player, Phone phone) {
+    static boolean holds(ServerPlayer player, Phone phone) {
         if (phone == Phone.MASTER) {
-            return player.getCommandTags().contains("master") || player.getCommandTags().contains("changwu");
+            return player.getTags().contains("master") || player.getTags().contains("changwu");
         }
-        return model(player.getOffHandStack()) == phone
-                || player.getInventory().getMainStacks().stream().anyMatch(stack -> model(stack) == phone);
+        return model(player.getOffhandItem()) == phone
+                || player.getInventory().getNonEquipmentItems().stream().anyMatch(stack -> model(stack) == phone);
     }
 
-    static Phone openPhone(ServerPlayerEntity player) {
-        Phone main = model(player.getMainHandStack());
-        Phone off = model(player.getOffHandStack());
+    static Phone openPhone(ServerPlayer player) {
+        Phone main = model(player.getMainHandItem());
+        Phone off = model(player.getOffhandItem());
         Phone sender = main == null ? off : main;
         if (sender == null) {
             return null;
         }
-        if (player.getCommandTags().contains("master")) {
+        if (player.getTags().contains("master")) {
             sender = Phone.MASTER;
         }
-        var key = RegistryKey.of(RegistryKeys.DIALOG, Identifier.of("manosaba", "message"));
-        var dialog = player.getRegistryManager().getOrThrow(RegistryKeys.DIALOG).getOptional(key);
+        var key = ResourceKey.create(Registries.DIALOG, ResourceLocation.fromNamespaceAndPath("manosaba", "message"));
+        var dialog = player.registryAccess().lookupOrThrow(Registries.DIALOG).get(key);
         if (dialog.isEmpty()) {
             return null;
         }
-        player.networkHandler.sendPacket(new ShowDialogS2CPacket(dialog.orElseThrow()));
+        player.connection.send(new ClientboundShowDialogPacket(dialog.orElseThrow()));
         return sender;
     }
 
-    static boolean isWardenRecipient(ServerPlayerEntity player) {
-        return !player.getCommandTags().contains("player");
+    static boolean isWardenRecipient(ServerPlayer player) {
+        return !player.getTags().contains("player");
     }
 
-    static void putDownPhone(ServerPlayerEntity player) {
-        player.networkHandler.sendPacket(ClearDialogS2CPacket.INSTANCE);
-        player.sendMessage(Text.literal("你想了想，放下了手机").formatted(Formatting.GRAY), false);
+    static void putDownPhone(ServerPlayer player) {
+        player.connection.send(ClientboundClearDialogPacket.INSTANCE);
+        player.displayClientMessage(Component.literal("你想了想，放下了手机").withStyle(ChatFormatting.GRAY), false);
     }
 
-    private static Text body(String message) {
-        return Text.literal(message).styled(style -> style.withColor(Formatting.WHITE).withBold(false));
+    private static Component body(String message) {
+        return Component.literal(message).withStyle(style -> style.withColor(ChatFormatting.WHITE).withBold(false));
     }
 
-    private static Text name(ServerPlayerEntity player) {
-        return Text.literal(player.getGameProfile().getName());
+    private static Component name(ServerPlayer player) {
+        return Component.literal(player.getGameProfile().getName());
     }
 
-    private static Text recipientHover(Phone target) {
-        return Text.literal("收件人: ").formatted(Formatting.GRAY)
-                .append(Text.literal(target.title).formatted(Formatting.AQUA));
+    private static Component recipientHover(Phone target) {
+        return Component.literal("收件人: ").withStyle(ChatFormatting.GRAY)
+                .append(Component.literal(target.title).withStyle(ChatFormatting.AQUA));
     }
 
-    static void sendToWarden(ServerPlayerEntity sender, String message, List<ServerPlayerEntity> recipients) {
-        var text = Text.empty()
-                .append(Text.literal("[紧急消息] ").formatted(Formatting.GOLD, Formatting.BOLD)
-                        .styled(style -> style.withHoverEvent(new HoverEvent.ShowText(
-                                Text.literal("此消息仅典狱长及场务可见")))))
-                .append(name(sender).copy().formatted(Formatting.YELLOW))
-                .append(Text.literal(" 向典狱长发送了：").formatted(Formatting.GRAY))
+    static void sendToWarden(ServerPlayer sender, String message, List<ServerPlayer> recipients) {
+        var text = Component.empty()
+                .append(Component.literal("[紧急消息] ").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)
+                        .withStyle(style -> style.withHoverEvent(new HoverEvent.ShowText(
+                                Component.literal("此消息仅典狱长及场务可见")))))
+                .append(name(sender).copy().withStyle(ChatFormatting.YELLOW))
+                .append(Component.literal(" 向典狱长发送了：").withStyle(ChatFormatting.GRAY))
                 .append(body(message));
-        recipients.forEach(player -> player.sendMessage(text, false));
+        recipients.forEach(player -> player.displayClientMessage(text, false));
     }
 
-    static void sendPrivate(ServerPlayerEntity sender, Phone from, Message message,
-                            List<ServerPlayerEntity> recipients, List<ServerPlayerEntity> auditors) {
+    static void sendPrivate(ServerPlayer sender, Phone from, Message message,
+                            List<ServerPlayer> recipients, List<ServerPlayer> auditors) {
         if (recipients.isEmpty()) {
-            sender.sendMessage(Text.literal("发送失败：对方手机未开机或不在服务区。")
-                    .formatted(Formatting.RED), false);
+            sender.displayClientMessage(Component.literal("发送失败：对方手机未开机或不在服务区。")
+                    .withStyle(ChatFormatting.RED), false);
             return;
         }
         var target = message.target();
         var hover = new HoverEvent.ShowText(recipientHover(target));
-        var targetName = Text.literal(target.title).formatted(Formatting.AQUA);
+        var targetName = Component.literal(target.title).withStyle(ChatFormatting.AQUA);
         play(sender, SENT, 2);
-        sender.sendMessage(Text.empty()
-                .append(Text.literal("[↗ 已发送] ").formatted(Formatting.GREEN, Formatting.BOLD)
-                        .styled(style -> style.withHoverEvent(hover)))
-                .append(Text.literal("给 ").formatted(Formatting.GRAY)).append(targetName)
-                .append(Text.literal(" 发送了：").formatted(Formatting.GRAY)).append(body(message.text())), false);
+        sender.displayClientMessage(Component.empty()
+                .append(Component.literal("[↗ 已发送] ").withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD)
+                        .withStyle(style -> style.withHoverEvent(hover)))
+                .append(Component.literal("给 ").withStyle(ChatFormatting.GRAY)).append(targetName)
+                .append(Component.literal(" 发送了：").withStyle(ChatFormatting.GRAY)).append(body(message.text())), false);
         var prefix = from == Phone.MASTER
-                ? Text.literal("[典狱长私信] ").formatted(Formatting.RED, Formatting.BOLD)
-                : Text.literal("[✉ 手机消息] ").formatted(Formatting.GRAY);
-        var incoming = Text.empty().append(prefix.styled(style -> style.withHoverEvent(hover)))
-                .append(Text.literal(from.title + ": ").styled(style -> style.withColor(from.color)
+                ? Component.literal("[典狱长私信] ").withStyle(ChatFormatting.RED, ChatFormatting.BOLD)
+                : Component.literal("[✉ 手机消息] ").withStyle(ChatFormatting.GRAY);
+        var incoming = Component.empty().append(prefix.withStyle(style -> style.withHoverEvent(hover)))
+                .append(Component.literal(from.title + ": ").withStyle(style -> style.withColor(from.color)
                         .withBold(from == Phone.MASTER))).append(body(message.text()));
-        var auditHover = Text.literal("此消息仅场务与观众可见\n\n").formatted(Formatting.GRAY)
-                .append(Text.literal("真实发件人: ")).append(name(sender))
-                .append(Text.literal("\n实际收件人: "));
+        var auditHover = Component.literal("此消息仅场务与观众可见\n\n").withStyle(ChatFormatting.GRAY)
+                .append(Component.literal("真实发件人: ")).append(name(sender))
+                .append(Component.literal("\n实际收件人: "));
         for (int i = 0; i < recipients.size(); i++) {
             if (i > 0) {
                 auditHover.append(", ");
             }
             var recipient = recipients.get(i);
-            auditHover.append(name(recipient).copy().formatted(Formatting.YELLOW));
+            auditHover.append(name(recipient).copy().withStyle(ChatFormatting.YELLOW));
             play(recipient, RECEIVED, 1);
-            recipient.sendMessage(incoming, false);
+            recipient.displayClientMessage(incoming, false);
         }
-        var audit = Text.empty()
-                .append(Text.literal("【消息记录】").formatted(Formatting.YELLOW, Formatting.BOLD)
-                        .styled(style -> style.withHoverEvent(new HoverEvent.ShowText(auditHover))))
-                .append(Text.literal(from.title).formatted(Formatting.WHITE, Formatting.BOLD))
-                .append(Text.literal(" 给 ")).append(Text.literal(target.title))
-                .append(Text.literal(" 发送了：")).append(body(message.text()));
-        auditors.forEach(player -> player.sendMessage(audit, false));
+        var audit = Component.empty()
+                .append(Component.literal("【消息记录】").withStyle(ChatFormatting.YELLOW, ChatFormatting.BOLD)
+                        .withStyle(style -> style.withHoverEvent(new HoverEvent.ShowText(auditHover))))
+                .append(Component.literal(from.title).withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD))
+                .append(Component.literal(" 给 ")).append(Component.literal(target.title))
+                .append(Component.literal(" 发送了：")).append(body(message.text()));
+        auditors.forEach(player -> player.displayClientMessage(audit, false));
     }
 
-    private static void play(ServerPlayerEntity player, SoundEvent sound, float volume) {
-        player.networkHandler.sendPacket(new PlaySoundS2CPacket(RegistryEntry.of(sound), SoundCategory.MASTER,
+    private static void play(ServerPlayer player, SoundEvent sound, float volume) {
+        player.connection.send(new ClientboundSoundPacket(Holder.direct(sound), SoundSource.MASTER,
                 player.getX(), player.getY(), player.getZ(), volume, 1, player.getRandom().nextLong()));
     }
 }

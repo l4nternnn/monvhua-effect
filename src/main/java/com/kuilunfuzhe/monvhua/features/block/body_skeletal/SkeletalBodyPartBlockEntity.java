@@ -2,17 +2,17 @@ package com.kuilunfuzhe.monvhua.features.block.body_skeletal;
 
 import com.kuilunfuzhe.monvhua.features.block.body.BodyPartBlockEntity;
 import com.mojang.serialization.Codec;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.entity.BlockEntityType;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.network.listener.ClientPlayPacketListener;
-import net.minecraft.network.packet.Packet;
-import net.minecraft.network.packet.s2c.play.BlockEntityUpdateS2CPacket;
-import net.minecraft.registry.RegistryWrapper;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.storage.ReadView;
-import net.minecraft.storage.WriteView;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import org.jetbrains.annotations.Nullable;
 import software.bernie.geckolib.animatable.GeoBlockEntity;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
@@ -87,9 +87,9 @@ public class SkeletalBodyPartBlockEntity extends BodyPartBlockEntity implements 
         this.bendPitch = bendPitch;
         this.bendYaw = bendYaw;
         this.bendRoll = bendRoll;
-        this.markDirty();
-        if (this.world instanceof ServerWorld serverWorld) {
-            serverWorld.getChunkManager().markForUpdate(this.pos);
+        this.setChanged();
+        if (this.level instanceof ServerLevel serverWorld) {
+            serverWorld.getChunkSource().blockChanged(this.worldPosition);
         }
     }
 
@@ -103,18 +103,18 @@ public class SkeletalBodyPartBlockEntity extends BodyPartBlockEntity implements 
     }
 
     @Override
-    public Packet<ClientPlayPacketListener> toUpdatePacket() {
-        return BlockEntityUpdateS2CPacket.create(this);
+    public Packet<ClientGamePacketListener> getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this);
     }
 
     @Override
-    public NbtCompound toInitialChunkDataNbt(RegistryWrapper.WrapperLookup registries) {
-        return createNbt(registries);
+    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        return saveWithoutMetadata(registries);
     }
 
     @Override
-    protected void readData(ReadView view) {
-        super.readData(view);
+    protected void loadAdditional(ValueInput view) {
+        super.loadAdditional(view);
         this.jointPitch = view.read("joint_pitch", Codec.FLOAT).orElse(0.0F);
         this.jointYaw = view.read("joint_yaw", Codec.FLOAT).orElse(0.0F);
         this.jointRoll = view.read("joint_roll", Codec.FLOAT).orElse(0.0F);
@@ -124,15 +124,15 @@ public class SkeletalBodyPartBlockEntity extends BodyPartBlockEntity implements 
     }
 
     @Override
-    protected void writeData(WriteView view) {
-        super.writeData(view);
-        view.put("part", Codec.STRING, part.id());
-        view.put("parent_part", Codec.STRING, part.parentId() == null ? "" : part.parentId());
-        view.put("joint_pitch", Codec.FLOAT, jointPitch);
-        view.put("joint_yaw", Codec.FLOAT, jointYaw);
-        view.put("joint_roll", Codec.FLOAT, jointRoll);
-        view.put("bend_pitch", Codec.FLOAT, bendPitch);
-        view.put("bend_yaw", Codec.FLOAT, bendYaw);
-        view.put("bend_roll", Codec.FLOAT, bendRoll);
+    protected void saveAdditional(ValueOutput view) {
+        super.saveAdditional(view);
+        view.store("part", Codec.STRING, part.id());
+        view.store("parent_part", Codec.STRING, part.parentId() == null ? "" : part.parentId());
+        view.store("joint_pitch", Codec.FLOAT, jointPitch);
+        view.store("joint_yaw", Codec.FLOAT, jointYaw);
+        view.store("joint_roll", Codec.FLOAT, jointRoll);
+        view.store("bend_pitch", Codec.FLOAT, bendPitch);
+        view.store("bend_yaw", Codec.FLOAT, bendYaw);
+        view.store("bend_roll", Codec.FLOAT, bendRoll);
     }
 }

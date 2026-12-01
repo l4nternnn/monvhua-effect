@@ -1,24 +1,26 @@
 package com.kuilunfuzhe.monvhua.features.forensics.physics;
 
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import java.util.*;
 
 /** Server-thread-only capture. Order and coordinates are stable for equality-based invalidation. */
 public final class CorpseTerrainSnapshot {
     private CorpseTerrainSnapshot() {}
-    public static List<CorpsePhysicsBridge.Box> capture(ServerWorld world,Vec3d origin) {
+    public static List<CorpsePhysicsBridge.Box> capture(ServerLevel world,Vec3 origin) {
         long start=System.nanoTime();
         try{return captureBoxes(world,origin);}finally{CorpsePhysicsDiagnostics.terrainCapture(System.nanoTime()-start);}
     }
-    private static List<CorpsePhysicsBridge.Box> captureBoxes(ServerWorld world,Vec3d origin){
+    private static List<CorpsePhysicsBridge.Box> captureBoxes(ServerLevel world,Vec3 origin){
         var result=new ArrayList<CorpsePhysicsBridge.Box>();
-        for(BlockPos pos:BlockPos.iterate(BlockPos.ofFloored(origin.add(-4,-4,-4)),BlockPos.ofFloored(origin.add(4,6,4)))) {
-            if(!world.isChunkLoaded(pos))throw new IllegalArgumentException("采样区域区块尚未加载");
+        for(BlockPos pos:BlockPos.betweenClosed(BlockPos.containing(origin.add(-4,-4,-4)),BlockPos.containing(origin.add(4,6,4)))) {
+            if(!world.hasChunkAt(pos))throw new IllegalArgumentException("采样区域区块尚未加载");
             var state=world.getBlockState(pos);
             if(!state.getFluidState().isEmpty())throw new IllegalArgumentException("初版不支持采样区域内液体");
-            for(Box local:state.getCollisionShape(world,pos).getBoundingBoxes()) {
-                Box b=local.offset(pos).offset(origin.negate());
+            for(AABB local:state.getCollisionShape(world,pos).toAabbs()) {
+                AABB b=local.move(pos).move(origin.reverse());
                 float x0=(float)Math.max(-4,b.minX),y0=(float)Math.max(-4,b.minY),z0=(float)Math.max(-4,b.minZ);
                 float x1=(float)Math.min(4,b.maxX),y1=(float)Math.min(6,b.maxY),z1=(float)Math.min(4,b.maxZ);
                 if(x1<=x0||y1<=y0||z1<=z0)continue;

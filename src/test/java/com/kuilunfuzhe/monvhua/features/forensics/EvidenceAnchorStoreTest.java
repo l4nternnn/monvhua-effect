@@ -28,9 +28,9 @@ class EvidenceAnchorStoreTest {
     @Test void invalidCoordinatesAndUnsupportedSchemaFailClosed(){
         var id=UUID.randomUUID();var owner=UUID.randomUUID();var data=anchor(id,owner).nbt();data.putDouble("x",Double.NaN);
         assertThrows(IllegalArgumentException.class,()->EvidenceAnchorStore.Anchor.read(data));
-        var invalid=new NbtCompound();invalid.putInt("schema",9);
+        var invalid=new CompoundTag();invalid.putInt("schema",9);
         assertThrows(IllegalStateException.class,()->EvidenceAnchorStore.CODEC.parse(NbtOps.INSTANCE,invalid).getOrThrow());
-        var root=new NbtCompound();root.putInt("schema",1);var entries=new NbtList();entries.add(data);entries.add(anchor(id,owner).nbt());root.put("anchors",entries);
+        var root=new CompoundTag();root.putInt("schema",1);var entries=new ListTag();entries.add(data);entries.add(anchor(id,owner).nbt());root.put("anchors",entries);
         var restored=EvidenceAnchorStore.CODEC.parse(NbtOps.INSTANCE,root).getOrThrow();assertEquals(1,restored.owned(owner).size());
     }
     @Test void comparisonBoardPlacementPersistsAndOldAnchorsStillOpenCorpseView(){

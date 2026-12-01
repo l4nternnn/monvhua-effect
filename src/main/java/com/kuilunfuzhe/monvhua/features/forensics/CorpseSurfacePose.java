@@ -1,6 +1,6 @@
 package com.kuilunfuzhe.monvhua.features.forensics;
 
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.CompoundTag;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -9,7 +9,7 @@ import org.joml.Vector3f;
 public final class CorpseSurfacePose {
     private CorpseSurfacePose() {}
 
-    public static Matrix4f transform(WoundGeometry.Surface surface, NbtCompound data) {
+    public static Matrix4f transform(WoundGeometry.Surface surface, CompoundTag data) {
         var rigid=CorpsePoseRecord.read(data);
         if(rigid.isPresent()) return rigid.get().modelMatrices().get(surface.part());
         String part = surface.part();
@@ -30,7 +30,7 @@ public final class CorpseSurfacePose {
             rotation.add(torsoPose).add(torsoBend);
         }
         if (!part.equals("torso")) rotation.add(angles(data, "pose_" + part + "_"));
-        float scale = Math.max(.1f, data.getFloat("pose_" + part + "_scale", 1));
+        float scale = Math.max(.1f, data.getFloatOr("pose_" + part + "_scale", 1));
         Matrix4f result = new Matrix4f().translate(origin.div(16)).rotate(rotation(rotation)).scale(scale);
         if (surface.name().endsWith("lower")) {
             float pivotY = arm ? 4 : 6;
@@ -40,9 +40,9 @@ public final class CorpseSurfacePose {
         return result.translate(-original.x / 16, -original.y / 16, -original.z / 16);
     }
 
-    private static Vector3f angles(NbtCompound data, String prefix) {
-        return new Vector3f(rad(data.getFloat(prefix + "pitch", 0)), rad(data.getFloat(prefix + "yaw", 0)),
-                rad(data.getFloat(prefix + "roll", 0)));
+    private static Vector3f angles(CompoundTag data, String prefix) {
+        return new Vector3f(rad(data.getFloatOr(prefix + "pitch", 0)), rad(data.getFloatOr(prefix + "yaw", 0)),
+                rad(data.getFloatOr(prefix + "roll", 0)));
     }
     private static float rad(float degrees) { return (float)Math.toRadians(degrees); }
     private static Quaternionf rotation(Vector3f r) { return new Quaternionf().rotateZ(r.z).rotateY(r.y).rotateX(r.x); }

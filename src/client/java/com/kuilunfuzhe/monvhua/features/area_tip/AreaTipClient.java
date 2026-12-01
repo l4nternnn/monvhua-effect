@@ -10,11 +10,11 @@ import com.kuilunfuzhe.monvhua.network.SafeClientNetworking;
 import com.kuilunfuzhe.monvhua.network.area_tip.AreaTipPackets;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.text.Text;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
@@ -47,7 +47,7 @@ public final class AreaTipClient {
                     configRevision++;
                     TextAreaResourceSyncClient.requestMissingResources(backgrounds(config));
                     TextAreaHudClient.resetPlayback();
-                    if (context.client().currentScreen instanceof AreaTipConfigScreen screen) {
+                    if (context.client().screen instanceof AreaTipConfigScreen screen) {
                         screen.receiveConfig(config);
                     }
                     TextGroupEditFragment.receiveActiveConfig(config);
@@ -68,8 +68,8 @@ public final class AreaTipClient {
                 }));
     }
 
-    public static boolean isHoldingAreaTipStick(MinecraftClient client) {
-        return client.player != null && client.player.getMainHandStack().getItem() == AreaTipItems.AREA_TIP_STICK;
+    public static boolean isHoldingAreaTipStick(Minecraft client) {
+        return client.player != null && client.player.getMainHandItem().getItem() == AreaTipItems.AREA_TIP_STICK;
     }
 
     public static List<AreaView> areas() {
@@ -106,7 +106,7 @@ public final class AreaTipClient {
         return previewVisible;
     }
 
-    public static BlockPos previewCenter(MinecraftClient client) {
+    public static BlockPos previewCenter(Minecraft client) {
         return previewVisible ? targetBlock(client) : null;
     }
 
@@ -149,39 +149,39 @@ public final class AreaTipClient {
     }
 
     public static boolean placeCurrentGroupBounds(BlockPos min, BlockPos max) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client.player == null || min == null || max == null) {
             return false;
         }
         AreaTipConfig.GroupConfig group = currentGroup();
         if (group == null) {
-            client.player.sendMessage(Text.literal("\u00a7cNo area tip group configured"), true);
+            client.player.displayClientMessage(Component.literal("\u00a7cNo area tip group configured"), true);
             return false;
         }
         SafeClientNetworking.send(new AreaTipPackets.PlaceBoundsC2S(group.uuid(), min, max, group.color));
-        client.player.sendMessage(Text.literal("\u00a7ePlacing area tip from Axiom selection"), true);
+        client.player.displayClientMessage(Component.literal("\u00a7ePlacing area tip from Axiom selection"), true);
         return true;
     }
 
     public static boolean placeCurrentGroupSelection(List<BlockPos> blocks) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client.player == null || blocks == null || blocks.isEmpty()) {
             return false;
         }
         AreaTipConfig.GroupConfig group = currentGroup();
         if (group == null) {
-            client.player.sendMessage(Text.literal("\u00a7cNo area tip group configured"), true);
+            client.player.displayClientMessage(Component.literal("\u00a7cNo area tip group configured"), true);
             return false;
         }
         SafeClientNetworking.send(new AreaTipPackets.PlaceSelectionC2S(group.uuid(), blocks, group.color));
-        client.player.sendMessage(Text.literal("\u00a7eFilling " + blocks.size() + " Axiom selected block(s)"), true);
+        client.player.displayClientMessage(Component.literal("\u00a7eFilling " + blocks.size() + " Axiom selected block(s)"), true);
         return true;
     }
 
     public static boolean placeSelectionChunk(UUID batchId, UUID groupId, BlockPos min, BlockPos max,
                                               int chunkIndex, int totalChunks, int totalBlocks,
                                               List<BlockPos> blocks, int color) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client.player == null || batchId == null || groupId == null || min == null || max == null || blocks == null || blocks.isEmpty()) {
             return false;
         }
@@ -200,68 +200,68 @@ public final class AreaTipClient {
     }
 
     public static boolean deleteCurrentGroupBounds(BlockPos min, BlockPos max) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client.player == null || min == null || max == null) {
             return false;
         }
         AreaTipConfig.GroupConfig group = currentGroup();
         if (group == null) {
-            client.player.sendMessage(Text.literal("\u00a7cNo area tip group configured"), true);
+            client.player.displayClientMessage(Component.literal("\u00a7cNo area tip group configured"), true);
             return false;
         }
         SafeClientNetworking.send(new AreaTipPackets.DeleteBoundsC2S(group.uuid(), min, max));
-        client.player.sendMessage(Text.literal("\u00a7eDeleting area tip ranges in Axiom selection"), true);
+        client.player.displayClientMessage(Component.literal("\u00a7eDeleting area tip ranges in Axiom selection"), true);
         return true;
     }
 
     public static boolean deleteCurrentGroupSelection(List<BlockPos> blocks) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client.player == null || blocks == null || blocks.isEmpty()) {
             return false;
         }
         AreaTipConfig.GroupConfig group = currentGroup();
         if (group == null) {
-            client.player.sendMessage(Text.literal("\u00a7cNo area tip group configured"), true);
+            client.player.displayClientMessage(Component.literal("\u00a7cNo area tip group configured"), true);
             return false;
         }
         SafeClientNetworking.send(new AreaTipPackets.DeleteSelectionC2S(group.uuid(), blocks));
-        client.player.sendMessage(Text.literal("\u00a7eDeleting " + blocks.size() + " selected text block(s)"), true);
+        client.player.displayClientMessage(Component.literal("\u00a7eDeleting " + blocks.size() + " selected text block(s)"), true);
         return true;
     }
 
-    private static void tick(MinecraftClient client) {
+    private static void tick(Minecraft client) {
         if (client.player == null || !isHoldingAreaTipStick(client)) {
             previewVisible = false;
             resetKeys();
             return;
         }
-        if (client.currentScreen != null) {
+        if (client.screen != null) {
             resetKeys();
             return;
         }
 
-        boolean usePressed = client.options.useKey.isPressed();
-        boolean attackPressed = client.options.attackKey.isPressed();
+        boolean usePressed = client.options.keyUse.isDown();
+        boolean attackPressed = client.options.keyAttack.isDown();
         if (usePressed && !lastUsePressed) {
             handleUse(client);
-            client.options.useKey.setPressed(false);
+            client.options.keyUse.setDown(false);
         }
         if (attackPressed && !lastAttackPressed) {
             if (previewVisible) {
                 previewVisible = false;
-                client.player.sendMessage(Text.literal("\u00a7eArea tip preview cancelled"), true);
+                client.player.displayClientMessage(Component.literal("\u00a7eArea tip preview cancelled"), true);
             }
-            client.options.attackKey.setPressed(false);
+            client.options.keyAttack.setDown(false);
         }
         lastUsePressed = usePressed;
         lastAttackPressed = attackPressed;
     }
 
-    private static void handleUse(MinecraftClient client) {
+    private static void handleUse(Minecraft client) {
         if (client.player == null) {
             return;
         }
-        if (client.player.isSneaking()) {
+        if (client.player.isShiftKeyDown()) {
             requestSync();
             client.setScreen(new AreaTipConfigScreen());
             return;
@@ -273,12 +273,12 @@ public final class AreaTipClient {
         }
         AreaTipConfig.GroupConfig group = currentGroup();
         if (group == null) {
-            client.player.sendMessage(Text.literal("\u00a7cNo area tip group configured"), true);
+            client.player.displayClientMessage(Component.literal("\u00a7cNo area tip group configured"), true);
             return;
         }
         if (!previewVisible) {
             previewVisible = true;
-            client.player.sendMessage(Text.literal("\u00a7eArea tip preview"), true);
+            client.player.displayClientMessage(Component.literal("\u00a7eArea tip preview"), true);
             return;
         }
         GravityAreaSpec spec = group.spec();
@@ -294,13 +294,13 @@ public final class AreaTipClient {
         ));
     }
 
-    private static BlockPos targetBlock(MinecraftClient client) {
+    private static BlockPos targetBlock(Minecraft client) {
         if (client.player == null) {
             return null;
         }
-        HitResult hit = client.player.raycast(PREVIEW_REACH, 0.0F, false);
+        HitResult hit = client.player.pick(PREVIEW_REACH, 0.0F, false);
         if (hit instanceof BlockHitResult blockHit && hit.getType() == HitResult.Type.BLOCK) {
-            return blockHit.getBlockPos().toImmutable();
+            return blockHit.getBlockPos().immutable();
         }
         return null;
     }
@@ -317,7 +317,7 @@ public final class AreaTipClient {
     public record AreaView(UUID id, UUID groupId, BlockPos center, GravityAreaSpec spec, int color,
                            BlockPos min, BlockPos max, List<BlockPos> blocks) {
         public AreaView {
-            center = center == null ? BlockPos.ORIGIN : center.toImmutable();
+            center = center == null ? BlockPos.ZERO : center.immutable();
             spec = spec == null ? new GravityAreaSpec(GravityAreaSpec.Shape.BOX, GravityAreaSpec.Half.FULL, 1, 1, 1) : spec;
             blocks = sanitizeBlocks(blocks);
             if (min != null && max != null) {
@@ -331,8 +331,8 @@ public final class AreaTipClient {
                         Math.max(min.getY(), max.getY()),
                         Math.max(min.getZ(), max.getZ())
                 );
-                min = fixedMin.toImmutable();
-                max = fixedMax.toImmutable();
+                min = fixedMin.immutable();
+                max = fixedMax.immutable();
             } else {
                 min = null;
                 max = null;
@@ -445,7 +445,7 @@ public final class AreaTipClient {
                 if (block == null) {
                     continue;
                 }
-                sanitized.add(block.toImmutable());
+                sanitized.add(block.immutable());
                 if (sanitized.size() >= GravityAreaSpec.MAX_RENDER_BLOCKS) {
                     break;
                 }

@@ -1,10 +1,10 @@
 package com.kuilunfuzhe.monvhua.network.secret;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
 public final class SecretPackets {
     private SecretPackets() {}
@@ -18,13 +18,13 @@ public final class SecretPackets {
         UpdateConfigC2S.register();
     }
 
-    public record RequestConfigC2S() implements CustomPayload {
-        public static final Id<RequestConfigC2S> ID = new Id<>(Identifier.of("monvhua", "request_secret_config"));
-        public static final PacketCodec<RegistryByteBuf, RequestConfigC2S> CODEC = PacketCodec.unit(new RequestConfigC2S());
+    public record RequestConfigC2S() implements CustomPacketPayload {
+        public static final Type<RequestConfigC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "request_secret_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RequestConfigC2S> CODEC = StreamCodec.unit(new RequestConfigC2S());
         private static boolean registered = false;
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -36,21 +36,21 @@ public final class SecretPackets {
         }
     }
 
-    public record ConfigS2C(String json) implements CustomPayload {
-        public static final Id<ConfigS2C> ID = new Id<>(Identifier.of("monvhua", "secret_config"));
-        public static final PacketCodec<RegistryByteBuf, ConfigS2C> CODEC = PacketCodec.of(ConfigS2C::write, ConfigS2C::new);
+    public record ConfigS2C(String json) implements CustomPacketPayload {
+        public static final Type<ConfigS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "secret_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ConfigS2C> CODEC = StreamCodec.ofMember(ConfigS2C::write, ConfigS2C::new);
         private static boolean registered = false;
 
-        private ConfigS2C(RegistryByteBuf buf) {
-            this(buf.readString());
+        private ConfigS2C(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(json);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(json);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -62,21 +62,21 @@ public final class SecretPackets {
         }
     }
 
-    public record UpdateConfigC2S(String json) implements CustomPayload {
-        public static final Id<UpdateConfigC2S> ID = new Id<>(Identifier.of("monvhua", "update_secret_config"));
-        public static final PacketCodec<RegistryByteBuf, UpdateConfigC2S> CODEC = PacketCodec.of(UpdateConfigC2S::write, UpdateConfigC2S::new);
+    public record UpdateConfigC2S(String json) implements CustomPacketPayload {
+        public static final Type<UpdateConfigC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "update_secret_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, UpdateConfigC2S> CODEC = StreamCodec.ofMember(UpdateConfigC2S::write, UpdateConfigC2S::new);
         private static boolean registered = false;
 
-        private UpdateConfigC2S(RegistryByteBuf buf) {
-            this(buf.readString());
+        private UpdateConfigC2S(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(json);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(json);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 

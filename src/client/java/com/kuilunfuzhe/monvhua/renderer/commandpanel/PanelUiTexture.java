@@ -2,17 +2,17 @@ package com.kuilunfuzhe.monvhua.renderer.commandpanel;
 
 import com.google.gson.*;
 import com.kuilunfuzhe.monvhua.network.commandpanel.PanelStatusS2C;
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.resource.ResourceType;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.resources.ResourceManager;
 import org.joml.Matrix4f;
 import java.awt.*;
 import java.awt.image.BufferedImage;
@@ -23,17 +23,17 @@ import java.util.function.Predicate;
 
 /** CPU offscreen canvas; all text remains data-driven, never baked into assets. */
 public final class PanelUiTexture {
-    private static final Identifier FIXED_ID = Identifier.of("monvhua", "dynamic/command_panel_fixed");
-    private static final Identifier ROLE_ID = Identifier.of("monvhua", "dynamic/command_panel_role");
-    private static final Identifier MC_NAME_ID = Identifier.of("monvhua", "dynamic/command_panel_mc_name");
-    private static final Identifier MAGIC_ID = Identifier.of("monvhua", "dynamic/command_panel_magic");
-    private static final Identifier HEALTH_ID = Identifier.of("monvhua", "dynamic/command_panel_health");
-    private static final Identifier DEATH_ID = PanelUiResources.id("death.png");
+    private static final ResourceLocation FIXED_ID = ResourceLocation.fromNamespaceAndPath("monvhua", "dynamic/command_panel_fixed");
+    private static final ResourceLocation ROLE_ID = ResourceLocation.fromNamespaceAndPath("monvhua", "dynamic/command_panel_role");
+    private static final ResourceLocation MC_NAME_ID = ResourceLocation.fromNamespaceAndPath("monvhua", "dynamic/command_panel_mc_name");
+    private static final ResourceLocation MAGIC_ID = ResourceLocation.fromNamespaceAndPath("monvhua", "dynamic/command_panel_magic");
+    private static final ResourceLocation HEALTH_ID = ResourceLocation.fromNamespaceAndPath("monvhua", "dynamic/command_panel_health");
+    private static final ResourceLocation DEATH_ID = PanelUiResources.id("death.png");
     private static final String ROLE_NAME_KEY = "\u89d2\u8272\u540d\u5b57";
     private static final String MC_NAME_KEY = "MC\u540d\u5b57";
     private static final String MAGIC_VALUE_KEY = "\u9b54\u5973\u5316\u6570\u503c";
     private static PanelStatusS2C status;
-    private static NativeImageBackedTexture fixedTexture, roleTexture, mcNameTexture, magicTexture, healthTexture;
+    private static DynamicTexture fixedTexture, roleTexture, mcNameTexture, magicTexture, healthTexture;
     private static int generation = -1, animationFrame = -1;
     private static long flashUntil;
     private static float previousHealth;
@@ -44,9 +44,9 @@ public final class PanelUiTexture {
     private static int pendingRequest = -1;
 
     static void initialize() {
-        ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {
-            public Identifier getFabricId() { return Identifier.of("monvhua","panel_ui_layout"); }
-            public void reload(ResourceManager manager) {
+        ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {
+            public ResourceLocation getFabricId() { return ResourceLocation.fromNamespaceAndPath("monvhua","panel_ui_layout"); }
+            public void onResourceManagerReload(ResourceManager manager) {
                 int before = PanelUiResources.generation;
                 PanelUiResources.reload(manager);
                 if (before != PanelUiResources.generation) markAllDirty();
@@ -108,7 +108,7 @@ public final class PanelUiTexture {
 
     /** Rebuilds the panel resource snapshot for a player targeted by the server command. */
     public static void reloadForCommand() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client.getResourceManager() != null) {
             PanelUiResources.reload(client.getResourceManager());
             markAllDirty();
@@ -146,12 +146,12 @@ public final class PanelUiTexture {
         }
     }
 
-    private static void destroyTextures(MinecraftClient client) {
-        client.getTextureManager().destroyTexture(FIXED_ID);
-        client.getTextureManager().destroyTexture(ROLE_ID);
-        client.getTextureManager().destroyTexture(MC_NAME_ID);
-        client.getTextureManager().destroyTexture(MAGIC_ID);
-        client.getTextureManager().destroyTexture(HEALTH_ID);
+    private static void destroyTextures(Minecraft client) {
+        client.getTextureManager().release(FIXED_ID);
+        client.getTextureManager().release(ROLE_ID);
+        client.getTextureManager().release(MC_NAME_ID);
+        client.getTextureManager().release(MAGIC_ID);
+        client.getTextureManager().release(HEALTH_ID);
         fixedTexture = null;
         roleTexture = null;
         mcNameTexture = null;
@@ -197,7 +197,7 @@ public final class PanelUiTexture {
         return new Bounds(minX, minY, Math.max(1, maxX - minX), Math.max(1, maxY - minY));
     }
 
-    private static void ensureTextures(MinecraftClient client, PanelUiResources.Snapshot resources, long now) {
+    private static void ensureTextures(Minecraft client, PanelUiResources.Snapshot resources, long now) {
         if (generation != PanelUiResources.generation) {
             generation = PanelUiResources.generation;
             markAllDirty();
@@ -307,22 +307,22 @@ public final class PanelUiTexture {
         return status == null || !status.hasTarget() || !status.hasScore() ? "--" : Integer.toString(status.score());
     }
 
-    private static NativeImageBackedTexture upload(MinecraftClient client, Identifier id,
-                                                    NativeImageBackedTexture current, BufferedImage image) {
+    private static DynamicTexture upload(Minecraft client, ResourceLocation id,
+                                                    DynamicTexture current, BufferedImage image) {
         int width = image.getWidth(), height = image.getHeight();
-        if (current == null || current.getImage().getWidth() != width || current.getImage().getHeight() != height) {
-            if (current != null) client.getTextureManager().destroyTexture(id);
-            current = new NativeImageBackedTexture(() -> "Command panel UI layer", new NativeImage(width, height, false));
-            client.getTextureManager().registerTexture(id, current);
+        if (current == null || current.getPixels().getWidth() != width || current.getPixels().getHeight() != height) {
+            if (current != null) client.getTextureManager().release(id);
+            current = new DynamicTexture(() -> "Command panel UI layer", new NativeImage(width, height, false));
+            client.getTextureManager().register(id, current);
         }
-        NativeImage pixels = current.getImage();
-        for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) pixels.setColorArgb(x, y, image.getRGB(x, y));
+        NativeImage pixels = current.getPixels();
+        for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) pixels.setPixel(x, y, image.getRGB(x, y));
         current.upload();
         return current;
     }
 
-    private static void drawPart(net.minecraft.client.util.math.MatrixStack matrices,
-                                 net.minecraft.client.render.VertexConsumerProvider vertices, Identifier id,
+    private static void drawPart(com.mojang.blaze3d.vertex.PoseStack matrices,
+                                 net.minecraft.client.renderer.MultiBufferSource vertices, ResourceLocation id,
                                  Bounds bounds, PanelUiResources.Snapshot resources, int light, int overlay) {
         float panelX0 = -5.0f / 16.0f, panelX1 = 5.0f / 16.0f;
         float panelZ0 = -3.2f / 16.0f, panelZ1 = 3.2f / 16.0f;
@@ -335,13 +335,13 @@ public final class PanelUiTexture {
         float z0 = panelZ0 + (float) (resources.height() - bounds.y() - bounds.height()) / resources.height() * (panelZ1 - panelZ0);
         float z1 = panelZ0 + (float) (resources.height() - bounds.y()) / resources.height() * (panelZ1 - panelZ0);
         float y = (id.equals(FIXED_ID) ? 1.015f : id.equals(DEATH_ID) ? 1.017f : 1.016f) / 16.0f;
-        Matrix4f matrix = matrices.peek().getPositionMatrix();
-        VertexConsumer buffer = vertices.getBuffer(net.minecraft.client.render.RenderLayer.getEntityTranslucent(id));
+        Matrix4f matrix = matrices.last().pose();
+        VertexConsumer buffer = vertices.getBuffer(net.minecraft.client.renderer.RenderType.entityTranslucent(id));
         int fullBright = 0xF000F0;
-        buffer.vertex(matrix, x0, y, z0).color(255, 255, 255, 255).texture(1, 1).overlay(overlay).light(fullBright).normal(matrices.peek(), 0, 1, 0);
-        buffer.vertex(matrix, x1, y, z0).color(255, 255, 255, 255).texture(0, 1).overlay(overlay).light(fullBright).normal(matrices.peek(), 0, 1, 0);
-        buffer.vertex(matrix, x1, y, z1).color(255, 255, 255, 255).texture(0, 0).overlay(overlay).light(fullBright).normal(matrices.peek(), 0, 1, 0);
-        buffer.vertex(matrix, x0, y, z1).color(255, 255, 255, 255).texture(1, 0).overlay(overlay).light(fullBright).normal(matrices.peek(), 0, 1, 0);
+        buffer.addVertex(matrix, x0, y, z0).setColor(255, 255, 255, 255).setUv(1, 1).setOverlay(overlay).setLight(fullBright).setNormal(matrices.last(), 0, 1, 0);
+        buffer.addVertex(matrix, x1, y, z0).setColor(255, 255, 255, 255).setUv(0, 1).setOverlay(overlay).setLight(fullBright).setNormal(matrices.last(), 0, 1, 0);
+        buffer.addVertex(matrix, x1, y, z1).setColor(255, 255, 255, 255).setUv(0, 0).setOverlay(overlay).setLight(fullBright).setNormal(matrices.last(), 0, 1, 0);
+        buffer.addVertex(matrix, x0, y, z1).setColor(255, 255, 255, 255).setUv(1, 0).setOverlay(overlay).setLight(fullBright).setNormal(matrices.last(), 0, 1, 0);
     }
 
     public static void acceptSelection(long session, int request, boolean accepted, String role, String uuid) {
@@ -370,9 +370,9 @@ public final class PanelUiTexture {
         markDynamicDirty();
     }
 
-    public static void render(net.minecraft.client.util.math.MatrixStack matrices,
-                              net.minecraft.client.render.VertexConsumerProvider vertices, int light, int overlay) {
-        MinecraftClient client = MinecraftClient.getInstance();
+    public static void render(com.mojang.blaze3d.vertex.PoseStack matrices,
+                              net.minecraft.client.renderer.MultiBufferSource vertices, int light, int overlay) {
+        Minecraft client = Minecraft.getInstance();
         PanelUiResources.Snapshot resources = PanelUiResources.current;
         clearStaleStatus();
         long now = System.currentTimeMillis();
@@ -394,8 +394,8 @@ public final class PanelUiTexture {
         }
     }
 
-    static Identifier get() {
-        ensureTextures(MinecraftClient.getInstance(), PanelUiResources.current, System.currentTimeMillis());
+    static ResourceLocation get() {
+        ensureTextures(Minecraft.getInstance(), PanelUiResources.current, System.currentTimeMillis());
         return FIXED_ID;
     }
 
@@ -423,10 +423,10 @@ public final class PanelUiTexture {
 
     private static BufferedImage portrait(PanelUiResources.Snapshot resources, String role) {
         if (role == null || role.isBlank()) return null;
-        Identifier exact = Identifier.tryParse("monvhua", PanelUiResources.BASE + "charactor/" + role + ".png");
+        ResourceLocation exact = ResourceLocation.tryBuild("monvhua", PanelUiResources.BASE + "charactor/" + role + ".png");
         BufferedImage image = exact == null ? null : resources.images().get(exact);
         if (image != null) return image;
-        Identifier lower = Identifier.tryParse("monvhua", PanelUiResources.BASE + "charactor/" + role.toLowerCase(Locale.ROOT) + ".png");
+        ResourceLocation lower = ResourceLocation.tryBuild("monvhua", PanelUiResources.BASE + "charactor/" + role.toLowerCase(Locale.ROOT) + ".png");
         image = lower == null ? null : resources.images().get(lower);
         if (image != null) return image;
         String expected = (PanelUiResources.BASE + "charactor/" + role + ".png").toLowerCase(Locale.ROOT);
@@ -503,7 +503,7 @@ public final class PanelUiTexture {
     }
     private static void sprite(Graphics2D g, PanelUiResources.Snapshot resources, String name, int x, int y, int size) {
         if (name.endsWith("_")) name=name.substring(0,name.length()-1);
-        BufferedImage image=resources.images().get(Identifier.of("minecraft","textures/gui/sprites/hud/heart/"+name+".png"));
+        BufferedImage image=resources.images().get(ResourceLocation.fromNamespaceAndPath("minecraft","textures/gui/sprites/hud/heart/"+name+".png"));
         if (image!=null) g.drawImage(image,x,y,size,size,null);
     }
     private PanelUiTexture() {}

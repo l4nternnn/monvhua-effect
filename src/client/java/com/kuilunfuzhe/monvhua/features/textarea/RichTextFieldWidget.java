@@ -1,20 +1,20 @@
 package com.kuilunfuzhe.monvhua.features.textarea;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.narration.NarrationMessageBuilder;
-import net.minecraft.client.gui.widget.ClickableWidget;
-import net.minecraft.text.Text;
-import net.minecraft.util.StringHelper;
-import net.minecraft.util.math.MathHelper;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
+import net.minecraft.util.StringUtil;
 
-public class RichTextFieldWidget extends ClickableWidget {
+public class RichTextFieldWidget extends AbstractWidget {
     private static final int BACKGROUND = 0xFF000000;
     private static final int BORDER = 0xFFA0A0A0;
     private static final int BORDER_FOCUSED = 0xFFFFFFFF;
@@ -22,7 +22,7 @@ public class RichTextFieldWidget extends ClickableWidget {
     private static final int SELECTION_BORDER = 0xCC49D7FF;
     private static final int CURSOR = 0xFFD8D8D8;
 
-    private final TextRenderer textRenderer;
+    private final Font textRenderer;
     private String text = "";
     private int maxLength = 32;
     private int cursor;
@@ -33,7 +33,7 @@ public class RichTextFieldWidget extends ClickableWidget {
     };
     private Predicate<String> textPredicate = value -> true;
 
-    public RichTextFieldWidget(TextRenderer textRenderer, int x, int y, int width, int height, Text message) {
+    public RichTextFieldWidget(Font textRenderer, int x, int y, int width, int height, Component message) {
         super(x, y, width, height, message);
         this.textRenderer = textRenderer;
     }
@@ -63,8 +63,8 @@ public class RichTextFieldWidget extends ClickableWidget {
             return;
         }
         text = next;
-        cursor = MathHelper.clamp(cursor, 0, text.length());
-        selectionEnd = MathHelper.clamp(selectionEnd, 0, text.length());
+        cursor = Mth.clamp(cursor, 0, text.length());
+        selectionEnd = Mth.clamp(selectionEnd, 0, text.length());
         updateFirstCharacterIndex(cursor);
         changedListener.accept(text);
     }
@@ -94,13 +94,13 @@ public class RichTextFieldWidget extends ClickableWidget {
     }
 
     public void setSelection(int start, int end) {
-        cursor = MathHelper.clamp(start, 0, text.length());
-        selectionEnd = MathHelper.clamp(end, 0, text.length());
+        cursor = Mth.clamp(start, 0, text.length());
+        selectionEnd = Mth.clamp(end, 0, text.length());
         updateFirstCharacterIndex(selectionEnd);
     }
 
     public void setCursor(int cursor, boolean shiftDown) {
-        this.cursor = MathHelper.clamp(cursor, 0, text.length());
+        this.cursor = Mth.clamp(cursor, 0, text.length());
         if (!shiftDown) {
             selectionEnd = this.cursor;
         }
@@ -157,7 +157,7 @@ public class RichTextFieldWidget extends ClickableWidget {
             return true;
         }
         if (Screen.isPaste(keyCode)) {
-            write(MinecraftClient.getInstance().keyboard.getClipboard());
+            write(Minecraft.getInstance().keyboardHandler.getClipboard());
             return true;
         }
         boolean shift = Screen.hasShiftDown();
@@ -192,7 +192,7 @@ public class RichTextFieldWidget extends ClickableWidget {
 
     @Override
     public boolean charTyped(char chr, int modifiers) {
-        if (!isFocused() || !StringHelper.isValidChar(chr)) {
+        if (!isFocused() || !StringUtil.isAllowedChatCharacter(chr)) {
             return false;
         }
         write(Character.toString(chr));
@@ -200,36 +200,36 @@ public class RichTextFieldWidget extends ClickableWidget {
     }
 
     @Override
-    protected void renderWidget(DrawContext context, int mouseX, int mouseY, float delta) {
+    protected void renderWidget(GuiGraphics context, int mouseX, int mouseY, float delta) {
         context.fill(getX(), getY(), getX() + width, getY() + height, BACKGROUND);
         int border = isFocused() ? BORDER_FOCUSED : BORDER;
-        context.drawBorder(getX(), getY(), width, height, border);
+        context.renderOutline(getX(), getY(), width, height, border);
 
         String visibleText = visibleText();
         int textX = textX();
-        int textY = getY() + (height - textRenderer.fontHeight) / 2;
+        int textY = getY() + (height - textRenderer.lineHeight) / 2;
         renderSelection(context, textX, textY);
-        context.drawText(textRenderer, visibleText, textX, textY, 0xFFE0E0E0, false);
+        context.drawString(textRenderer, visibleText, textX, textY, 0xFFE0E0E0, false);
         renderCursor(context, textX, textY);
     }
 
-    private void renderSelection(DrawContext context, int textX, int textY) {
+    private void renderSelection(GuiGraphics context, int textX, int textY) {
         if (!hasSelection()) {
             return;
         }
         int visibleEnd = firstCharacterIndex + visibleText().length();
-        int start = MathHelper.clamp(selectionStart(), firstCharacterIndex, visibleEnd);
-        int end = MathHelper.clamp(selectionStop(), firstCharacterIndex, visibleEnd);
+        int start = Mth.clamp(selectionStart(), firstCharacterIndex, visibleEnd);
+        int end = Mth.clamp(selectionStop(), firstCharacterIndex, visibleEnd);
         if (end <= start) {
             return;
         }
-        int x1 = textX + textRenderer.getWidth(text.substring(firstCharacterIndex, start));
-        int x2 = textX + textRenderer.getWidth(text.substring(firstCharacterIndex, end));
+        int x1 = textX + textRenderer.width(text.substring(firstCharacterIndex, start));
+        int x2 = textX + textRenderer.width(text.substring(firstCharacterIndex, end));
         context.fill(x1, getY() + 2, x2, getY() + height - 2, SELECTION);
-        context.drawBorder(x1, getY() + 2, x2 - x1, height - 4, SELECTION_BORDER);
+        context.renderOutline(x1, getY() + 2, x2 - x1, height - 4, SELECTION_BORDER);
     }
 
-    private void renderCursor(DrawContext context, int textX, int textY) {
+    private void renderCursor(GuiGraphics context, int textX, int textY) {
         if (!isFocused() || (System.currentTimeMillis() / 300L) % 2L != 0L) {
             return;
         }
@@ -237,15 +237,15 @@ public class RichTextFieldWidget extends ClickableWidget {
         if (cursor < firstCharacterIndex || cursor > visibleEnd) {
             return;
         }
-        int x = textX + textRenderer.getWidth(text.substring(firstCharacterIndex, cursor));
-        context.fill(x, textY - 1, x + 1, textY + textRenderer.fontHeight + 1, CURSOR);
+        int x = textX + textRenderer.width(text.substring(firstCharacterIndex, cursor));
+        context.fill(x, textY - 1, x + 1, textY + textRenderer.lineHeight + 1, CURSOR);
     }
 
     private void copySelection() {
         if (!hasSelection()) {
             return;
         }
-        MinecraftClient.getInstance().keyboard.setClipboard(text.substring(selectionStart(), selectionStop()));
+        Minecraft.getInstance().keyboardHandler.setClipboard(text.substring(selectionStart(), selectionStop()));
     }
 
     private void erase(int direction) {
@@ -253,12 +253,12 @@ public class RichTextFieldWidget extends ClickableWidget {
             write("");
             return;
         }
-        int target = MathHelper.clamp(cursor + direction, 0, text.length());
+        int target = Mth.clamp(cursor + direction, 0, text.length());
         replaceRange(Math.min(cursor, target), Math.max(cursor, target), "");
     }
 
     private void write(String value) {
-        String cleaned = StringHelper.stripInvalidChars(value == null ? "" : value);
+        String cleaned = StringUtil.filterText(value == null ? "" : value);
         int available = maxLength - text.length() + (selectionStop() - selectionStart());
         if (cleaned.length() > available) {
             cleaned = cleaned.substring(0, Math.max(0, available));
@@ -279,10 +279,10 @@ public class RichTextFieldWidget extends ClickableWidget {
     }
 
     private int characterIndexAt(double mouseX) {
-        int localX = MathHelper.clamp((int) mouseX - textX(), 0, getInnerWidth());
+        int localX = Mth.clamp((int) mouseX - textX(), 0, getInnerWidth());
         String visibleText = visibleText();
-        String trimmed = textRenderer.trimToWidth(visibleText, localX);
-        return MathHelper.clamp(firstCharacterIndex + trimmed.length(), 0, text.length());
+        String trimmed = textRenderer.plainSubstrByWidth(visibleText, localX);
+        return Mth.clamp(firstCharacterIndex + trimmed.length(), 0, text.length());
     }
 
     private int wordSkipPosition(int direction) {
@@ -307,20 +307,20 @@ public class RichTextFieldWidget extends ClickableWidget {
     }
 
     private void updateFirstCharacterIndex(int index) {
-        index = MathHelper.clamp(index, 0, text.length());
+        index = Mth.clamp(index, 0, text.length());
         String beforeCursor = text.substring(firstCharacterIndex, index);
-        while (textRenderer.getWidth(beforeCursor) > getInnerWidth() && firstCharacterIndex < index) {
+        while (textRenderer.width(beforeCursor) > getInnerWidth() && firstCharacterIndex < index) {
             firstCharacterIndex++;
             beforeCursor = text.substring(firstCharacterIndex, index);
         }
         if (index < firstCharacterIndex) {
             firstCharacterIndex = index;
         }
-        firstCharacterIndex = MathHelper.clamp(firstCharacterIndex, 0, text.length());
+        firstCharacterIndex = Mth.clamp(firstCharacterIndex, 0, text.length());
     }
 
     private String visibleText() {
-        return textRenderer.trimToWidth(text.substring(firstCharacterIndex), getInnerWidth());
+        return textRenderer.plainSubstrByWidth(text.substring(firstCharacterIndex), getInnerWidth());
     }
 
     public int getInnerWidth() {
@@ -332,7 +332,7 @@ public class RichTextFieldWidget extends ClickableWidget {
     }
 
     @Override
-    protected void appendClickableNarrations(NarrationMessageBuilder builder) {
-        appendDefaultNarrations(builder);
+    protected void updateWidgetNarration(NarrationElementOutput builder) {
+        defaultButtonNarrationText(builder);
     }
 }

@@ -1,14 +1,14 @@
 package com.kuilunfuzhe.monvhua.mixin;
 
 import com.kuilunfuzhe.monvhua.features.imitate.ImitateManager;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.ChatType;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.PlayerChatMessage;
+import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import com.kuilunfuzhe.monvhua.features.hold_hands.HoldHandsManager;
-import net.minecraft.network.message.MessageType;
-import net.minecraft.network.message.SignedMessage;
-import net.minecraft.network.packet.c2s.play.PlayerInputC2SPacket;
-import net.minecraft.server.network.ServerPlayNetworkHandler;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -16,46 +16,46 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.Inject;
 
-@Mixin(ServerPlayNetworkHandler.class)
+@Mixin(ServerGamePacketListenerImpl.class)
 public abstract class ServerPlayNetworkHandlerMixin {
 
     @Shadow
-    public ServerPlayerEntity player;
+    public ServerPlayer player;
 
-    @Inject(method = "onPlayerInput", at = @At("HEAD"))
-    private void monvhua$recordHoldHandsInput(PlayerInputC2SPacket packet, CallbackInfo ci) {
+    @Inject(method = "handlePlayerInput", at = @At("HEAD"))
+    private void monvhua$recordHoldHandsInput(ServerboundPlayerInputPacket packet, CallbackInfo ci) {
         HoldHandsManager.onInputReceived(player, packet.input());
     }
 
     @ModifyArg(
-            method = "handleDecoratedMessage",
+            method = "broadcastChatMessage",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/server/PlayerManager;broadcast(Lnet/minecraft/network/message/SignedMessage;Lnet/minecraft/server/network/ServerPlayerEntity;Lnet/minecraft/network/message/MessageType$Parameters;)V"
+                    target = "Lnet/minecraft/server/players/PlayerList;broadcastChatMessage(Lnet/minecraft/network/chat/PlayerChatMessage;Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/network/chat/ChatType$Bound;)V"
             ),
             index = 0
     )
-    private SignedMessage monvhua$decorateImitateMessage(SignedMessage message) {
+    private PlayerChatMessage monvhua$decorateImitateMessage(PlayerChatMessage message) {
         if (!ImitateManager.isImitating(player)) {
             return message;
         }
 
-        Text content = Text.empty()
-                .append(Text.literal("\n"))
-                .append(Text.literal(" └─ ").formatted(Formatting.GRAY))
-                .append(Text.literal(message.getSignedContent()));
+        Component content = Component.empty()
+                .append(Component.literal("\n"))
+                .append(Component.literal(" └─ ").withStyle(ChatFormatting.GRAY))
+                .append(Component.literal(message.signedContent()));
         return message.withUnsignedContent(content);
     }
 
     @ModifyArg(
-            method = "handleDecoratedMessage",
+            method = "broadcastChatMessage",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/server/PlayerManager;broadcast(Lnet/minecraft/network/message/SignedMessage;Lnet/minecraft/server/network/ServerPlayerEntity;Lnet/minecraft/network/message/MessageType$Parameters;)V"
+                    target = "Lnet/minecraft/server/players/PlayerList;broadcastChatMessage(Lnet/minecraft/network/chat/PlayerChatMessage;Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/network/chat/ChatType$Bound;)V"
             ),
             index = 2
     )
-    private MessageType.Parameters monvhua$decorateImitateName(MessageType.Parameters parameters) {
+    private ChatType.Bound monvhua$decorateImitateName(ChatType.Bound parameters) {
         if (!ImitateManager.isImitating(player)) {
             return parameters;
         }
@@ -65,6 +65,6 @@ public abstract class ServerPlayNetworkHandlerMixin {
             return parameters;
         }
 
-        return new MessageType.Parameters(parameters.type(), ImitateManager.getColoredRoleName(roleName), parameters.targetName());
+        return new ChatType.Bound(parameters.chatType(), ImitateManager.getColoredRoleName(roleName), parameters.targetName());
     }
 }

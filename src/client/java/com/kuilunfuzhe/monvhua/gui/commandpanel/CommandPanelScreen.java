@@ -1,12 +1,12 @@
 package com.kuilunfuzhe.monvhua.gui.commandpanel;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 import com.kuilunfuzhe.monvhua.network.commandpanel.CommandPanelPackets;
 import java.util.*;
 import com.google.gson.Gson;
@@ -24,10 +24,10 @@ public final class CommandPanelScreen extends Screen {
     private static final Gson GSON = new Gson();
     private static final Type POPUP_TYPE = new TypeToken<List<Popup>>() {}.getType();
     private static final int CONFIG_VERSION = 3;
-    private final Map<Popup, ButtonWidget> popupButtons = new HashMap<>();
+    private final Map<Popup, Button> popupButtons = new HashMap<>();
     private final Deque<QueuedCommand> commandQueue = new ArrayDeque<>();
     private final List<Panel> panels = new ArrayList<>();
-    private final List<ButtonWidget> toolbarButtons = new ArrayList<>();
+    private final List<Button> toolbarButtons = new ArrayList<>();
     private List<Popup> popups = new ArrayList<>();
     private Panel activePanel;
     private boolean externalConfigChanged;
@@ -47,8 +47,8 @@ public final class CommandPanelScreen extends Screen {
     private static final int PAGE_ROW_HEIGHT = 24;
     private boolean dirty;
 
-    public static void receiveData(long revision, String json) { MinecraftClient c=MinecraftClient.getInstance(); if(c.currentScreen instanceof CommandPanelScreen s) try { s.loadDocument(json); s.revision = Math.max(s.revision, revision); s.captureFileStamp(); s.clearAndInit(); } catch(Exception ignored) {} }
-    public static void receivePermission(boolean value) { if (MinecraftClient.getInstance().currentScreen instanceof CommandPanelScreen screen) { screen.editable = value; screen.permissionReceived = true; screen.clearAndInit(); } }
+    public static void receiveData(long revision, String json) { Minecraft c=Minecraft.getInstance(); if(c.screen instanceof CommandPanelScreen s) try { s.loadDocument(json); s.revision = Math.max(s.revision, revision); s.captureFileStamp(); s.rebuildWidgets(); } catch(Exception ignored) {} }
+    public static void receivePermission(boolean value) { if (Minecraft.getInstance().screen instanceof CommandPanelScreen screen) { screen.editable = value; screen.permissionReceived = true; screen.rebuildWidgets(); } }
     private Popup selected;
     private Operation operation = Operation.NONE;
     private double grabX, grabY, downX, downY;
@@ -58,7 +58,7 @@ public final class CommandPanelScreen extends Screen {
     private long revision;
 
     public CommandPanelScreen() {
-        super(Text.translatable("item.monvhua.command_panel"));
+        super(Component.translatable("item.monvhua.command_panel"));
         loadLocal();
         if (panels.isEmpty()) {
             Panel panel = new Panel("面板 1");
@@ -68,7 +68,7 @@ public final class CommandPanelScreen extends Screen {
             dirty = true;
             save();
         }
-        if (MinecraftClient.getInstance().player != null) ClientPlayNetworking.send(new CommandPanelPackets.RequestC2S());
+        if (Minecraft.getInstance().player != null) ClientPlayNetworking.send(new CommandPanelPackets.RequestC2S());
     }
     private void loadLocal() {
         try {
@@ -134,7 +134,7 @@ public final class CommandPanelScreen extends Screen {
     }
 
     static Path configFile() {
-        return MinecraftClient.getInstance().runDirectory.toPath().resolve("config/monvhua_command_panel.json");
+        return Minecraft.getInstance().gameDirectory.toPath().resolve("config/monvhua_command_panel.json");
     }
 
 
@@ -143,14 +143,14 @@ public final class CommandPanelScreen extends Screen {
         toolbarButtons.clear();
         if (permissionReceived) {
             for (Popup popup : popups) {
-                ButtonWidget widget = ButtonWidget.builder(Text.literal(popup.name), b -> {
+                Button widget = Button.builder(Component.literal(popup.name), b -> {
                     if (!editable) startExecution(popup);
-                }).dimensions(screenX(popup.x), screenY(popup.y),
+                }).bounds(screenX(popup.x), screenY(popup.y),
                         Math.max(20, (int) Math.round(popup.width * scaleX())),
                         Math.max(20, (int) Math.round(popup.height * scaleY()))).build();
                 widget.active = true;
                 popupButtons.put(popup, widget);
-                addDrawableChild(widget);
+                addRenderableWidget(widget);
             }
         }
         boolean compactToolbar = width < 400;
@@ -183,11 +183,11 @@ public final class CommandPanelScreen extends Screen {
         pageListOffset = Math.max(0, Math.min(pageListOffset, panels.size() - visiblePageRows()));
     }
 
-    private ButtonWidget addToolbarButton(String label, int x, int buttonWidth, Runnable action) {
-        ButtonWidget button = ButtonWidget.builder(Text.literal(label), widget -> action.run())
-                .dimensions(x, 8, buttonWidth, 20).build();
+    private Button addToolbarButton(String label, int x, int buttonWidth, Runnable action) {
+        Button button = Button.builder(Component.literal(label), widget -> action.run())
+                .bounds(x, 8, buttonWidth, 20).build();
         toolbarButtons.add(button);
-        addDrawableChild(button);
+        addRenderableWidget(button);
         return button;
     }
 
@@ -200,7 +200,7 @@ public final class CommandPanelScreen extends Screen {
         select(popup);
         dirty = true;
         save();
-        clearAndInit();
+        rebuildWidgets();
     }
 
     private void createPanel() {
@@ -209,7 +209,7 @@ public final class CommandPanelScreen extends Screen {
         setActivePanel(panel);
         dirty = true;
         save();
-        clearAndInit();
+        rebuildWidgets();
     }
 
     private void requestDeletePanel() {
@@ -217,8 +217,8 @@ public final class CommandPanelScreen extends Screen {
             notifyPlayer("至少需要保留一个面板。");
             return;
         }
-        if (client != null) client.setScreen(new CommandPanelConfirmScreen(this,
-                Text.literal("删除面板"), Text.literal("确定删除“" + activePanel.name + "”及其中所有弹窗吗？"),
+        if (minecraft != null) minecraft.setScreen(new CommandPanelConfirmScreen(this,
+                Component.literal("删除面板"), Component.literal("确定删除“" + activePanel.name + "”及其中所有弹窗吗？"),
                 this::deleteActivePanel));
     }
 
@@ -230,7 +230,7 @@ public final class CommandPanelScreen extends Screen {
         setActivePanel(next);
         dirty = true;
         save();
-        clearAndInit();
+        rebuildWidgets();
     }
 
     private void changePanel(int direction) {
@@ -248,7 +248,7 @@ public final class CommandPanelScreen extends Screen {
         if (index >= pageListOffset + visiblePageRows()) pageListOffset = index - visiblePageRows() + 1;
         dirty = true;
         save();
-        clearAndInit();
+        rebuildWidgets();
     }
 
     void deletePopup(Popup popup) {
@@ -256,7 +256,7 @@ public final class CommandPanelScreen extends Screen {
         if (selected == popup) selected = null;
         dirty = true;
         save();
-        clearAndInit();
+        rebuildWidgets();
     }
 
     private void refreshFromDisk() {
@@ -270,7 +270,7 @@ public final class CommandPanelScreen extends Screen {
             dirty = false;
             externalConfigChanged = false;
             captureFileStamp();
-            clearAndInit();
+            rebuildWidgets();
             notifyPlayer("已重新载入命令面板配置。");
         } catch (Exception exception) {
             notifyPlayer("命令面板配置刷新失败：" + exception.getMessage());
@@ -278,7 +278,7 @@ public final class CommandPanelScreen extends Screen {
     }
 
     private void notifyPlayer(String message) {
-        if (client != null && client.player != null) client.player.sendMessage(Text.literal(message), false);
+        if (minecraft != null && minecraft.player != null) minecraft.player.displayClientMessage(Component.literal(message), false);
     }
 
     private void pollConfigFile() {
@@ -340,11 +340,11 @@ public final class CommandPanelScreen extends Screen {
         return super.mouseScrolled(x, y, horizontal, vertical);
     }
 
-    @Override public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    @Override public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
         context.fill(0, 0, width, height, 0xCC101014);
         context.fill(0, CONTENT_TOP, sidebarWidth(), height, 0xEE202028);
         context.fill(width - sidebarWidth(), CONTENT_TOP, width, height, 0xEE202028);
-        context.drawTextWithShadow(textRenderer, "页面  1–6", 6, CONTENT_TOP + 8, 0xFFFFFFFF);
+        context.drawString(font, "页面  1–6", 6, CONTENT_TOP + 8, 0xFFFFFFFF);
         for (int row = 0; row < visiblePageRows() && row + pageListOffset < panels.size(); row++) {
             int index = row + pageListOffset;
             int y = CONTENT_TOP + 26 + row * PAGE_ROW_HEIGHT;
@@ -352,13 +352,13 @@ public final class CommandPanelScreen extends Screen {
             boolean hover = mouseX >= 4 && mouseX < sidebarWidth() - 4 && mouseY >= y && mouseY < y + 22;
             context.fill(4, y, sidebarWidth() - 4, y + 22,
                     panel == activePanel ? 0xFF42648B : hover ? 0xFF383844 : 0xFF292932);
-            context.drawTextWithShadow(textRenderer, textRenderer.trimToWidth((index + 1) + ". " + panel.name,
+            context.drawString(font, font.plainSubstrByWidth((index + 1) + ". " + panel.name,
                     sidebarWidth() - 16), 8, y + 7, 0xFFFFFFFF);
         }
         context.enableScissor(contentLeft(), CONTENT_TOP, contentRight(), height);
-        for (ButtonWidget widget : popupButtons.values()) widget.render(context,
+        for (Button widget : popupButtons.values()) widget.render(context,
                 inContent(mouseX, mouseY) ? mouseX : -1, inContent(mouseX, mouseY) ? mouseY : -1, delta);
-        String visiblePageLabel = textRenderer.trimToWidth(pageLabel, Math.max(0, pageLabelWidth - 4));
+        String visiblePageLabel = font.plainSubstrByWidth(pageLabel, Math.max(0, pageLabelWidth - 4));
         for (Popup popup : popups) {
             int x = screenX(popup.x), y = screenY(popup.y);
             int w = (int) Math.round(popup.width * scaleX()), h = (int) Math.round(popup.height * scaleY());
@@ -368,12 +368,12 @@ public final class CommandPanelScreen extends Screen {
             }
         }
         context.disableScissor();
-        for (ButtonWidget widget : toolbarButtons) widget.render(context, mouseX, mouseY, delta);
-        context.drawCenteredTextWithShadow(textRenderer, Text.literal(visiblePageLabel),
+        for (Button widget : toolbarButtons) widget.render(context, mouseX, mouseY, delta);
+        context.drawCenteredString(font, Component.literal(visiblePageLabel),
                 pageLabelX + pageLabelWidth / 2, 14, 0xFFFFFFFF);
     }
 
-    @Override public boolean shouldPause() { return false; }
+    @Override public boolean isPauseScreen() { return false; }
 
     @Override public void tick() {
         super.tick();
@@ -395,9 +395,9 @@ public final class CommandPanelScreen extends Screen {
             if (button == 0 && y >= CONTENT_TOP + 26 && row < visiblePageRows()) jumpToPanel(pageListOffset + row);
             return true;
         }
-        if (button == 1) { Popup p = hit(x, y); if (p != null) { select(p); client.setScreen(new CommandPopupEditScreen(this, p)); return true; } }
+        if (button == 1) { Popup p = hit(x, y); if (p != null) { select(p); minecraft.setScreen(new CommandPopupEditScreen(this, p)); return true; } }
         if (button == 0 && x >= 8 && x <= toolbarRight && y >= 8 && y <= 28) {
-            for (ButtonWidget toolbarButton : toolbarButtons) {
+            for (Button toolbarButton : toolbarButtons) {
                 if (toolbarButton.isMouseOver(x, y)) {
                     setFocused(toolbarButton);
                     return toolbarButton.mouseClicked(x, y, button);
@@ -442,7 +442,7 @@ public final class CommandPanelScreen extends Screen {
 
     private Popup hit(double x, double y) { if (!inContent(x, y)) return null; double configX = toConfigX(x), configY = toConfigY(y); for (int i = popups.size() - 1; i >= 0; i--) { Popup p = popups.get(i); if (configX >= p.x && configX <= p.x + p.width && configY >= p.y && configY <= p.y + p.height) return p; } return null; }
     private void select(Popup popup) { selected = popup; popups.remove(popup); popups.add(popup); }
-    private void syncWidget(Popup popup) { ButtonWidget w = popupButtons.get(popup); if (w != null) { w.setX(screenX(popup.x)); w.setY(screenY(popup.y)); w.setWidth(Math.max(20,(int)Math.round(popup.width * scaleX()))); w.setHeight(Math.max(20,(int)Math.round(popup.height * scaleY()))); w.setMessage(Text.literal(popup.name)); } }
+    private void syncWidget(Popup popup) { Button w = popupButtons.get(popup); if (w != null) { w.setX(screenX(popup.x)); w.setY(screenY(popup.y)); w.setWidth(Math.max(20,(int)Math.round(popup.width * scaleX()))); w.setHeight(Math.max(20,(int)Math.round(popup.height * scaleY()))); w.setMessage(Component.literal(popup.name)); } }
     private void startExecution(Popup popup) {
         commandQueue.clear();
         for (CommandLine line : popup.commands) {

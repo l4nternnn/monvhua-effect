@@ -2,10 +2,10 @@ package com.kuilunfuzhe.monvhua.features.dissolve;
 
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import net.fabricmc.fabric.api.particle.v1.FabricParticleTypes;
-import net.minecraft.particle.SimpleParticleType;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.util.Identifier;
+import net.minecraft.core.Registry;
+import net.minecraft.core.particles.SimpleParticleType;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 
 public final class DissolveParticleTypes {
     public static final SimpleParticleType DISSOLVE_PIXEL = FabricParticleTypes.simple(false);
@@ -21,8 +21,8 @@ public final class DissolveParticleTypes {
         }
         registered = true;
         Registry.register(
-                Registries.PARTICLE_TYPE,
-                Identifier.of(MonvhuaMod.MOD_ID, "dissolve_pixel"),
+                BuiltInRegistries.PARTICLE_TYPE,
+                ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dissolve_pixel"),
                 DISSOLVE_PIXEL
         );
     }

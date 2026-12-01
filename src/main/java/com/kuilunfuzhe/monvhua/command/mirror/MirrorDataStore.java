@@ -4,7 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -31,14 +31,14 @@ public class MirrorDataStore {
 
 		public SlotData() {}
 
-		public SlotData(Vec3d hsPos, Vec3d mapPos, double radius) {
+		public SlotData(Vec3 hsPos, Vec3 mapPos, double radius) {
 			this.hsX = hsPos.x; this.hsY = hsPos.y; this.hsZ = hsPos.z;
 			this.mapX = mapPos.x; this.mapY = mapPos.y; this.mapZ = mapPos.z;
 			this.radius = radius;
 		}
 
-		public Vec3d hsPos() { return new Vec3d(hsX, hsY, hsZ); }
-		public Vec3d mapPos() { return new Vec3d(mapX, mapY, mapZ); }
+		public Vec3 hsPos() { return new Vec3(hsX, hsY, hsZ); }
+		public Vec3 mapPos() { return new Vec3(mapX, mapY, mapZ); }
 		public double radius() { return radius; }
 	}
 
@@ -52,30 +52,30 @@ public class MirrorDataStore {
 		return cache.computeIfAbsent(uuid, k -> new PlayerData());
 	}
 
-	public static void setSlot(UUID uuid, int slot, Vec3d hsPos, Vec3d mapPos, double radius) {
+	public static void setSlot(UUID uuid, int slot, Vec3 hsPos, Vec3 mapPos, double radius) {
 		PlayerData data = getOrCreate(uuid);
 		data.slots[slot - 1] = new SlotData(hsPos, mapPos, radius);
 		save();
 	}
 
-	public static void setHsPos(UUID uuid, int slot, Vec3d hsPos) {
+	public static void setHsPos(UUID uuid, int slot, Vec3 hsPos) {
 		PlayerData data = getOrCreate(uuid);
 		SlotData existing = data.slots[slot - 1];
 		if (existing != null) {
 			data.slots[slot - 1] = new SlotData(hsPos, existing.mapPos(), existing.radius);
 		} else {
-			data.slots[slot - 1] = new SlotData(hsPos, Vec3d.ZERO, 10.0);
+			data.slots[slot - 1] = new SlotData(hsPos, Vec3.ZERO, 10.0);
 		}
 		save();
 	}
 
-	public static void setMapPos(UUID uuid, int slot, Vec3d mapPos) {
+	public static void setMapPos(UUID uuid, int slot, Vec3 mapPos) {
 		PlayerData data = getOrCreate(uuid);
 		SlotData existing = data.slots[slot - 1];
 		if (existing != null) {
 			data.slots[slot - 1] = new SlotData(existing.hsPos(), mapPos, existing.radius);
 		} else {
-			data.slots[slot - 1] = new SlotData(Vec3d.ZERO, mapPos, 10.0);
+			data.slots[slot - 1] = new SlotData(Vec3.ZERO, mapPos, 10.0);
 		}
 		save();
 	}
@@ -86,7 +86,7 @@ public class MirrorDataStore {
 		if (existing != null) {
 			data.slots[slot - 1] = new SlotData(existing.hsPos(), existing.mapPos(), radius);
 		} else {
-			data.slots[slot - 1] = new SlotData(Vec3d.ZERO, Vec3d.ZERO, radius);
+			data.slots[slot - 1] = new SlotData(Vec3.ZERO, Vec3.ZERO, radius);
 		}
 		save();
 	}

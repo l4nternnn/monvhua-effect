@@ -15,15 +15,15 @@ import com.kuilunfuzhe.monvhua.features.paint.PaintToolTargetPreviewRenderer;
 import com.kuilunfuzhe.monvhua.features.chestlink.ChestLinkHighlightRenderer;
 import com.kuilunfuzhe.monvhua.item.gazeguidance.ModItems;
 import com.kuilunfuzhe.monvhua.item.through.ThroughItem;
-import com.kuilunfuzhe.monvhua.renderer.bodypose.BodyPoseWorldPreviewRenderer;
+import com.kuilunfuzhe.monvhua.features.bodypose.render.BodyPoseWorldPreviewRenderer;
 import com.kuilunfuzhe.monvhua.renderer.activity.UiActivityBubbleRenderer;
 import com.kuilunfuzhe.monvhua.renderer.picturerender.AnchorButtonRenderer;
 import com.kuilunfuzhe.monvhua.renderer.picturerender.BackTextureRenderer;
 import com.kuilunfuzhe.monvhua.renderer.picturerender.OrbitRenderer;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * 涓栫晫娓叉煋浜嬩欢澶勭悊鍣紝鍦ㄥ疄浣撴覆鏌撳畬鎴愬悗锛圓FTER_ENTITIES闃舵锛夌粯鍒惰嚜瀹氫箟HUD鍏冪礌銆?
@@ -32,9 +32,9 @@ import net.minecraft.item.ItemStack;
 public class WorldRenderHandler {
     public static void register() {
         WorldRenderEvents.AFTER_ENTITIES.register(context -> {
-            PlayerEntity player = MinecraftClient.getInstance().player;
+            Player player = Minecraft.getInstance().player;
             if (player != null) {
-                ItemStack mainHand = player.getMainHandStack();
+                ItemStack mainHand = player.getMainHandItem();
                 // 浠呭綋鎵嬫寔鍗冮噷鐪笺€佸嚌瑙嗘硶鏉栨垨闅愮鐩稿叧鐗╁搧鏃舵覆鏌撹儗鏅汗鐞嗗拰杞ㄩ亾
                 if (mainHand.getItem() == Evil_Eyes.CLAIRVOYANCE_ITEM || mainHand.getItem() == ModItems.MAGIC_STICK || ThroughItem.isHoldingSecrecy(mainHand)) {
                     // BackTextureRenderer.render(context.matrixStack(), context.consumers(), player, MonvhuaModClient.currentPlayerStage);

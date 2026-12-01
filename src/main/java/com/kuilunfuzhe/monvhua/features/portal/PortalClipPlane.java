@@ -1,6 +1,6 @@
 package com.kuilunfuzhe.monvhua.features.portal;
 
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.phys.Vec3;
 
-public record PortalClipPlane(Vec3d point, Vec3d normal) {
+public record PortalClipPlane(Vec3 point, Vec3 normal) {
 }

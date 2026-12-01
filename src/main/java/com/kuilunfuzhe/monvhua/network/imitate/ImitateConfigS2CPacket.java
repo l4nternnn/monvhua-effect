@@ -2,25 +2,25 @@ package com.kuilunfuzhe.monvhua.network.imitate;
 
 import com.kuilunfuzhe.monvhua.item.config.ImitateConfig;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
-public record ImitateConfigS2CPacket(String json) implements CustomPayload {
-    public static final Id<ImitateConfigS2CPacket> ID = new Id<>(Identifier.of("monvhua", "imitate_config"));
-    public static final PacketCodec<RegistryByteBuf, ImitateConfigS2CPacket> CODEC = PacketCodec.of(ImitateConfigS2CPacket::write, ImitateConfigS2CPacket::new);
+public record ImitateConfigS2CPacket(String json) implements CustomPacketPayload {
+    public static final Type<ImitateConfigS2CPacket> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "imitate_config"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, ImitateConfigS2CPacket> CODEC = StreamCodec.ofMember(ImitateConfigS2CPacket::write, ImitateConfigS2CPacket::new);
 
-    private ImitateConfigS2CPacket(RegistryByteBuf buf) {
-        this(buf.readString());
+    private ImitateConfigS2CPacket(RegistryFriendlyByteBuf buf) {
+        this(buf.readUtf());
     }
 
-    private void write(RegistryByteBuf buf) {
-        buf.writeString(json);
+    private void write(RegistryFriendlyByteBuf buf) {
+        buf.writeUtf(json);
     }
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 

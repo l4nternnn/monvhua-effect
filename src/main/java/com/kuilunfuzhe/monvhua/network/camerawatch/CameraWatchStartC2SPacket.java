@@ -1,23 +1,22 @@
 package com.kuilunfuzhe.monvhua.network.camerawatch;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.Uuids;
-
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 import java.util.UUID;
 
 /**
  * 客户端 -> 服务端：请求开始摄像头观察。
  * 客户端发送目标玩家的 UUID，请求观察该玩家视角。
  */
-public record CameraWatchStartC2SPacket(UUID targetUuid) implements CustomPayload {
-    public static final Id<CameraWatchStartC2SPacket> ID =
-            new Id<>(Identifier.of("monvhua", "camera_watch_start"));
-    public static final PacketCodec<PacketByteBuf, CameraWatchStartC2SPacket> CODEC =
-            PacketCodec.tuple(Uuids.PACKET_CODEC, CameraWatchStartC2SPacket::targetUuid, CameraWatchStartC2SPacket::new);
+public record CameraWatchStartC2SPacket(UUID targetUuid) implements CustomPacketPayload {
+    public static final Type<CameraWatchStartC2SPacket> ID =
+            new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "camera_watch_start"));
+    public static final StreamCodec<FriendlyByteBuf, CameraWatchStartC2SPacket> CODEC =
+            StreamCodec.composite(UUIDUtil.STREAM_CODEC, CameraWatchStartC2SPacket::targetUuid, CameraWatchStartC2SPacket::new);
 
 
     private static boolean registered = false;
@@ -34,7 +33,7 @@ public record CameraWatchStartC2SPacket(UUID targetUuid) implements CustomPayloa
     }
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 }

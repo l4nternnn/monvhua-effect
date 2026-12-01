@@ -2,13 +2,14 @@ package com.kuilunfuzhe.monvhua.features.forensics.butterfly;
 
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.kuilunfuzhe.monvhua.mixin.ButterflyParticleAccessor;
-import com.kuilunfuzhe.monvhua.network.forensics.ButterflyPackets;
+import com.kuilunfuzhe.monvhua.features.forensics.network.ButterflyPackets;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.Particle;
-import net.minecraft.particle.*;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.world.phys.Vec3;
 import java.lang.reflect.Constructor;
 import java.util.*;
 
@@ -23,7 +24,7 @@ public final class BloodButterflyClient {
     private static final class Visual {
         final ButterflyPlayback playback;final int seed;
         int lease,remaining,missed;double radius;
-        Vec3d anchor,offset=Vec3d.ZERO;Particle particle;
+        Vec3 anchor,offset=Vec3.ZERO;Particle particle;
         Visual(ButterflyPackets.Flight f,long tick){seed=f.seed();anchor=f.trail().getFirst();playback=new ButterflyPlayback(tick,anchor);}
     }
     private BloodButterflyClient(){}
@@ -32,13 +33,13 @@ public final class BloodButterflyClient {
         ClientTickEvents.END_CLIENT_TICK.register(BloodButterflyClient::tick);
     }
     private static void reset(){
-        for(var v:VISUALS.values())if(v.particle!=null)v.particle.markDead();
+        for(var v:VISUALS.values())if(v.particle!=null)v.particle.remove();
         VISUALS.clear();CONTROLLED.clear();
     }
     static void accept(ButterflyPackets.Sync packet){
-        var client=MinecraftClient.getInstance();
-        if(client.world==null||!client.world.getRegistryKey().getValue().toString().equals(packet.dimension()))return;
-        if(world!=client.world){reset();world=client.world;}
+        var client=Minecraft.getInstance();
+        if(client.level==null||!client.level.dimension().location().toString().equals(packet.dimension()))return;
+        if(world!=client.level){reset();world=client.level;}
         var ids=new HashSet<Integer>();
         for(var f:packet.flights()){
             ids.add(f.id());var v=VISUALS.computeIfAbsent(f.id(),id->new Visual(f,packet.tick()));
@@ -47,10 +48,10 @@ public final class BloodButterflyClient {
         }
         VISUALS.entrySet().removeIf(e->{if(ids.contains(e.getKey()))return false;retire(e.getValue());return true;});
     }
-    private static void retire(Visual v){if(v.particle!=null){CONTROLLED.remove(v.particle);v.particle.markDead();}}
-    private static void tick(MinecraftClient client){
-        if(client.world!=world){reset();world=client.world;}
-        if(client.world==null||client.isPaused())return;
+    private static void retire(Visual v){if(v.particle!=null){CONTROLLED.remove(v.particle);v.particle.remove();}}
+    private static void tick(Minecraft client){
+        if(client.level!=world){reset();world=client.level;}
+        if(client.level==null||client.isPaused())return;
         clock++;
         var iterator=VISUALS.values().iterator();
         while(iterator.hasNext()){
@@ -67,18 +68,18 @@ public final class BloodButterflyClient {
                 v.particle=create(client,v);
                 if(v.particle!=null){CONTROLLED.put(v.particle,v);v.missed=0;}
             }
-            if(v.particle==null&&clock%2==0&&ButterflyClearance.clear(client.world,v.anchor,v.anchor))
-                client.world.addParticleClient(new DustParticleEffect(0xA41428,.5f),v.anchor.x,v.anchor.y,v.anchor.z,0,0,0);
+            if(v.particle==null&&clock%2==0&&ButterflyClearance.clear(client.level,v.anchor,v.anchor))
+                client.level.addParticle(new DustParticleOptions(0xA41428,.5f),v.anchor.x,v.anchor.y,v.anchor.z,0,0,0);
         }
     }
-    private static Particle create(MinecraftClient client,Visual v){
+    private static Particle create(Minecraft client,Visual v){
         try{
             if(options==null)options=Class.forName("com.example.manosaba_ice_expand.particle.BloodButterflyParticleOptions").getConstructor(float.class,float.class);
-            ParticleEffect effect=(ParticleEffect)options.newInstance(1f,(float)Math.clamp(v.remaining/160.0,.01,4));
+            ParticleOptions effect=(ParticleOptions)options.newInstance(1f,(float)Math.clamp(v.remaining/160.0,.01,4));
             var random=new Random(v.seed);double angle=random.nextDouble()*Math.PI*2,speed=.035+random.nextDouble()*.075;
-            Particle particle=client.particleManager.addParticle(effect,v.anchor.x,v.anchor.y,v.anchor.z,
+            Particle particle=client.particleEngine.createParticle(effect,v.anchor.x,v.anchor.y,v.anchor.z,
                     Math.cos(angle)*speed,.005+random.nextDouble()*.035,Math.sin(angle)*speed);
-            if(particle!=null&&!(particle instanceof ControlledButterfly)){particle.markDead();unavailable=true;return null;}
+            if(particle!=null&&!(particle instanceof ControlledButterfly)){particle.remove();unavailable=true;return null;}
             return particle;
         }catch(ReflectiveOperationException|LinkageError|ClassCastException e){
             unavailable=true;
@@ -89,18 +90,18 @@ public final class BloodButterflyClient {
     /** Optional external tick TAIL hook: retain original random motion as bounded, swept visual drift. */
     public static void afterNativeTick(Particle particle){
         Visual v=CONTROLLED.get(particle);if(v==null)return;
-        var client=MinecraftClient.getInstance();if(client.world==null)return;
+        var client=Minecraft.getInstance();if(client.level==null)return;
         var a=(ButterflyParticleAccessor)particle;
-        Vec3d previous=new Vec3d(a.monvhua$prevX(),a.monvhua$prevY(),a.monvhua$prevZ());
-        Vec3d nativeMotion=new Vec3d(a.monvhua$x(),a.monvhua$y(),a.monvhua$z()).subtract(previous);
-        Vec3d drift=ButterflyPath.drift(v.offset,nativeMotion,v.radius);
-        Vec3d desired=v.anchor.add(drift);
-        if(!ButterflyClearance.clear(client.world,v.anchor,desired)||!ButterflyClearance.clear(client.world,previous,desired)){
-            drift=Vec3d.ZERO;desired=v.anchor;
-            if(!ButterflyClearance.clear(client.world,previous,desired))desired=previous;
+        Vec3 previous=new Vec3(a.monvhua$prevX(),a.monvhua$prevY(),a.monvhua$prevZ());
+        Vec3 nativeMotion=new Vec3(a.monvhua$x(),a.monvhua$y(),a.monvhua$z()).subtract(previous);
+        Vec3 drift=ButterflyPath.drift(v.offset,nativeMotion,v.radius);
+        Vec3 desired=v.anchor.add(drift);
+        if(!ButterflyClearance.clear(client.level,v.anchor,desired)||!ButterflyClearance.clear(client.level,previous,desired)){
+            drift=Vec3.ZERO;desired=v.anchor;
+            if(!ButterflyClearance.clear(client.level,previous,desired))desired=previous;
         }
         particle.setPos(desired.x,desired.y,desired.z);v.offset=drift;v.missed=0;
     }
     static boolean controlledVisualWorks(){return VISUALS.values().stream().anyMatch(v->v.particle instanceof ControlledButterfly
-        &&v.particle.isAlive()&&v.missed<=1&&v.offset.lengthSquared()>1e-9&&v.offset.length()<=v.radius+1e-6);}
+        &&v.particle.isAlive()&&v.missed<=1&&v.offset.lengthSqr()>1e-9&&v.offset.length()<=v.radius+1e-6);}
 }

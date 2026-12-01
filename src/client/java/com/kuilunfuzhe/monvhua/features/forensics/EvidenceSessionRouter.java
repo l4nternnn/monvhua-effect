@@ -1,6 +1,6 @@
 package com.kuilunfuzhe.monvhua.features.forensics;
 
-import com.kuilunfuzhe.monvhua.network.forensics.ForensicPackets;
+import com.kuilunfuzhe.monvhua.features.forensics.network.ForensicPackets;
 import java.util.HashMap;
 import java.util.Map;
 

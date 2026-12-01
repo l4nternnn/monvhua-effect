@@ -2,13 +2,11 @@ package com.kuilunfuzhe.monvhua.features.chestlink;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import net.minecraft.datafixer.DataFixTypes;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.PersistentState;
-import net.minecraft.world.PersistentStateType;
-
+import net.minecraft.util.datafix.DataFixTypes;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -16,7 +14,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /** Server-wide, persistent entrance-to-source chest mappings. */
-public final class ChestLinkStore extends PersistentState {
+public final class ChestLinkStore extends SavedData {
     public record Endpoint(String dimension, BlockPos pos) {
         public static final Codec<Endpoint> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 Codec.STRING.fieldOf("dimension").forGetter(Endpoint::dimension),
@@ -24,7 +22,7 @@ public final class ChestLinkStore extends PersistentState {
         ).apply(instance, Endpoint::new));
 
         public Endpoint {
-            pos = pos.toImmutable();
+            pos = pos.immutable();
         }
     }
 
@@ -37,7 +35,7 @@ public final class ChestLinkStore extends PersistentState {
 
     public static final Codec<ChestLinkStore> CODEC = Mapping.CODEC.listOf()
             .xmap(ChestLinkStore::new, store -> new ArrayList<>(store.mappings.values()));
-    public static final PersistentStateType<ChestLinkStore> TYPE = new PersistentStateType<>(
+    public static final SavedDataType<ChestLinkStore> TYPE = new SavedDataType<>(
             "monvhua_chest_links", ChestLinkStore::new, CODEC, DataFixTypes.SAVED_DATA_COMMAND_STORAGE);
 
     private final Map<Endpoint, Mapping> mappings = new LinkedHashMap<>();
@@ -53,7 +51,7 @@ public final class ChestLinkStore extends PersistentState {
     }
 
     public static ChestLinkStore get(MinecraftServer server) {
-        return server.getOverworld().getPersistentStateManager().getOrCreate(TYPE);
+        return server.overworld().getDataStorage().computeIfAbsent(TYPE);
     }
 
     public Optional<Mapping> find(Endpoint entrance) {
@@ -66,6 +64,6 @@ public final class ChestLinkStore extends PersistentState {
 
     public void put(Endpoint entrance, Endpoint source) {
         Mapping next = new Mapping(entrance, source);
-        if (!next.equals(mappings.put(entrance, next))) markDirty();
+        if (!next.equals(mappings.put(entrance, next))) setDirty();
     }
 }

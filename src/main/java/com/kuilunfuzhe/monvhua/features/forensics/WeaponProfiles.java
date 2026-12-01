@@ -2,15 +2,15 @@ package com.kuilunfuzhe.monvhua.features.forensics;
 
 import com.google.gson.*;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.NbtComponent;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.registry.tag.TagKey;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.util.Identifier;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
 import org.slf4j.LoggerFactory;
 import java.util.*;
 
@@ -35,14 +35,14 @@ public final class WeaponProfiles implements SimpleSynchronousResourceReloadList
     private static final List<String> TAG_KINDS = List.of("cut", "puncture", "blunt", "burn", "other");
     private static final Set<String> KINDS = Set.of("cut", "puncture", "blunt", "burn", "other", "unknown");
 
-    @Override public Identifier getFabricId() { return Identifier.of("monvhua", "forensic_profiles"); }
-    @Override public void reload(ResourceManager manager) {
+    @Override public ResourceLocation getFabricId() { return ResourceLocation.fromNamespaceAndPath("monvhua", "forensic_profiles"); }
+    @Override public void onResourceManagerReload(ResourceManager manager) {
         Map<String, Profile> next = new TreeMap<>();
         try {
-            for (var entry : manager.findResources("forensic_weapon_profiles", p -> p.getPath().endsWith(".json")).entrySet()) {
+            for (var entry : manager.listResources("forensic_weapon_profiles", p -> p.getPath().endsWith(".json")).entrySet()) {
                 String path = entry.getKey().getPath();
                 String id = entry.getKey().getNamespace() + ":" + path.substring("forensic_weapon_profiles/".length(), path.length() - 5);
-                try (var reader = entry.getValue().getReader()) {
+                try (var reader = entry.getValue().openAsReader()) {
                     next.put(id, parse(id, JsonParser.parseReader(reader).getAsJsonObject()));
                 }
             }
@@ -58,8 +58,8 @@ public final class WeaponProfiles implements SimpleSynchronousResourceReloadList
         JsonObject match = json.getAsJsonObject("match");
         if (match.has("items") == match.has("tag")) throw new IllegalArgumentException("Use items OR tag: " + id);
         Set<String> items = new HashSet<>();
-        if (match.has("items")) for (var item : match.getAsJsonArray("items")) items.add(Identifier.of(item.getAsString()).toString());
-        String tag = match.has("tag") ? Identifier.of(match.get("tag").getAsString()).toString() : "";
+        if (match.has("items")) for (var item : match.getAsJsonArray("items")) items.add(ResourceLocation.parse(item.getAsString()).toString());
+        String tag = match.has("tag") ? ResourceLocation.parse(match.get("tag").getAsString()).toString() : "";
         Map<String, Mode> modes = new LinkedHashMap<>();
         for (var entry : json.getAsJsonObject("modes").entrySet()) {
             if (!entry.getKey().matches("[a-z0-9_]{1,32}")) throw new IllegalArgumentException("Invalid mode: " + id);
@@ -89,18 +89,18 @@ public final class WeaponProfiles implements SimpleSynchronousResourceReloadList
                 Set.copyOf(items), tag, defaultMode, Collections.unmodifiableMap(modes));
     }
 
-    public static NbtCompound metadata(ItemStack stack) {
-        return stack.getOrDefault(DataComponentTypes.CUSTOM_DATA, NbtComponent.DEFAULT).copyNbt().getCompoundOrEmpty(KEY);
+    public static CompoundTag metadata(ItemStack stack) {
+        return stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag().getCompoundOrEmpty(KEY);
     }
 
     public static Profile profile(ItemStack stack) {
-        String explicit = metadata(stack).getString("profile", "");
+        String explicit = metadata(stack).getStringOr("profile", "");
         if (!explicit.isEmpty()) return profiles.get(explicit);
-        String item = Registries.ITEM.getId(stack.getItem()).toString();
+        String item = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
         Profile best = null;
         boolean ambiguous = false;
         for (Profile p : profiles.values()) {
-            if (!p.items.contains(item) && (p.tag.isEmpty() || !stack.isIn(TagKey.of(RegistryKeys.ITEM, Identifier.of(p.tag))))) continue;
+            if (!p.items.contains(item) && (p.tag.isEmpty() || !stack.is(TagKey.create(Registries.ITEM, ResourceLocation.parse(p.tag))))) continue;
             if (best == null || p.priority > best.priority) { best = p; ambiguous = false; }
             else if (p.priority == best.priority) ambiguous = true;
         }
@@ -111,21 +111,21 @@ public final class WeaponProfiles implements SimpleSynchronousResourceReloadList
     public static Selection select(ItemStack stack, String delivery) {
         Profile p = profile(stack);
         if (p != null) {
-            String selected = metadata(stack).getString("selected_mode", p.defaultMode);
+            String selected = metadata(stack).getStringOr("selected_mode", p.defaultMode);
             Mode mode = p.modes.get(selected);
             if (mode == null) { selected = p.defaultMode; mode = p.modes.get(selected); }
             return mode.delivery.equals(delivery) ? new Selection(p.id, selected, mode) : null;
         }
         // Explicit but invalid profiles must not silently become another weapon.
-        if (!metadata(stack).getString("profile", "").isEmpty()) return null;
+        if (!metadata(stack).getStringOr("profile", "").isEmpty()) return null;
         // An ambiguous profile match must not escape into the capability-tag fallback.
         if (matchesConfiguredProfile(stack)) return null;
-        return selectTags(capabilities(stack), metadata(stack).getString("selected_mode", ""), delivery);
+        return selectTags(capabilities(stack), metadata(stack).getStringOr("selected_mode", ""), delivery);
     }
 
     private static List<String> capabilities(ItemStack stack) {
-        return TAG_KINDS.stream().filter(kind -> stack.isIn(TagKey.of(RegistryKeys.ITEM,
-                Identifier.of("monvhua", "forensics/can_" + kind)))).toList();
+        return TAG_KINDS.stream().filter(kind -> stack.is(TagKey.create(Registries.ITEM,
+                ResourceLocation.fromNamespaceAndPath("monvhua", "forensics/can_" + kind)))).toList();
     }
 
     /** Multiple capability tags describe alternatives, not simultaneous damage components. */
@@ -150,29 +150,29 @@ public final class WeaponProfiles implements SimpleSynchronousResourceReloadList
         Profile p = profile(stack);
         if (p == null) {
             // Invalid explicit profiles and equal-priority conflicts must not escape through tags.
-            if (!metadata(stack).getString("profile", "").isEmpty() || matchesConfiguredProfile(stack))
+            if (!metadata(stack).getStringOr("profile", "").isEmpty() || matchesConfiguredProfile(stack))
                 return "此物品的攻击配置无效或存在冲突";
-            String next = nextTagMode(capabilities(stack), metadata(stack).getString("selected_mode", ""));
+            String next = nextTagMode(capabilities(stack), metadata(stack).getStringOr("selected_mode", ""));
             if (next.isEmpty()) return "此物品没有有效的攻击模式配置";
             setSelectedMode(stack, next);
             return "攻击模式：" + Forensics.kindLabel(next);
         }
         List<String> modes = p.modes.entrySet().stream().filter(e -> e.getValue().delivery.equals("melee")).map(Map.Entry::getKey).toList();
         if (modes.isEmpty()) return "此物品没有近战模式";
-        String next = modes.get((modes.indexOf(metadata(stack).getString("selected_mode", p.defaultMode)) + 1) % modes.size());
+        String next = modes.get((modes.indexOf(metadata(stack).getStringOr("selected_mode", p.defaultMode)) + 1) % modes.size());
         setSelectedMode(stack, next);
         return "攻击模式：" + switch (next) { case "slash" -> "挥砍"; case "thrust" -> "刺击"; case "pommel" -> "柄击"; default -> next; };
     }
     private static boolean matchesConfiguredProfile(ItemStack stack) {
-        String item = Registries.ITEM.getId(stack.getItem()).toString();
+        String item = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
         return profiles.values().stream().anyMatch(p -> p.items.contains(item)
-                || (!p.tag.isEmpty() && stack.isIn(TagKey.of(RegistryKeys.ITEM, Identifier.of(p.tag)))));
+                || (!p.tag.isEmpty() && stack.is(TagKey.create(Registries.ITEM, ResourceLocation.parse(p.tag)))));
     }
     private static void setSelectedMode(ItemStack stack, String selected) {
-        NbtCompound root = stack.getOrDefault(DataComponentTypes.CUSTOM_DATA, NbtComponent.DEFAULT).copyNbt();
-        NbtCompound meta = metadata(stack);
+        CompoundTag root = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+        CompoundTag meta = metadata(stack);
         meta.putString("selected_mode", selected); root.put(KEY, meta);
-        stack.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(root));
+        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(root));
     }
 
 }

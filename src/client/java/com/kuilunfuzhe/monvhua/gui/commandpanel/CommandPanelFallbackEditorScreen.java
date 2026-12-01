@@ -1,21 +1,20 @@
 package com.kuilunfuzhe.monvhua.gui.commandpanel;
 
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.EditBoxWidget;
-import net.minecraft.text.Text;
-
 import java.util.function.Consumer;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.MultiLineEditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 
 final class CommandPanelFallbackEditorScreen extends Screen {
     private final Screen parent;
     private final String initialCommand;
     private final Consumer<String> saved;
-    private EditBoxWidget editor;
+    private MultiLineEditBox editor;
 
     CommandPanelFallbackEditorScreen(Screen parent, String initialCommand, Consumer<String> saved) {
-        super(Text.literal("编辑指令"));
+        super(Component.literal("编辑指令"));
         this.parent = parent;
         this.initialCommand = initialCommand;
         this.saved = saved;
@@ -26,32 +25,32 @@ final class CommandPanelFallbackEditorScreen extends Screen {
         int margin = 22;
         int top = 42;
         int bottom = height - 42;
-        editor = EditBoxWidget.builder()
-                .x(margin).y(top)
-                .placeholder(Text.literal("输入指令"))
-                .build(textRenderer, width - margin * 2, bottom - top, Text.literal("控制台命令"));
-        editor.setMaxLength(32767);
-        editor.setMaxLines(Integer.MAX_VALUE);
-        editor.setText(initialCommand);
-        addDrawableChild(editor);
-        addDrawableChild(ButtonWidget.builder(Text.literal("完成"), button -> {
-            saved.accept(editor.getText());
-            if (client != null) client.setScreen(parent);
-        }).dimensions(width / 2 - 104, height - 30, 100, 20).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("取消"), button -> close())
-                .dimensions(width / 2 + 4, height - 30, 100, 20).build());
+        editor = MultiLineEditBox.builder()
+                .setX(margin).setY(top)
+                .setPlaceholder(Component.literal("输入指令"))
+                .build(font, width - margin * 2, bottom - top, Component.literal("控制台命令"));
+        editor.setCharacterLimit(32767);
+        editor.setLineLimit(Integer.MAX_VALUE);
+        editor.setValue(initialCommand);
+        addRenderableWidget(editor);
+        addRenderableWidget(Button.builder(Component.literal("完成"), button -> {
+            saved.accept(editor.getValue());
+            if (minecraft != null) minecraft.setScreen(parent);
+        }).bounds(width / 2 - 104, height - 30, 100, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("取消"), button -> onClose())
+                .bounds(width / 2 + 4, height - 30, 100, 20).build());
         setInitialFocus(editor);
     }
 
     @Override
-    public void close() {
-        if (client != null) client.setScreen(parent);
+    public void onClose() {
+        if (minecraft != null) minecraft.setScreen(parent);
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
         context.fill(0, 0, width, height, 0xCC101014);
-        context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 16, 0xFFFFFFFF);
+        context.drawCenteredString(font, title, width / 2, 16, 0xFFFFFFFF);
         super.render(context, mouseX, mouseY, delta);
     }
 }

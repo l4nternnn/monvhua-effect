@@ -1,7 +1,7 @@
 package com.kuilunfuzhe.monvhua.features.activity.emotion;
 
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.RenderPipelines;
 
 /** Small CPU preview of the shader effects used by the world bubble. */
 final class EmotionProceduralPreviewRenderer {
@@ -10,7 +10,7 @@ final class EmotionProceduralPreviewRenderer {
     private EmotionProceduralPreviewRenderer() {
     }
 
-    static void render(DrawContext context, int contentId, int x, int y, int width, int height,
+    static void render(GuiGraphics context, int contentId, int x, int y, int width, int height,
                        long millis, boolean animate) {
         long cycle = contentId == 11 ? 5200L : contentId == 12 ? 1200L
                 : contentId == 14 ? 3200L : contentId == 17 ? 1800L
@@ -31,14 +31,14 @@ final class EmotionProceduralPreviewRenderer {
         }
     }
 
-    private static void renderEatFood(DrawContext context, int x, int y, int width, int height,
+    private static void renderEatFood(GuiGraphics context, int x, int y, int width, int height,
                                       double phase, boolean animate, long millis) {
         FoodAnimation.Variant variant = FoodAnimation.variantForPreview(millis, animate);
         FoodAnimation.BiteProfile profile = variant.biteProfile();
         int size = Math.max(8, (int) Math.round(Math.min(width, height) * 0.64));
         int left = x + (width - size) / 2;
         int top = y + (height - size) / 2;
-        context.drawTexture(
+        context.blit(
                 RenderPipelines.GUI_TEXTURED,
                 variant.texture(),
                 left, top, 0.0F, 0.0F, size, size, 16, 16
@@ -85,7 +85,7 @@ final class EmotionProceduralPreviewRenderer {
         }
     }
 
-    private static void renderChest(DrawContext c, int x, int y, int w, int h, double phase) {
+    private static void renderChest(GuiGraphics c, int x, int y, int w, int h, double phase) {
         double rawOpen = Math.min(1.0, phase / 0.42);
         double open = 1.0 - Math.pow(1.0 - rawOpen, 3.0);
         int left = (int) Math.round(x + w * .18);
@@ -112,7 +112,7 @@ final class EmotionProceduralPreviewRenderer {
         }
     }
 
-    private static void renderSleep(DrawContext c, int x, int y, int w, int h, double phase) {
+    private static void renderSleep(GuiGraphics c, int x, int y, int w, int h, double phase) {
         double time = phase * 5.20;
         double cycleFade = 1.0 - smoothstep(4.36, 5.20, time);
         renderSleepCloud(c, x + w * .30, y + h * .55, Math.min(w, h) * .102,
@@ -128,7 +128,7 @@ final class EmotionProceduralPreviewRenderer {
         return value * (0.78 + 0.22 * Math.sin(Math.PI * value));
     }
 
-    private static void renderSleepCloud(DrawContext c, double cx, double cy, double size,
+    private static void renderSleepCloud(GuiGraphics c, double cx, double cy, double size,
                                          double appear, double variant) {
         if (appear <= 0.001) {
             return;
@@ -172,7 +172,7 @@ final class EmotionProceduralPreviewRenderer {
         circle(c, cx + .23 * s, cy + .125 * s, .052 * s, cheek);
     }
 
-    private static void renderScribble(DrawContext c, int x, int y, int w, int h, double phase) {
+    private static void renderScribble(GuiGraphics c, int x, int y, int w, int h, double phase) {
         double cx = x + w * .5;
         double cy = y + h * .52;
         for (int strand = 0; strand < 3; strand++) {
@@ -192,7 +192,7 @@ final class EmotionProceduralPreviewRenderer {
         renderMagicWriting(c, x, y, w, h, phase);
     }
 
-    private static void renderMagicWriting(DrawContext c, int x, int y, int w, int h, double phase) {
+    private static void renderMagicWriting(GuiGraphics c, int x, int y, int w, int h, double phase) {
         for (int row = 0; row < 2; row++) {
             for (int column = 0; column < 8; column++) {
                 double left = x + w * (.17 + column * .085);
@@ -208,7 +208,7 @@ final class EmotionProceduralPreviewRenderer {
         }
     }
 
-    private static void renderMagicDiary(DrawContext c, int x, int y, int w, int h, double phase) {
+    private static void renderMagicDiary(GuiGraphics c, int x, int y, int w, int h, double phase) {
         for (int row = 0; row < 5; row++) {
             for (int page = 0; page < 2; page++) {
                 double pageCenter = x + w * (page == 0 ? .30 : .70);
@@ -225,7 +225,7 @@ final class EmotionProceduralPreviewRenderer {
         }
     }
 
-    private static void drawRune(DrawContext c, double x, double y, double w, double h, double glyph, int color) {
+    private static void drawRune(GuiGraphics c, double x, double y, double w, double h, double glyph, int color) {
         double skew = ((glyph % 5.0) - 2.0) * w * .25;
         line(c, x - w * .45, y + h * .35, x + skew, y - h * .38, 1, color);
         line(c, x + skew, y - h * .38, x + w * .45, y + h * .38, 1, color);
@@ -234,7 +234,7 @@ final class EmotionProceduralPreviewRenderer {
         }
     }
 
-    private static void renderQuestions(DrawContext c, int x, int y, int w, int h, double phase) {
+    private static void renderQuestions(GuiGraphics c, int x, int y, int w, int h, double phase) {
         for (int index = 0; index < 3; index++) {
             double local = phase - index * 0.139;
             if (local < 0.0) {
@@ -249,7 +249,7 @@ final class EmotionProceduralPreviewRenderer {
         }
     }
 
-    private static void drawQuestion(DrawContext c, double cx, double cy, double s, double angle, double alpha) {
+    private static void drawQuestion(GuiGraphics c, double cx, double cy, double s, double angle, double alpha) {
         int color = (((int) Math.round(255 * Math.min(1.0, alpha * 1.5))) << 24) | 0x111111;
         curve(c, rotateAround(cx, cy, 0.0, -0.72 * s, angle),
                 rotateAround(cx, cy, 0.35 * s, -0.76 * s, angle),
@@ -306,7 +306,7 @@ final class EmotionProceduralPreviewRenderer {
         return new double[]{cx + rotated[0], cy + rotated[1]};
     }
 
-    private static void curve(DrawContext c, double[] p0, double[] p1, double[] p2, double[] p3,
+    private static void curve(GuiGraphics c, double[] p0, double[] p1, double[] p2, double[] p3,
                               double width, int color) {
         double[] previous = p0;
         for (int i = 1; i <= 8; i++) {
@@ -321,7 +321,7 @@ final class EmotionProceduralPreviewRenderer {
         }
     }
 
-    private static void line(DrawContext c, double x0, double y0, double x1, double y1, int width, int color) {
+    private static void line(GuiGraphics c, double x0, double y0, double x1, double y1, int width, int color) {
         int steps = Math.max(1, (int) Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 1.5));
         for (int i = 0; i <= steps; i++) {
             double t = i / (double) steps;
@@ -331,7 +331,7 @@ final class EmotionProceduralPreviewRenderer {
         }
     }
 
-    private static void circle(DrawContext c, double cx, double cy, double radius, int color) {
+    private static void circle(GuiGraphics c, double cx, double cy, double radius, int color) {
         int top = (int) Math.floor(cy - radius);
         int bottom = (int) Math.ceil(cy + radius);
         for (int y = top; y <= bottom; y++) {

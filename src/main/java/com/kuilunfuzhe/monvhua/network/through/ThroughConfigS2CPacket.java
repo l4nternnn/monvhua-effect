@@ -1,35 +1,35 @@
 package com.kuilunfuzhe.monvhua.network.through;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 服务端 -> 客户端：隐身配置数据同步。
  * 服务端将当前玩家的隐身功能配置以 JSON 字符串形式发送给客户端。
  */
-public record ThroughConfigS2CPacket(String json) implements CustomPayload {
-    public static final Id<ThroughConfigS2CPacket> ID = new Id<>(Identifier.of("monvhua", "secrecy_config_sync"));
-    public static final PacketCodec<RegistryByteBuf, ThroughConfigS2CPacket> CODEC = PacketCodec.of(ThroughConfigS2CPacket::write, ThroughConfigS2CPacket::new);
+public record ThroughConfigS2CPacket(String json) implements CustomPacketPayload {
+    public static final Type<ThroughConfigS2CPacket> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "secrecy_config_sync"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, ThroughConfigS2CPacket> CODEC = StreamCodec.ofMember(ThroughConfigS2CPacket::write, ThroughConfigS2CPacket::new);
 
     /**
      * 从网络缓冲区读取 JSON 字符串构造数据包。
      */
-    private ThroughConfigS2CPacket(RegistryByteBuf buf) {
-        this(buf.readString());
+    private ThroughConfigS2CPacket(RegistryFriendlyByteBuf buf) {
+        this(buf.readUtf());
     }
 
     /**
      * 将 JSON 字符串写入网络缓冲区。
      */
-    private void write(RegistryByteBuf buf) {
-        buf.writeString(json);
+    private void write(RegistryFriendlyByteBuf buf) {
+        buf.writeUtf(json);
     }
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 

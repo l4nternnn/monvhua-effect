@@ -1,12 +1,12 @@
 package com.kuilunfuzhe.monvhua.features.forensics.physics;
 
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.text.Text;
 import java.nio.file.*;
 import java.util.concurrent.*;
-import static net.minecraft.server.command.CommandManager.*;
+import static net.minecraft.commands.Commands.*;
 
 /** IO is bounded and off game/render/native threads. A registry is published only after full validation. */
 public final class CorpseProfileManager {
@@ -22,7 +22,7 @@ public final class CorpseProfileManager {
     public static synchronized void reset(){generation++;owner=null;loading=false;loaded=false;state=new State(CorpsePhysicsProfiles.baseline(),CorpsePhysicsProfiles.F5.id());last="内置 F5 配置";}
     public static synchronized void start(MinecraftServer server){reset();owner=server;reload(server,null);}
     public static String status(){var p=current();return p.id()+" hash="+p.hash()+" | "+last;}
-    private static synchronized void reload(MinecraftServer server,ServerCommandSource source){
+    private static synchronized void reload(MinecraftServer server,CommandSourceStack source){
         if(server!=owner){reply(source,"尚未连接本地物理服务",true);return;}
         if(loading){reply(source,"配置正在加载，请稍候",true);return;}
         loading=true;long token=generation;
@@ -41,7 +41,7 @@ public final class CorpseProfileManager {
             server.execute(()->finish(server,token,registry,error,source));
         });}catch(RejectedExecutionException e){loading=false;reply(source,"配置 IO 队列繁忙",true);}
     }
-    private static synchronized void finish(MinecraftServer server,long token,CorpsePhysicsProfiles.Registry registry,String error,ServerCommandSource source){
+    private static synchronized void finish(MinecraftServer server,long token,CorpsePhysicsProfiles.Registry registry,String error,CommandSourceStack source){
         if(server!=owner||token!=generation)return;loading=false;
         if(error==null){
             String selected=loaded?state.selected:registry.defaultId();
@@ -51,18 +51,18 @@ public final class CorpseProfileManager {
         last="配置加载失败，保留上一有效配置："+error;
         org.slf4j.LoggerFactory.getLogger("monvhua-corpse-physics").warn("{}",last);reply(source,last,true);
     }
-    private static void reply(ServerCommandSource s,String message,boolean error){if(s!=null){if(error)s.sendError(Text.literal(message));else s.sendFeedback(()->Text.literal(message),false);}}
-    public static com.mojang.brigadier.builder.LiteralArgumentBuilder<ServerCommandSource> commands(){
-        var root=literal("profile").requires(s->s.hasPermissionLevel(2));
+    private static void reply(CommandSourceStack s,String message,boolean error){if(s!=null){if(error)s.sendFailure(Component.literal(message));else s.sendSuccess(()->Component.literal(message),false);}}
+    public static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> commands(){
+        var root=literal("profile").requires(s->s.hasPermission(2));
         root.then(literal("list").executes(c->{reply(c.getSource(),String.join(", ",new java.util.TreeSet<>(state.registry.profiles().keySet())),false);return 1;}));
         root.then(literal("show").executes(c->{reply(c.getSource(),status()+"\n"+current(),false);return 1;}));
         root.then(literal("reload").executes(c->{reload(c.getSource().getServer(),c.getSource());return 1;}));
-        root.then(literal("use").then(argument("id",com.mojang.brigadier.arguments.StringArgumentType.word()).suggests((c,b)->net.minecraft.command.CommandSource.suggestMatching(state.registry.profiles().keySet(),b)).executes(c->{
+        root.then(literal("use").then(argument("id",com.mojang.brigadier.arguments.StringArgumentType.word()).suggests((c,b)->net.minecraft.commands.SharedSuggestionProvider.suggest(state.registry.profiles().keySet(),b)).executes(c->{
             return use(c.getSource(),com.mojang.brigadier.arguments.StringArgumentType.getString(c,"id"));
         })));
         return root;
     }
-    private static synchronized int use(ServerCommandSource source,String id){
+    private static synchronized int use(CommandSourceStack source,String id){
         if(source.getServer()!=owner){reply(source,"尚未连接本地物理服务",true);return 0;}
         var s=state;if(!s.registry.profiles().containsKey(id)){reply(source,"未知配置："+id,true);return 0;}
         state=new State(s.registry,id);loaded=true;reply(source,"新请求使用 "+id+"；活动会话保持原配置",false);return 1;

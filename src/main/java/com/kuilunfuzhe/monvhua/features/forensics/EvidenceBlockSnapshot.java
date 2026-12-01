@@ -1,35 +1,36 @@
 package com.kuilunfuzhe.monvhua.features.forensics;
 
-import net.minecraft.block.BlockState;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.*;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.*;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 import java.util.*;
 
 /** A radius-three sphere sampled by block centers. Whole blocks remain whole at the boundary. */
 public final class EvidenceBlockSnapshot {
     public static final double RADIUS = 3;
     private EvidenceBlockSnapshot() {}
-    public static List<BlockPos> positions(Vec3d center) {
+    public static List<BlockPos> positions(Vec3 center) {
         List<BlockPos> result=new ArrayList<>();
-        BlockPos min=BlockPos.ofFloored(center.subtract(RADIUS,RADIUS,RADIUS));
-        BlockPos max=BlockPos.ofFloored(center.add(RADIUS,RADIUS,RADIUS));
-        for(BlockPos pos:BlockPos.iterate(min,max))
-            if(Vec3d.ofCenter(pos).squaredDistanceTo(center)<=RADIUS*RADIUS+1e-9)result.add(pos.toImmutable());
+        BlockPos min=BlockPos.containing(center.subtract(RADIUS,RADIUS,RADIUS));
+        BlockPos max=BlockPos.containing(center.add(RADIUS,RADIUS,RADIUS));
+        for(BlockPos pos:BlockPos.betweenClosed(min,max))
+            if(Vec3.atCenterOf(pos).distanceToSqr(center)<=RADIUS*RADIUS+1e-9)result.add(pos.immutable());
         return List.copyOf(result);
     }
-    public static NbtCompound capture(ServerWorld world,Vec3d origin) {
-        NbtCompound result=new NbtCompound();NbtList blocks=new NbtList();int missing=0;
+    public static CompoundTag capture(ServerLevel world,Vec3 origin) {
+        CompoundTag result=new CompoundTag();ListTag blocks=new ListTag();int missing=0;
         for(BlockPos pos:positions(origin)) {
-            if(!world.isChunkLoaded(pos)){missing++;continue;}
+            if(!world.hasChunkAt(pos)){missing++;continue;}
             BlockState state=world.getBlockState(pos);
             if(state.isAir())continue;
-            NbtCompound entry=new NbtCompound();
+            CompoundTag entry=new CompoundTag();
             entry.putDouble("x",pos.getX()-origin.x);entry.putDouble("y",pos.getY()-origin.y);entry.putDouble("z",pos.getZ()-origin.z);
             BlockState.CODEC.encodeStart(NbtOps.INSTANCE,state).result().ifPresent(n->entry.put("state",n));
             if(entry.contains("state"))blocks.add(entry);
         }
-        result.putDouble("radius",RADIUS);result.putLong("revision",world.getTime());
+        result.putDouble("radius",RADIUS);result.putLong("revision",world.getGameTime());
         result.putInt("missing_chunks",missing);result.put("blocks",blocks);
         return result;
     }

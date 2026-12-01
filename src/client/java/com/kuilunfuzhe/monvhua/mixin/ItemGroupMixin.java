@@ -2,22 +2,22 @@ package com.kuilunfuzhe.monvhua.mixin;
 
 import com.kuilunfuzhe.monvhua.item.ModItemGroups;
 import com.kuilunfuzhe.monvhua.renderer.Font_Render;
-import net.minecraft.item.ItemGroup;
-import net.minecraft.registry.Registries;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.CreativeModeTab;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(ItemGroup.class)
+@Mixin(CreativeModeTab.class)
 public abstract class ItemGroupMixin {
     @Inject(method = "getDisplayName", at = @At("RETURN"), cancellable = true)
-    private void monvhua$rainbowMainItemGroupName(CallbackInfoReturnable<Text> cir) {
-        ItemGroup group = (ItemGroup) (Object) this;
-        Identifier id = Registries.ITEM_GROUP.getId(group);
-        if (ModItemGroups.MAIN_GROUP_KEY.getValue().equals(id)) {
+    private void monvhua$rainbowMainItemGroupName(CallbackInfoReturnable<Component> cir) {
+        CreativeModeTab group = (CreativeModeTab) (Object) this;
+        ResourceLocation id = BuiltInRegistries.CREATIVE_MODE_TAB.getKey(group);
+        if (ModItemGroups.MAIN_GROUP_KEY.location().equals(id)) {
             cir.setReturnValue(Font_Render.createMainGroupName());
         }
     }

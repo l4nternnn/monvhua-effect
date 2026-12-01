@@ -1,28 +1,28 @@
 package com.kuilunfuzhe.monvhua.network.imitate;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
-public record ImitateSyncS2CPacket(String roleName, long endTime, long switchCooldownEnd, long soundWaveCooldownEnd) implements CustomPayload {
-    public static final Id<ImitateSyncS2CPacket> ID = new Id<>(Identifier.of("monvhua", "imitate_sync"));
-    public static final PacketCodec<RegistryByteBuf, ImitateSyncS2CPacket> CODEC = PacketCodec.of(ImitateSyncS2CPacket::write, ImitateSyncS2CPacket::new);
+public record ImitateSyncS2CPacket(String roleName, long endTime, long switchCooldownEnd, long soundWaveCooldownEnd) implements CustomPacketPayload {
+    public static final Type<ImitateSyncS2CPacket> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "imitate_sync"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, ImitateSyncS2CPacket> CODEC = StreamCodec.ofMember(ImitateSyncS2CPacket::write, ImitateSyncS2CPacket::new);
 
-    private ImitateSyncS2CPacket(RegistryByteBuf buf) {
-        this(buf.readString(), buf.readLong(), buf.readLong(), buf.readLong());
+    private ImitateSyncS2CPacket(RegistryFriendlyByteBuf buf) {
+        this(buf.readUtf(), buf.readLong(), buf.readLong(), buf.readLong());
     }
 
-    private void write(RegistryByteBuf buf) {
-        buf.writeString(roleName != null ? roleName : "");
+    private void write(RegistryFriendlyByteBuf buf) {
+        buf.writeUtf(roleName != null ? roleName : "");
         buf.writeLong(endTime);
         buf.writeLong(switchCooldownEnd);
         buf.writeLong(soundWaveCooldownEnd);
     }
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 

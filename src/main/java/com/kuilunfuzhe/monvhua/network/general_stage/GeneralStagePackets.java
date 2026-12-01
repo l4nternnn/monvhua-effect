@@ -1,12 +1,12 @@
 package com.kuilunfuzhe.monvhua.network.general_stage;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.codec.PacketCodecs;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
 public final class GeneralStagePackets {
     private GeneralStagePackets() {
@@ -22,10 +22,10 @@ public final class GeneralStagePackets {
         PlayerStageS2C.register();
     }
 
-    public record GlobalConfigS2C(String json) implements CustomPayload {
-        public static final Id<GlobalConfigS2C> ID = new Id<>(Identifier.of("monvhua", "global_config"));
-        public static final PacketCodec<PacketByteBuf, GlobalConfigS2C> CODEC =
-                PacketCodec.tuple(PacketCodecs.STRING, GlobalConfigS2C::json, GlobalConfigS2C::new);
+    public record GlobalConfigS2C(String json) implements CustomPacketPayload {
+        public static final Type<GlobalConfigS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "global_config"));
+        public static final StreamCodec<FriendlyByteBuf, GlobalConfigS2C> CODEC =
+                StreamCodec.composite(ByteBufCodecs.STRING_UTF8, GlobalConfigS2C::json, GlobalConfigS2C::new);
         private static boolean registered = false;
 
         public static void register() {
@@ -36,7 +36,7 @@ public final class GeneralStagePackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -46,10 +46,10 @@ public final class GeneralStagePackets {
         }
     }
 
-    public record PlayerStageS2C(int stage) implements CustomPayload {
-        public static final Id<PlayerStageS2C> ID = new Id<>(Identifier.of("monvhua", "player_stage"));
-        public static final PacketCodec<PacketByteBuf, PlayerStageS2C> CODEC =
-                PacketCodec.tuple(PacketCodecs.INTEGER, PlayerStageS2C::stage, PlayerStageS2C::new);
+    public record PlayerStageS2C(int stage) implements CustomPacketPayload {
+        public static final Type<PlayerStageS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "player_stage"));
+        public static final StreamCodec<FriendlyByteBuf, PlayerStageS2C> CODEC =
+                StreamCodec.composite(ByteBufCodecs.INT, PlayerStageS2C::stage, PlayerStageS2C::new);
         private static boolean registered = false;
 
         public static void register() {
@@ -60,15 +60,15 @@ public final class GeneralStagePackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record RequestGlobalConfigC2S() implements CustomPayload {
-        public static final Id<RequestGlobalConfigC2S> ID = new Id<>(Identifier.of("monvhua", "request_global_config"));
-        public static final PacketCodec<RegistryByteBuf, RequestGlobalConfigC2S> CODEC =
-                PacketCodec.unit(new RequestGlobalConfigC2S());
+    public record RequestGlobalConfigC2S() implements CustomPacketPayload {
+        public static final Type<RequestGlobalConfigC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "request_global_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RequestGlobalConfigC2S> CODEC =
+                StreamCodec.unit(new RequestGlobalConfigC2S());
         private static boolean registered = false;
 
         public static void register() {
@@ -79,16 +79,16 @@ public final class GeneralStagePackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
     public record UpdateGlobalConfigC2S(int stage, int dailyLimit, int maxMarks, int minScore, int maxScore,
                                         int watchRequiredTicks, int markExpireSeconds, int parrotDailyLimit, int maxActiveParrots,
-                                        double uiDrainRate, double watchDrainRate, double regenRate) implements CustomPayload {
-        public static final Id<UpdateGlobalConfigC2S> ID = new Id<>(Identifier.of("monvhua", "update_global_config"));
-        public static final PacketCodec<RegistryByteBuf, UpdateGlobalConfigC2S> CODEC = PacketCodec.of(
+                                        double uiDrainRate, double watchDrainRate, double regenRate) implements CustomPacketPayload {
+        public static final Type<UpdateGlobalConfigC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "update_global_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, UpdateGlobalConfigC2S> CODEC = StreamCodec.ofMember(
                 (packet, buf) -> {
                     buf.writeInt(packet.stage);
                     buf.writeInt(packet.dailyLimit);
@@ -116,7 +116,7 @@ public final class GeneralStagePackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }

@@ -1,10 +1,10 @@
 package com.kuilunfuzhe.monvhua.mixin;
 
 import com.kuilunfuzhe.monvhua.features.gravity.InvertedDoubleBlockRenderState;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.block.BlockModels;
-import net.minecraft.client.render.block.BlockRenderManager;
-import net.minecraft.client.render.model.BlockStateModel;
+import net.minecraft.client.renderer.block.BlockModelShaper;
+import net.minecraft.client.renderer.block.BlockRenderDispatcher;
+import net.minecraft.client.renderer.block.model.BlockStateModel;
+import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -12,17 +12,17 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(BlockRenderManager.class)
+@Mixin(BlockRenderDispatcher.class)
 public abstract class InvertedBlockRenderManagerMixin {
     @Shadow
     @Final
-    private BlockModels models;
+    private BlockModelShaper blockModelShaper;
 
-    @Inject(method = "getModel", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "getBlockModel", at = @At("HEAD"), cancellable = true)
     private void monvhua$useInvertedDoubleBlockModel(BlockState state, CallbackInfoReturnable<BlockStateModel> cir) {
         BlockState replacement = InvertedDoubleBlockRenderState.consumeModelState(state);
         if (replacement != state) {
-            cir.setReturnValue(models.getModel(replacement));
+            cir.setReturnValue(blockModelShaper.getBlockModel(replacement));
         }
     }
 }

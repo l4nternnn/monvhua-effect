@@ -3,15 +3,6 @@ package com.kuilunfuzhe.monvhua.features.area_tip;
 import com.kuilunfuzhe.monvhua.features.gravity.GravityAreaSpec;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import net.minecraft.datafixer.DataFixTypes;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Uuids;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.PersistentState;
-import net.minecraft.world.PersistentStateType;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -21,12 +12,20 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.datafix.DataFixTypes;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
-public class AreaTipAreaStore extends PersistentState {
+public class AreaTipAreaStore extends SavedData {
     public static final int MAX_STORED_BLOCKS = GravityAreaSpec.MAX_RENDER_BLOCKS;
     public static final Codec<StoredArea> STORED_AREA_CODEC = RecordCodecBuilder.create(instance -> instance.group(
-            Uuids.CODEC.fieldOf("id").forGetter(StoredArea::id),
-            Uuids.CODEC.fieldOf("groupId").forGetter(StoredArea::groupId),
+            UUIDUtil.AUTHLIB_CODEC.fieldOf("id").forGetter(StoredArea::id),
+            UUIDUtil.AUTHLIB_CODEC.fieldOf("groupId").forGetter(StoredArea::groupId),
             BlockPos.CODEC.fieldOf("center").forGetter(StoredArea::center),
             Codec.INT.fieldOf("shape").forGetter(StoredArea::shape),
             Codec.INT.fieldOf("half").forGetter(StoredArea::half),
@@ -41,7 +40,7 @@ public class AreaTipAreaStore extends PersistentState {
     ).apply(instance, AreaTipAreaStore::storedAreaFromCodec));
     public static final Codec<AreaTipAreaStore> CODEC = STORED_AREA_CODEC.listOf()
             .xmap(AreaTipAreaStore::new, AreaTipAreaStore::toAreas);
-    public static final PersistentStateType<AreaTipAreaStore> TYPE = new PersistentStateType<>(
+    public static final SavedDataType<AreaTipAreaStore> TYPE = new SavedDataType<>(
             "monvhua_area_tips",
             AreaTipAreaStore::new,
             CODEC,
@@ -54,8 +53,8 @@ public class AreaTipAreaStore extends PersistentState {
     private transient long revision;
 
     @Override
-    public void markDirty() {
-        super.markDirty();
+    public void setDirty() {
+        super.setDirty();
         spatialIndex = null;
         revision++;
     }
@@ -75,12 +74,12 @@ public class AreaTipAreaStore extends PersistentState {
             changed |= areas.put(area.id(), area) != null;
         }
         if (changed) {
-            markDirty();
+            setDirty();
         }
     }
 
-    public static AreaTipAreaStore get(ServerWorld world) {
-        return world.getPersistentStateManager().getOrCreate(TYPE);
+    public static AreaTipAreaStore get(ServerLevel world) {
+        return world.getDataStorage().computeIfAbsent(TYPE);
     }
 
     private static StoredArea storedAreaFromCodec(UUID id, UUID groupId, BlockPos center, int shape, int half,
@@ -95,7 +94,7 @@ public class AreaTipAreaStore extends PersistentState {
         StoredArea sanitized = area.sanitized();
         areas.put(sanitized.id(), sanitized);
         blockLookupCache.remove(sanitized.id());
-        markDirty();
+        setDirty();
         return sanitized;
     }
 
@@ -104,7 +103,7 @@ public class AreaTipAreaStore extends PersistentState {
         removeBlocksCoveredByLatest(sanitized);
         areas.put(sanitized.id(), sanitized);
         blockLookupCache.remove(sanitized.id());
-        markDirty();
+        setDirty();
         return sanitized;
     }
 
@@ -127,7 +126,7 @@ public class AreaTipAreaStore extends PersistentState {
             blockLookupCache.remove(id);
         }
         if (!removedIds.isEmpty()) {
-            markDirty();
+            setDirty();
         }
         return removedIds.size();
     }
@@ -200,7 +199,7 @@ public class AreaTipAreaStore extends PersistentState {
             blockLookupCache.remove(replacement.id());
         }
         if (changedCount > 0) {
-            markDirty();
+            setDirty();
         }
         return changedCount;
     }
@@ -271,7 +270,7 @@ public class AreaTipAreaStore extends PersistentState {
             blockLookupCache.remove(replacement.id());
         }
         if (removedCount > 0) {
-            markDirty();
+            setDirty();
         }
         return removedCount;
     }
@@ -465,17 +464,17 @@ public class AreaTipAreaStore extends PersistentState {
         ));
     }
 
-    public Optional<StoredArea> firstContaining(Box box) {
-        Vec3d center = box.getCenter();
+    public Optional<StoredArea> firstContaining(AABB box) {
+        Vec3 center = box.getCenter();
         return spatialIndex().first(box, area -> contains(area, center) || containsAnyCorner(area, box));
     }
 
-    AreaTipSpatialIndex.LocalCandidates nearby(Box coverage) {
+    AreaTipSpatialIndex.LocalCandidates nearby(AABB coverage) {
         return spatialIndex().nearby(coverage);
     }
 
-    Optional<StoredArea> firstContaining(Box box, AreaTipSpatialIndex.LocalCandidates candidates) {
-        Vec3d center = box.getCenter();
+    Optional<StoredArea> firstContaining(AABB box, AreaTipSpatialIndex.LocalCandidates candidates) {
+        Vec3 center = box.getCenter();
         return candidates.first(box, area -> contains(area, center) || containsAnyCorner(area, box));
     }
 
@@ -486,22 +485,22 @@ public class AreaTipAreaStore extends PersistentState {
         return spatialIndex;
     }
 
-    private boolean containsAnyCorner(StoredArea area, Box box) {
-        return contains(area, new Vec3d(box.minX, box.minY, box.minZ))
-                || contains(area, new Vec3d(box.minX, box.minY, box.maxZ))
-                || contains(area, new Vec3d(box.minX, box.maxY, box.minZ))
-                || contains(area, new Vec3d(box.minX, box.maxY, box.maxZ))
-                || contains(area, new Vec3d(box.maxX, box.minY, box.minZ))
-                || contains(area, new Vec3d(box.maxX, box.minY, box.maxZ))
-                || contains(area, new Vec3d(box.maxX, box.maxY, box.minZ))
-                || contains(area, new Vec3d(box.maxX, box.maxY, box.maxZ));
+    private boolean containsAnyCorner(StoredArea area, AABB box) {
+        return contains(area, new Vec3(box.minX, box.minY, box.minZ))
+                || contains(area, new Vec3(box.minX, box.minY, box.maxZ))
+                || contains(area, new Vec3(box.minX, box.maxY, box.minZ))
+                || contains(area, new Vec3(box.minX, box.maxY, box.maxZ))
+                || contains(area, new Vec3(box.maxX, box.minY, box.minZ))
+                || contains(area, new Vec3(box.maxX, box.minY, box.maxZ))
+                || contains(area, new Vec3(box.maxX, box.maxY, box.minZ))
+                || contains(area, new Vec3(box.maxX, box.maxY, box.maxZ));
     }
 
-    private boolean contains(StoredArea area, Vec3d pos) {
+    private boolean contains(StoredArea area, Vec3 pos) {
         if (!area.hasBlockSet()) {
             return area.contains(pos);
         }
-        return blockLookup(area).contains(BlockPos.ofFloored(pos));
+        return blockLookup(area).contains(BlockPos.containing(pos));
     }
 
     private Set<BlockPos> blockLookup(StoredArea area) {
@@ -533,7 +532,7 @@ public class AreaTipAreaStore extends PersistentState {
             if (block == null) {
                 continue;
             }
-            sanitized.add(block.toImmutable());
+            sanitized.add(block.immutable());
             if (sanitized.size() >= MAX_STORED_BLOCKS) {
                 break;
             }
@@ -543,7 +542,7 @@ public class AreaTipAreaStore extends PersistentState {
 
     private static BlockPos minOf(List<BlockPos> blocks) {
         if (blocks == null || blocks.isEmpty()) {
-            return BlockPos.ORIGIN;
+            return BlockPos.ZERO;
         }
         int x = Integer.MAX_VALUE;
         int y = Integer.MAX_VALUE;
@@ -558,7 +557,7 @@ public class AreaTipAreaStore extends PersistentState {
 
     private static BlockPos maxOf(List<BlockPos> blocks) {
         if (blocks == null || blocks.isEmpty()) {
-            return BlockPos.ORIGIN;
+            return BlockPos.ZERO;
         }
         int x = Integer.MIN_VALUE;
         int y = Integer.MIN_VALUE;
@@ -577,7 +576,7 @@ public class AreaTipAreaStore extends PersistentState {
         public StoredArea {
             id = id == null ? UUID.randomUUID() : id;
             groupId = groupId == null ? new UUID(0L, 0L) : groupId;
-            center = center == null ? BlockPos.ORIGIN : center.toImmutable();
+            center = center == null ? BlockPos.ZERO : center.immutable();
             color = 0xFF000000 | (color & 0xFFFFFF);
             blocks = sanitizeBlocks(blocks);
             if (!blocks.isEmpty() && (min == null || max == null)) {
@@ -595,8 +594,8 @@ public class AreaTipAreaStore extends PersistentState {
                         Math.max(min.getY(), max.getY()),
                         Math.max(min.getZ(), max.getZ())
                 );
-                min = fixedMin.toImmutable();
-                max = fixedMax.toImmutable();
+                min = fixedMin.immutable();
+                max = fixedMax.immutable();
             } else {
                 min = null;
                 max = null;
@@ -623,9 +622,9 @@ public class AreaTipAreaStore extends PersistentState {
             );
         }
 
-        public boolean contains(Vec3d pos) {
+        public boolean contains(Vec3 pos) {
             if (hasBlockSet()) {
-                return containsBlock(BlockPos.ofFloored(pos));
+                return containsBlock(BlockPos.containing(pos));
             }
             if (hasExactBounds()) {
                 return pos.x >= min.getX() && pos.x <= max.getX() + 1.0D

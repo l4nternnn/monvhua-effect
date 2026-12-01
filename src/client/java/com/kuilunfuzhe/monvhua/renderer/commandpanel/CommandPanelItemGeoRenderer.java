@@ -1,11 +1,11 @@
 package com.kuilunfuzhe.monvhua.renderer.commandpanel;
 
 import com.kuilunfuzhe.monvhua.item.commandpanel.CommandPanelItem;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.item.ItemDisplayContext;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.MathHelper;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
+import net.minecraft.client.Minecraft;
+import net.minecraft.util.Mth;
+import net.minecraft.world.item.ItemDisplayContext;
 import software.bernie.geckolib.cache.object.BakedGeoModel;
 import software.bernie.geckolib.constant.DataTickets;
 import software.bernie.geckolib.model.GeoModel;
@@ -34,7 +34,7 @@ public final class CommandPanelItemGeoRenderer extends GeoItemRenderer<CommandPa
 
     @Override
     public void scaleModelForRender(GeoRenderState state, float width, float height,
-                                    MatrixStack matrices, BakedGeoModel model, boolean reRender) {
+                                    PoseStack matrices, BakedGeoModel model, boolean reRender) {
         float scale = scaleFor(state);
         float previousWidth = this.scaleWidth;
         float previousHeight = this.scaleHeight;
@@ -46,7 +46,7 @@ public final class CommandPanelItemGeoRenderer extends GeoItemRenderer<CommandPa
     }
 
     @Override
-    public void adjustPositionForRender(GeoRenderState state, MatrixStack matrices,
+    public void adjustPositionForRender(GeoRenderState state, PoseStack matrices,
                                         BakedGeoModel model, boolean reRender) {
         super.adjustPositionForRender(state, matrices, model, reRender);
         if (reRender) return;
@@ -59,37 +59,37 @@ public final class CommandPanelItemGeoRenderer extends GeoItemRenderer<CommandPa
         }
     }
 
-    private static void applyMapTransform(MatrixStack matrices, GeoRenderState state, double handX) {
-        MinecraftClient client = MinecraftClient.getInstance();
+    private static void applyMapTransform(PoseStack matrices, GeoRenderState state, double handX) {
+        Minecraft client = Minecraft.getInstance();
         if (client.player == null) return;
         float viewProgress = viewProgress(state);
         float mapAngle = 1.0F - viewProgress;
         float target = VIEW_ANGLE - MAP_TILT_RANGE * mapAngle;
-        double yOffset = MathHelper.lerp(viewProgress, FOLDED_Y_OFFSET, VIEW_Y_OFFSET);
+        double yOffset = Mth.lerp(viewProgress, FOLDED_Y_OFFSET, VIEW_Y_OFFSET);
 
         // MatrixStack post-multiplies: local screen orientation is applied to
         // vertices before the dynamic tilt, without rotating the held position.
         matrices.translate(handX, yOffset, FIRST_PERSON_Z_OFFSET);
         double pivotZ = firstPersonPivotZ(firstPersonScale(viewProgress));
         matrices.translate(0.0D, 0.0D, pivotZ);
-        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(target));
+        matrices.mulPose(Axis.XP.rotationDegrees(target));
         matrices.translate(0.0D, 0.0D, -pivotZ);
         applyModelScreenOrientation(matrices);
     }
 
     private static float viewProgress(GeoRenderState state) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client.player == null) return 0.0F;
         float partialTick = state.getOrDefaultGeckolibData(DataTickets.PARTIAL_TICK, 0.0F);
         // Share the vanilla map curve for tilt, position, scale and pivot.
         // Pitch <= 4.5 is folded; pitch >= 49.5 is fully viewed.
-        float pitch = client.player.getLerpedPitch(partialTick);
-        float progress = MathHelper.clamp(1.0F - pitch / 45.0F + 0.1F, 0.0F, 1.0F);
-        return 0.5F + 0.5F * MathHelper.cos(progress * MathHelper.PI);
+        float pitch = client.player.getXRot(partialTick);
+        float progress = Mth.clamp(1.0F - pitch / 45.0F + 0.1F, 0.0F, 1.0F);
+        return 0.5F + 0.5F * Mth.cos(progress * Mth.PI);
     }
 
     private static float firstPersonScale(float viewProgress) {
-        return MathHelper.lerp(viewProgress, FOLDED_SCALE, VIEW_SCALE);
+        return Mth.lerp(viewProgress, FOLDED_SCALE, VIEW_SCALE);
     }
 
     private static double firstPersonPivotZ(float scale) {
@@ -98,12 +98,12 @@ public final class CommandPanelItemGeoRenderer extends GeoItemRenderer<CommandPa
         return modelPivotZ / 16.0D * scale;
     }
 
-    private static void applyModelScreenOrientation(MatrixStack matrices) {
+    private static void applyModelScreenOrientation(PoseStack matrices) {
         // The top marker is on +Z; GeckoLib bakes the right controls onto -X.
         // A local Y half-turn sends these to -Z/+X while preserving the +Y
         // screen normal. Positive X tilt then puts the marker above the screen.
         // Keep this in the shared model matrix so the attached UI follows it.
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(MODEL_SCREEN_HEADING));
+        matrices.mulPose(Axis.YP.rotationDegrees(MODEL_SCREEN_HEADING));
     }
 
     private static float scaleFor(GeoRenderState state) {

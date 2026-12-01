@@ -1,46 +1,46 @@
 package com.kuilunfuzhe.monvhua.features.possession;
 
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Hand;
-import net.minecraft.world.World;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 
 public class PossessionItem extends Item {
     private static final String SILENCED_TAG = "Silenced";
 
-    public PossessionItem(Settings settings) {
+    public PossessionItem(Properties settings) {
         super(settings);
     }
 
     @Override
-    public ActionResult useOnEntity(ItemStack stack, PlayerEntity user, LivingEntity entity, Hand hand) {
-        if (user.getWorld().isClient()) {
-            return ActionResult.SUCCESS;
+    public InteractionResult interactLivingEntity(ItemStack stack, Player user, LivingEntity entity, InteractionHand hand) {
+        if (user.level().isClientSide()) {
+            return InteractionResult.SUCCESS;
         }
-        if (!(user instanceof ServerPlayerEntity controller) || !(entity instanceof ServerPlayerEntity target)) {
-            return ActionResult.PASS;
+        if (!(user instanceof ServerPlayer controller) || !(entity instanceof ServerPlayer target)) {
+            return InteractionResult.PASS;
         }
-        if (controller.getCommandTags().contains(SILENCED_TAG)) {
-            controller.sendMessage(Text.literal("Cannot focus while silenced."), true);
-            return ActionResult.FAIL;
+        if (controller.getTags().contains(SILENCED_TAG)) {
+            controller.displayClientMessage(Component.literal("Cannot focus while silenced."), true);
+            return InteractionResult.FAIL;
         }
         PossessionManager.start(controller, target, hand);
-        return ActionResult.SUCCESS;
+        return InteractionResult.SUCCESS;
     }
 
     @Override
-    public ActionResult use(World world, PlayerEntity user, Hand hand) {
-        if (!world.isClient() && user instanceof ServerPlayerEntity controller) {
-            if (PossessionManager.isController(controller) || user.isSneaking()) {
+    public InteractionResult use(Level world, Player user, InteractionHand hand) {
+        if (!world.isClientSide() && user instanceof ServerPlayer controller) {
+            if (PossessionManager.isController(controller) || user.isShiftKeyDown()) {
                 PossessionManager.stopByController(controller, controller.getServer());
-                return ActionResult.SUCCESS;
+                return InteractionResult.SUCCESS;
             }
         }
-        return ActionResult.PASS;
+        return InteractionResult.PASS;
     }
 }

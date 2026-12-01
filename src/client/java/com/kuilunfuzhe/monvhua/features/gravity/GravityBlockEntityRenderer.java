@@ -1,24 +1,24 @@
 package com.kuilunfuzhe.monvhua.features.gravity;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.entity.EntityRenderer;
-import net.minecraft.client.render.entity.EntityRendererFactory;
-import net.minecraft.client.render.entity.state.EntityRenderState;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 
 public class GravityBlockEntityRenderer extends EntityRenderer<GravityBlockEntity, GravityBlockEntityRenderer.GravityBlockRenderState> {
     private static final double FAR_RENDER_DISTANCE_SQUARED = 96.0D * 96.0D;
     private static final double BACKFACE_OCCLUSION_MIN_RADIUS = 2.0D;
     private static final double BACKFACE_OCCLUSION_DOT_BIAS = 0.18D;
 
-    public GravityBlockEntityRenderer(EntityRendererFactory.Context context) {
+    public GravityBlockEntityRenderer(EntityRendererProvider.Context context) {
         super(context);
         this.shadowRadius = 0.5F;
     }
@@ -29,8 +29,8 @@ public class GravityBlockEntityRenderer extends EntityRenderer<GravityBlockEntit
     }
 
     @Override
-    public void updateRenderState(GravityBlockEntity entity, GravityBlockRenderState state, float tickDelta) {
-        super.updateRenderState(entity, state, tickDelta);
+    public void extractRenderState(GravityBlockEntity entity, GravityBlockRenderState state, float tickDelta) {
+        super.extractRenderState(entity, state, tickDelta);
         state.blockState = entity.getBlockState();
         state.pitch = lerp(entity.prevRenderPitch, entity.renderPitch, tickDelta);
         state.yaw = lerp(entity.prevRenderYaw, entity.renderYaw, tickDelta);
@@ -42,20 +42,20 @@ public class GravityBlockEntityRenderer extends EntityRenderer<GravityBlockEntit
     }
 
     @Override
-    public void render(GravityBlockRenderState state, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light) {
+    public void render(GravityBlockRenderState state, PoseStack matrices, MultiBufferSource vertexConsumers, int light) {
         if (shouldSkipBlockGroupRender(state)) {
             return;
         }
-        matrices.push();
+        matrices.pushPose();
         matrices.translate(-0.5D, 0.0D, -0.5D);
         matrices.translate(0.5D, 0.5D, 0.5D);
-        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(state.pitch));
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(state.yaw));
-        matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(state.roll));
+        matrices.mulPose(Axis.XP.rotationDegrees(state.pitch));
+        matrices.mulPose(Axis.YP.rotationDegrees(state.yaw));
+        matrices.mulPose(Axis.ZP.rotationDegrees(state.roll));
         matrices.translate(-0.5D, -0.5D, -0.5D);
-        MinecraftClient.getInstance().getBlockRenderManager()
-                .renderBlockAsEntity(state.blockState, matrices, vertexConsumers, light, OverlayTexture.DEFAULT_UV);
-        matrices.pop();
+        Minecraft.getInstance().getBlockRenderer()
+                .renderSingleBlock(state.blockState, matrices, vertexConsumers, light, OverlayTexture.NO_OVERLAY);
+        matrices.popPose();
         super.render(state, matrices, vertexConsumers, light);
     }
 
@@ -67,51 +67,51 @@ public class GravityBlockEntityRenderer extends EntityRenderer<GravityBlockEntit
         if (!state.grouped) {
             return false;
         }
-        if (state.squaredDistanceToCamera > FAR_RENDER_DISTANCE_SQUARED) {
+        if (state.distanceToCameraSq > FAR_RENDER_DISTANCE_SQUARED) {
             return true;
         }
         if (state.groupRadius < BACKFACE_OCCLUSION_MIN_RADIUS) {
             return false;
         }
 
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.gameRenderer == null || client.gameRenderer.getCamera() == null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.gameRenderer == null || client.gameRenderer.getMainCamera() == null) {
             return false;
         }
-        Vec3d groupCenter = currentGroupCenter(client, state);
-        Vec3d camera = client.gameRenderer.getCamera().getPos();
-        Vec3d centerToCamera = camera.subtract(groupCenter);
+        Vec3 groupCenter = currentGroupCenter(client, state);
+        Vec3 camera = client.gameRenderer.getMainCamera().getPosition();
+        Vec3 centerToCamera = camera.subtract(groupCenter);
         double centerDistance = centerToCamera.length();
         if (centerDistance <= state.groupRadius * 1.15D) {
             return false;
         }
 
-        Vec3d centerToBlock = new Vec3d(state.x, state.y, state.z).subtract(groupCenter);
+        Vec3 centerToBlock = new Vec3(state.x, state.y, state.z).subtract(groupCenter);
         double blockDistance = centerToBlock.length();
         if (blockDistance < 1.0E-4D) {
             return false;
         }
-        double facingDot = centerToBlock.dotProduct(centerToCamera) / (blockDistance * centerDistance);
+        double facingDot = centerToBlock.dot(centerToCamera) / (blockDistance * centerDistance);
         return facingDot < -BACKFACE_OCCLUSION_DOT_BIAS;
     }
 
-    private static Vec3d currentGroupCenter(MinecraftClient client, GravityBlockRenderState state) {
-        if (state.groupOwnerId >= 0 && client.world != null) {
-            Entity owner = client.world.getEntityById(state.groupOwnerId);
+    private static Vec3 currentGroupCenter(Minecraft client, GravityBlockRenderState state) {
+        if (state.groupOwnerId >= 0 && client.level != null) {
+            Entity owner = client.level.getEntity(state.groupOwnerId);
             if (owner != null) {
-                return new Vec3d(owner.getX(), owner.getY() + owner.getHeight() + 3.0D + Math.max(0.0D, state.groupRadius - 0.75D), owner.getZ());
+                return new Vec3(owner.getX(), owner.getY() + owner.getBbHeight() + 3.0D + Math.max(0.0D, state.groupRadius - 0.75D), owner.getZ());
             }
         }
         return state.groupCenter;
     }
 
     public static class GravityBlockRenderState extends EntityRenderState {
-        public BlockState blockState = Blocks.STONE.getDefaultState();
+        public BlockState blockState = Blocks.STONE.defaultBlockState();
         public float pitch;
         public float yaw;
         public float roll;
         public boolean grouped;
-        public Vec3d groupCenter = Vec3d.ZERO;
+        public Vec3 groupCenter = Vec3.ZERO;
         public double groupRadius;
         public int groupOwnerId = -1;
     }

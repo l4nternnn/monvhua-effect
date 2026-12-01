@@ -3,23 +3,27 @@ package com.kuilunfuzhe.monvhua.features.forensics.physics;
 import com.kuilunfuzhe.monvhua.features.forensics.*;
 import com.kuilunfuzhe.monvhua.features.block.body.BodyPartManager;
 import com.kuilunfuzhe.monvhua.features.physics_preview.PhysicsPoseDocument;
-import net.minecraft.entity.decoration.DisplayEntity.ItemDisplayEntity;
-import net.minecraft.item.*;
-import net.minecraft.registry.*;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Display.ItemDisplay;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 import java.util.*;
 import java.util.concurrent.*;
-import static net.minecraft.server.command.CommandManager.*;
+import static net.minecraft.commands.Commands.*;
 
 /** Server control authority. No history is written to public corpse data. */
 public final class CorpseHistoryController {
-    private static final Identifier ID=Identifier.of("monvhua","corpse_physics_controller");
-    public static final Item History_Cortol_ITEM =Registry.register(Registries.ITEM,ID,new Item(new Item.Settings()
-            .registryKey(RegistryKey.of(RegistryKeys.ITEM,ID)).maxCount(1)));
+    private static final ResourceLocation ID=ResourceLocation.fromNamespaceAndPath("monvhua","corpse_physics_controller");
+    public static final Item History_Cortol_ITEM =Registry.register(BuiltInRegistries.ITEM,ID,new Item(new Item.Properties()
+            .setId(ResourceKey.create(Registries.ITEM,ID)).stacksTo(1)));
     private static final int MAX_OBJECTS=16;
     private static final long BUDGET=32L*1024*1024, BYTES_PER_FRAME=4096;
     private static final Map<UUID,Entry> entries=new ConcurrentHashMap<>();
@@ -31,21 +35,21 @@ public final class CorpseHistoryController {
         public final UUID id;
         public final CorpsePhysicsCoordinator.LiveView view;
         public final CorpsePhysicsBridge.Session session;
-        private final ItemDisplayEntity display;
+        private final ItemDisplay display;
         private final long order=sequence++;
         private ItemStack expected;
-        private Vec3d position;
+        private Vec3 position;
         private float yaw,pitch;
         private org.joml.Matrix4f root;
         public volatile boolean manual,timeline,active,valid=true;
         public volatile long selectedFrame=-1;public volatile int seconds;
         private UUID viewer;
-        Entry(ItemDisplayEntity display,CorpsePhysicsCoordinator.LiveView view,int seconds){
-            this.id=display.getUuid();this.display=display;this.view=view;
+        Entry(ItemDisplay display,CorpsePhysicsCoordinator.LiveView view,int seconds){
+            this.id=display.getUUID();this.display=display;this.view=view;
             this.session=view==null?null:view.session();this.seconds=seconds;active=view!=null;refresh();
         }
-        private void refresh(){expected=display.getItemStack().copy();position=display.getPos();yaw=display.getYaw();pitch=display.getPitch();
-            root=new org.joml.Matrix4f(com.kuilunfuzhe.monvhua.mixin.forensics.CorpseDisplayAccessor.monvhua$transform(display.getDataTracker()).getMatrix());}
+        private void refresh(){expected=display.getItemStack().copy();position=display.position();yaw=display.getYRot();pitch=display.getXRot();
+            root=new org.joml.Matrix4f(com.kuilunfuzhe.monvhua.mixin.forensics.CorpseDisplayAccessor.monvhua$transform(display.getEntityData()).getMatrix());}
         public boolean current(){return valid&&matches();}
         public boolean frozen(){return manual||timeline;}
         public boolean confirmed(){return !active||session!=null&&session.paused();}
@@ -62,7 +66,7 @@ public final class CorpseHistoryController {
             if(direction<0){for(int i=ids.size()-1;i>=0;i--)if(ids.get(i)<step)return ids.get(i);return ids.getFirst();}
             for(long id:ids)if(id>step)return id;return ids.getLast();
         }
-        Vec3d targetPoint(){return CorpsePoseGeometry.bloodOrigin(display);}
+        Vec3 targetPoint(){return CorpsePoseGeometry.bloodOrigin(display);}
         public PhysicsPoseDocument pose(){
             if(session==null||!confirmed())return null;
             long first=first(),last=last();if(first<0)return null;
@@ -70,16 +74,16 @@ public final class CorpseHistoryController {
             return session.poseAt(step);
         }
         private boolean sameItem(){
-            var current=display.getItemStack();if(ItemStack.areEqual(expected,current))return true;
+            var current=display.getItemStack();if(ItemStack.matches(expected,current))return true;
             // Inventory persistence is not a pose/skin/paint edit and must not destroy a live timeline.
             var a=expected.copy();var b=current.copy();
-            for(var stack:List.of(a,b)){var data=CorpsePoseRecord.data(stack);data.remove("body_part_inv_items");stack.set(net.minecraft.component.DataComponentTypes.CUSTOM_DATA,net.minecraft.component.type.NbtComponent.of(data));}
-            if(!ItemStack.areEqual(a,b))return false;expected=current.copy();return true;
+            for(var stack:List.of(a,b)){var data=CorpsePoseRecord.data(stack);data.remove("body_part_inv_items");stack.set(net.minecraft.core.component.DataComponents.CUSTOM_DATA,net.minecraft.world.item.component.CustomData.of(data));}
+            if(!ItemStack.matches(a,b))return false;expected=current.copy();return true;
         }
-        private boolean matches(){return !display.isRemoved()&&display.getWorld().getEntityById(display.getId())==display
-                &&position.equals(display.getPos())&&yaw==display.getYaw()&&pitch==display.getPitch()
-                &&root.equals(com.kuilunfuzhe.monvhua.mixin.forensics.CorpseDisplayAccessor.monvhua$transform(display.getDataTracker()).getMatrix(),1e-6f)
-                &&sameItem()&&(!CorpseCarryService.isCarried(display)||CorpseTransportController.owns(display.getUuid(),session));}
+        private boolean matches(){return !display.isRemoved()&&display.level().getEntity(display.getId())==display
+                &&position.equals(display.position())&&yaw==display.getYRot()&&pitch==display.getXRot()
+                &&root.equals(com.kuilunfuzhe.monvhua.mixin.forensics.CorpseDisplayAccessor.monvhua$transform(display.getEntityData()).getMatrix(),1e-6f)
+                &&sameItem()&&(!CorpseCarryService.isCarried(display)||CorpseTransportController.owns(display.getUUID(),session));}
     }
     static boolean separationCapacity(int extra){return entries.size()+extra<=MAX_OBJECTS&&used()+extra*reservation(defaultSeconds)<=BUDGET;}
     public static void initialize(){ /* forces item registration */ }
@@ -96,21 +100,21 @@ public final class CorpseHistoryController {
         }
         return true;
     }
-    public static boolean register(ItemDisplayEntity display,CorpsePhysicsCoordinator.LiveView view){
+    public static boolean register(ItemDisplay display,CorpsePhysicsCoordinator.LiveView view){
         if(!view.session().supportsHistory()||view.session().historyHz()!=12)return true; // old provider still supports ordinary deaths
-        remove(display.getUuid()); // a new solve invalidates the previous timeline and its selection
-        if(!reserve(reservation(defaultSeconds),true,display.getUuid()))return false;
+        remove(display.getUUID()); // a new solve invalidates the previous timeline and its selection
+        if(!reserve(reservation(defaultSeconds),true,display.getUUID()))return false;
         view.session().historySeconds(defaultSeconds);
-        entries.put(display.getUuid(),new Entry(display,view,defaultSeconds));return true;
+        entries.put(display.getUUID(),new Entry(display,view,defaultSeconds));return true;
     }
-    public static void completed(ItemDisplayEntity display){var e=entries.get(display.getUuid());if(e!=null){e.refresh();e.active=e.session!=null&&e.session.continuous();}}
+    public static void completed(ItemDisplay display){var e=entries.get(display.getUUID());if(e!=null){e.refresh();e.active=e.session!=null&&e.session.continuous();}}
     public static void remove(UUID id){var e=entries.remove(id);if(e!=null)e.valid=false;selected.values().removeIf(id::equals);}
     public static void reset(){entries.values().forEach(e->e.valid=false);entries.clear();selected.clear();defaultSeconds=5;sequence=0;}
     public static void tick(){
         for(var e:entries.values()){
             if(!e.matches()){remove(e.id);continue;}
-            var viewer=e.viewer==null?null:e.display.getWorld().getServer().getPlayerManager().getPlayer(e.viewer);
-            if(e.timeline&&(viewer==null||viewer.getWorld()!=e.display.getWorld()||!viewer.isAlive()||!viewer.hasPermissionLevel(2)||!viewer.getMainHandStack().isOf(History_Cortol_ITEM)&&!viewer.getMainHandStack().isOf(CorpseGrabController.ITEM)||!CorpseHistoryPicking.reachable(viewer,e))){
+            var viewer=e.viewer==null?null:e.display.level().getServer().getPlayerList().getPlayer(e.viewer);
+            if(e.timeline&&(viewer==null||viewer.level()!=e.display.level()||!viewer.isAlive()||!viewer.hasPermissions(2)||!viewer.getMainHandItem().is(History_Cortol_ITEM)&&!viewer.getMainHandItem().is(CorpseGrabController.ITEM)||!CorpseHistoryPicking.reachable(viewer,e))){
                 e.timeline=false;e.viewer=null;updatePause(e);
             }
         }
@@ -125,69 +129,69 @@ public final class CorpseHistoryController {
     public static boolean paused(UUID id){var e=entries.get(id);return e!=null&&e.frozen();}
 
     /** Called only on the authority server, after the client has selected a visible model. */
-    public static Entry operate(ServerPlayerEntity player,UUID target,boolean open){
-        if(!player.isAlive()||player.isSpectator()||!player.hasPermissionLevel(2)||(!player.getMainHandStack().isOf(History_Cortol_ITEM)&&!player.getMainHandStack().isOf(CorpseGrabController.ITEM)))throw new IllegalArgumentException("仅管理员持控制器可操作尸体");
+    public static Entry operate(ServerPlayer player,UUID target,boolean open){
+        if(!player.isAlive()||player.isSpectator()||!player.hasPermissions(2)||(!player.getMainHandItem().is(History_Cortol_ITEM)&&!player.getMainHandItem().is(CorpseGrabController.ITEM)))throw new IllegalArgumentException("仅管理员持控制器可操作尸体");
         if(!CorpsePhysicsCoordinator.localControl(player.getServer()))throw new IllegalArgumentException("未连接本地物理核心");
         boolean previouslySelected=target==null;
-        if(target==null)target=selected.get(player.getUuid());
+        if(target==null)target=selected.get(player.getUUID());
         if(target==null)throw new IllegalArgumentException("请先瞄准尸体");
-        var entity=player.getWorld().getEntity(target);
-        if(entity!=null&&!(entity instanceof ItemDisplayEntity)){
-            var mapped=BodyPartManager.INTERACTION_TO_DISPLAY.get(target);entity=mapped==null?null:player.getWorld().getEntity(mapped);
+        var entity=player.level().getEntity(target);
+        if(entity!=null&&!(entity instanceof ItemDisplay)){
+            var mapped=BodyPartManager.INTERACTION_TO_DISPLAY.get(target);entity=mapped==null?null:player.level().getEntity(mapped);
         }
-        if(!(entity instanceof ItemDisplayEntity display)||!Forensics.valid(player.getWorld(),display.getItemStack(),display.getUuid().toString()))throw new IllegalArgumentException("尸体已失效");
-        if(CorpseSeparationService.busy(display.getUuid()))throw new IllegalArgumentException("正在分离肢体");
-        var e=entries.get(display.getUuid());
+        if(!(entity instanceof ItemDisplay display)||!Forensics.valid(player.level(),display.getItemStack(),display.getUUID().toString()))throw new IllegalArgumentException("尸体已失效");
+        if(CorpseSeparationService.busy(display.getUUID()))throw new IllegalArgumentException("正在分离肢体");
+        var e=entries.get(display.getUUID());
         if(e==null){
             if(CorpsePhysicsCoordinator.pending(display))throw new IllegalArgumentException("当前核心不支持历史工具");
-            if(!reserve(reservation(1),true,display.getUuid()))throw new IllegalArgumentException("历史预算已满");
+            if(!reserve(reservation(1),true,display.getUUID()))throw new IllegalArgumentException("历史预算已满");
             e=new Entry(display,null,1);entries.put(e.id,e);
         }
         if(!e.matches())throw new IllegalArgumentException("尸体已改变，请重新选择");
-        if(e.timeline&&!Objects.equals(e.viewer,player.getUuid()))throw new IllegalArgumentException("其他管理员正在查看该尸体时间轴");
+        if(e.timeline&&!Objects.equals(e.viewer,player.getUUID()))throw new IllegalArgumentException("其他管理员正在查看该尸体时间轴");
         // Validate an unobstructed ray to an actual body volume on the authority thread.
         boolean visible=previouslySelected&&open?CorpseHistoryPicking.reachable(player,e):CorpseHistoryPicking.hit(player,e)>=0;
         if(!visible)throw new IllegalArgumentException("目标超出距离、被遮挡或未瞄准尸体");
-        selected.put(player.getUuid(),e.id);
+        selected.put(player.getUUID(),e.id);
         CorpseTransportController.releaseTarget(e.id);
-        if(open){for(var previous:entries.values())if(!previous.id.equals(e.id)&&Objects.equals(previous.viewer,player.getUuid()))closeTimeline(previous.id,player.getUuid());CorpseGrabController.releaseTarget(e.id);e.timeline=true;e.viewer=player.getUuid();}
+        if(open){for(var previous:entries.values())if(!previous.id.equals(e.id)&&Objects.equals(previous.viewer,player.getUUID()))closeTimeline(previous.id,player.getUUID());CorpseGrabController.releaseTarget(e.id);e.timeline=true;e.viewer=player.getUUID();}
         else e.manual=!e.manual;
         updatePause(e);return e;
     }
     public static void closeTimeline(UUID id,UUID player){var e=entries.get(id);if(e!=null&&Objects.equals(e.viewer,player)){e.timeline=false;e.viewer=null;updatePause(e);}}
     public static Entry timeline(UUID player){return entries.values().stream().filter(e->e.timeline&&Objects.equals(e.viewer,player)).findFirst().orElse(null);}
     public static void disconnect(UUID player){for(var e:entries.values())if(Objects.equals(e.viewer,player))closeTimeline(e.id,player);selected.remove(player);}
-    public static void selectTimeline(ServerPlayerEntity player,UUID id,long frame){
-        var e=timeline(player.getUuid());
-        if(e==null||!e.id.equals(id)||!e.current()||!player.hasPermissionLevel(2)||!player.getMainHandStack().isOf(History_Cortol_ITEM)
-                ||e.display.getWorld()!=player.getWorld()||!CorpseHistoryPicking.reachable(player,e))throw new IllegalArgumentException("时间轴已失效或目标不可达");
+    public static void selectTimeline(ServerPlayer player,UUID id,long frame){
+        var e=timeline(player.getUUID());
+        if(e==null||!e.id.equals(id)||!e.current()||!player.hasPermissions(2)||!player.getMainHandItem().is(History_Cortol_ITEM)
+                ||e.display.level()!=player.level()||!CorpseHistoryPicking.reachable(player,e))throw new IllegalArgumentException("时间轴已失效或目标不可达");
         e.selectedFrame=frame<0?-1:e.nearest(frame);
     }
-    public static com.mojang.brigadier.builder.LiteralArgumentBuilder<ServerCommandSource> commands(){
-        var root=literal("history").requires(s->s.hasPermissionLevel(2));
+    public static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> commands(){
+        var root=literal("history").requires(s->s.hasPermission(2));
         root.then(literal("status").executes(c->{
-            var p=c.getSource().getPlayer();var id=p==null?null:selected.get(p.getUuid());var e=id==null?null:entries.get(id);
+            var p=c.getSource().getPlayer();var id=p==null?null:selected.get(p.getUUID());var e=id==null?null:entries.get(id);
             String detail=e==null?"": "；所选窗口="+e.seconds+"s，可用帧="+e.first()+".."+e.last()+"，手动冻结="+e.manual+"，界面冻结="+e.timeline;
-            c.getSource().sendFeedback(()->Text.literal("历史默认="+defaultSeconds+"s，对象="+entries.size()+"/16，预留="+used()+"/"+BUDGET+" bytes；一次性模式最多 300 帧；持续模式按活动段限额"+detail),false);return 1;
+            c.getSource().sendSuccess(()->Component.literal("历史默认="+defaultSeconds+"s，对象="+entries.size()+"/16，预留="+used()+"/"+BUDGET+" bytes；一次性模式最多 300 帧；持续模式按活动段限额"+detail),false);return 1;
         }));
         var duration=literal("duration");
         for(boolean all:new boolean[]{true,false})duration.then(literal(all?"default":"selected").then(argument("seconds",com.mojang.brigadier.arguments.IntegerArgumentType.integer(1,60)).executes(c->{
             int n=com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c,"seconds");
             if(all)defaultSeconds=n;
             else {var e=selection(c.getSource());if(e==null)return 0;
-                if(e.session==null){c.getSource().sendError(Text.literal("该尸体没有过程记录"));return 0;}
-                if(!reserve(Math.max(0,reservation(n)-reservation(e.seconds)),false,e.id)){c.getSource().sendError(Text.literal("历史内存预算不足"));return 0;}
+                if(e.session==null){c.getSource().sendFailure(Component.literal("该尸体没有过程记录"));return 0;}
+                if(!reserve(Math.max(0,reservation(n)-reservation(e.seconds)),false,e.id)){c.getSource().sendFailure(Component.literal("历史内存预算不足"));return 0;}
                 e.session.historySeconds(n);e.seconds=n;
                 if(e.selectedFrame>=0)e.selectedFrame=e.nearest(e.selectedFrame);
             }
-            c.getSource().sendFeedback(()->Text.literal("记录窗口="+n+"s；已淘汰帧不会恢复，运行上限不变"),false);return 1;
+            c.getSource().sendSuccess(()->Component.literal("记录窗口="+n+"s；已淘汰帧不会恢复，运行上限不变"),false);return 1;
         })));
         root.then(duration);
         root.then(literal("clear").then(literal("selected").executes(c->{var e=selection(c.getSource());if(e==null)return 0;if(e.session!=null)e.session.clearHistory();e.selectedFrame=-1;return 1;})));
         return root;
     }
-    private static Entry selection(ServerCommandSource source){
-        var p=source.getPlayer();var id=p==null?null:selected.get(p.getUuid());var e=id==null?null:entries.get(id);
-        if(e==null)source.sendError(Text.literal("请先用控制器选择尸体"));return e;
+    private static Entry selection(CommandSourceStack source){
+        var p=source.getPlayer();var id=p==null?null:selected.get(p.getUUID());var e=id==null?null:entries.get(id);
+        if(e==null)source.sendFailure(Component.literal("请先用控制器选择尸体"));return e;
     }
 }

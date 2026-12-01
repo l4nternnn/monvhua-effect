@@ -6,15 +6,14 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.kuilunfuzhe.monvhua.network.SafeClientNetworking;
-import com.kuilunfuzhe.monvhua.network.paint.PaintOverlayPackets;
+import com.kuilunfuzhe.monvhua.features.paint.network.PaintOverlayPackets;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.command.CommandSource;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.text.Text;
-
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Player;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -50,15 +49,15 @@ public final class PlayerPaintCommand {
     }
 
     private static int clearPaint(FabricClientCommandSource source, String targetText) {
-        List<PlayerEntity> targets = resolveTargets(source, targetText);
+        List<Player> targets = resolveTargets(source, targetText);
         if (targets.isEmpty()) {
-            source.sendError(Text.literal("No matching painted players"));
+            source.sendError(Component.literal("No matching painted players"));
             return 0;
         }
 
         int cleared = 0;
-        for (PlayerEntity target : targets) {
-            if (!PlayerSkinPaintManager.isPlayerPainted(target.getUuid())) {
+        for (Player target : targets) {
+            if (!PlayerSkinPaintManager.isPlayerPainted(target.getUUID())) {
                 continue;
             }
             PlayerSkinPaintManager.resetTexture(target);
@@ -66,7 +65,7 @@ public final class PlayerPaintCommand {
             cleared++;
         }
 
-        source.sendFeedback(Text.literal("Cleared player paint: " + cleared + "/" + targets.size()));
+        source.sendFeedback(Component.literal("Cleared player paint: " + cleared + "/" + targets.size()));
         return cleared;
     }
 
@@ -79,22 +78,22 @@ public final class PlayerPaintCommand {
         suggestions.add("@r");
         suggestions.add("@e[type=player]");
         if (context.getSource().getWorld() != null) {
-            for (AbstractClientPlayerEntity player : context.getSource().getWorld().getPlayers()) {
+            for (AbstractClientPlayer player : context.getSource().getWorld().players()) {
                 suggestions.add(player.getName().getString());
             }
         }
-        return CommandSource.suggestMatching(suggestions, builder);
+        return SharedSuggestionProvider.suggest(suggestions, builder);
     }
 
-    private static List<PlayerEntity> resolveTargets(FabricClientCommandSource source, String targetText) {
+    private static List<Player> resolveTargets(FabricClientCommandSource source, String targetText) {
         if (source.getWorld() == null || source.getPlayer() == null) {
             return List.of();
         }
 
         TargetSelector selector = TargetSelector.parse(targetText);
-        List<PlayerEntity> candidates = new ArrayList<>();
+        List<Player> candidates = new ArrayList<>();
         if (selector.isName()) {
-            for (AbstractClientPlayerEntity player : source.getWorld().getPlayers()) {
+            for (AbstractClientPlayer player : source.getWorld().players()) {
                 if (player.getName().getString().equals(selector.name())) {
                     candidates.add(player);
                     break;
@@ -105,8 +104,8 @@ public final class PlayerPaintCommand {
 
         switch (selector.base()) {
             case "@s" -> candidates.add(source.getPlayer());
-            case "@p", "@r" -> candidates.addAll(source.getWorld().getPlayers());
-            case "@a", "@e" -> candidates.addAll(source.getWorld().getPlayers());
+            case "@p", "@r" -> candidates.addAll(source.getWorld().players());
+            case "@a", "@e" -> candidates.addAll(source.getWorld().players());
             default -> {
                 return List.of();
             }
@@ -114,7 +113,7 @@ public final class PlayerPaintCommand {
 
         candidates.removeIf(player -> !selector.matches(player));
         if (selector.base().equals("@p")) {
-            candidates.sort(Comparator.comparingDouble(player -> player.squaredDistanceTo(source.getPosition())));
+            candidates.sort(Comparator.comparingDouble(player -> player.distanceToSqr(source.getPosition())));
         } else if (selector.base().equals("@r")) {
             java.util.Collections.shuffle(candidates);
         }
@@ -174,7 +173,7 @@ public final class PlayerPaintCommand {
             return !name.isEmpty();
         }
 
-        boolean matches(PlayerEntity player) {
+        boolean matches(Player player) {
             if (nameFilter.isEmpty()) {
                 return true;
             }

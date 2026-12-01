@@ -3,11 +3,11 @@ package com.kuilunfuzhe.monvhua.features.portal.client;
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.platform.DepthTestFunction;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.ResourceLocation;
 
 public final class PortalRenderPipelines {
     private static final VertexFormatElement PORTAL_CLIP_W = registerPortalGenericFloatElement("clip W");
@@ -20,15 +20,15 @@ public final class PortalRenderPipelines {
             .build();
 
     public static final RenderPipeline PORTAL_SURFACE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
-                    .withLocation(Identifier.of(MonvhuaMod.MOD_ID, "pipeline/portal_surface"))
-                    .withVertexShader(Identifier.of(MonvhuaMod.MOD_ID, "core/portal_atlas"))
-                    .withFragmentShader(Identifier.of(MonvhuaMod.MOD_ID, "core/portal_atlas"))
+            RenderPipeline.builder(RenderPipelines.MATRICES_PROJECTION_SNIPPET)
+                    .withLocation(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "pipeline/portal_surface"))
+                    .withVertexShader(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "core/portal_atlas"))
+                    .withFragmentShader(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "core/portal_atlas"))
                     .withSampler("Sampler0")
                     .withoutBlend()
                     .withDepthWrite(true)
                     .withCull(false)
-                    .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, VertexFormat.DrawMode.QUADS)
+                    .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.QUADS)
                     .build()
     );
 
@@ -73,15 +73,15 @@ public final class PortalRenderPipelines {
     private static final class BlockAtlasHolder {
         private static final RenderPipeline PORTAL_BLOCK_ATLAS = RenderPipelines.register(
                 RenderPipeline.builder()
-                        .withLocation(Identifier.of(MonvhuaMod.MOD_ID, "pipeline/portal_block_atlas"))
-                        .withVertexShader(Identifier.of(MonvhuaMod.MOD_ID, "core/portal_atlas"))
-                        .withFragmentShader(Identifier.of(MonvhuaMod.MOD_ID, "core/portal_atlas"))
+                        .withLocation(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "pipeline/portal_block_atlas"))
+                        .withVertexShader(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "core/portal_atlas"))
+                        .withFragmentShader(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "core/portal_atlas"))
                         .withSampler("Sampler0")
                         .withoutBlend()
                         .withDepthWrite(false)
                         .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
                         .withCull(false)
-                        .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, VertexFormat.DrawMode.TRIANGLES)
+                        .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.TRIANGLES)
                         .build()
         );
 
@@ -92,28 +92,28 @@ public final class PortalRenderPipelines {
     private static final class FramebufferAreaHolder {
         private static final RenderPipeline PORTAL_FRAMEBUFFER_AREA = RenderPipelines.register(
                 RenderPipeline.builder()
-                        .withLocation(Identifier.of(MonvhuaMod.MOD_ID, "pipeline/portal_framebuffer_area"))
-                        .withVertexShader(Identifier.of(MonvhuaMod.MOD_ID, "core/portal_framebuffer_area"))
-                        .withFragmentShader(Identifier.of(MonvhuaMod.MOD_ID, "core/portal_framebuffer_area"))
+                        .withLocation(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "pipeline/portal_framebuffer_area"))
+                        .withVertexShader(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "core/portal_framebuffer_area"))
+                        .withFragmentShader(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "core/portal_framebuffer_area"))
                         .withSampler("InSampler")
                         .withoutBlend()
                         .withDepthWrite(false)
                         .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
                         .withCull(false)
-                        .withVertexFormat(PORTAL_FRAMEBUFFER_AREA_FORMAT, VertexFormat.DrawMode.TRIANGLES)
+                        .withVertexFormat(PORTAL_FRAMEBUFFER_AREA_FORMAT, VertexFormat.Mode.TRIANGLES)
                         .build()
         );
         private static final RenderPipeline PORTAL_FRAMEBUFFER_AREA_NO_DEPTH = RenderPipelines.register(
                 RenderPipeline.builder()
-                        .withLocation(Identifier.of(MonvhuaMod.MOD_ID, "pipeline/portal_framebuffer_area_no_depth"))
-                        .withVertexShader(Identifier.of(MonvhuaMod.MOD_ID, "core/portal_framebuffer_area"))
-                        .withFragmentShader(Identifier.of(MonvhuaMod.MOD_ID, "core/portal_framebuffer_area"))
+                        .withLocation(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "pipeline/portal_framebuffer_area_no_depth"))
+                        .withVertexShader(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "core/portal_framebuffer_area"))
+                        .withFragmentShader(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "core/portal_framebuffer_area"))
                         .withSampler("InSampler")
                         .withoutBlend()
                         .withDepthWrite(false)
                         .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
                         .withCull(false)
-                        .withVertexFormat(PORTAL_FRAMEBUFFER_AREA_FORMAT, VertexFormat.DrawMode.TRIANGLES)
+                        .withVertexFormat(PORTAL_FRAMEBUFFER_AREA_FORMAT, VertexFormat.Mode.TRIANGLES)
                         .build()
         );
 
@@ -124,28 +124,28 @@ public final class PortalRenderPipelines {
     private static final class FramebufferScreenAreaHolder {
         private static final RenderPipeline PORTAL_FRAMEBUFFER_SCREEN_AREA = RenderPipelines.register(
                 RenderPipeline.builder()
-                        .withLocation(Identifier.of(MonvhuaMod.MOD_ID, "pipeline/portal_framebuffer_screen_area"))
-                        .withVertexShader(Identifier.of(MonvhuaMod.MOD_ID, "core/portal_framebuffer_screen_area"))
-                        .withFragmentShader(Identifier.of(MonvhuaMod.MOD_ID, "core/portal_framebuffer_screen_area"))
+                        .withLocation(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "pipeline/portal_framebuffer_screen_area"))
+                        .withVertexShader(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "core/portal_framebuffer_screen_area"))
+                        .withFragmentShader(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "core/portal_framebuffer_screen_area"))
                         .withSampler("InSampler")
                         .withoutBlend()
                         .withDepthWrite(false)
                         .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
                         .withCull(false)
-                        .withVertexFormat(PORTAL_FRAMEBUFFER_AREA_FORMAT, VertexFormat.DrawMode.TRIANGLES)
+                        .withVertexFormat(PORTAL_FRAMEBUFFER_AREA_FORMAT, VertexFormat.Mode.TRIANGLES)
                         .build()
         );
         private static final RenderPipeline PORTAL_FRAMEBUFFER_SCREEN_AREA_NO_DEPTH = RenderPipelines.register(
                 RenderPipeline.builder()
-                        .withLocation(Identifier.of(MonvhuaMod.MOD_ID, "pipeline/portal_framebuffer_screen_area_no_depth"))
-                        .withVertexShader(Identifier.of(MonvhuaMod.MOD_ID, "core/portal_framebuffer_screen_area"))
-                        .withFragmentShader(Identifier.of(MonvhuaMod.MOD_ID, "core/portal_framebuffer_screen_area"))
+                        .withLocation(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "pipeline/portal_framebuffer_screen_area_no_depth"))
+                        .withVertexShader(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "core/portal_framebuffer_screen_area"))
+                        .withFragmentShader(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "core/portal_framebuffer_screen_area"))
                         .withSampler("InSampler")
                         .withoutBlend()
                         .withDepthWrite(false)
                         .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
                         .withCull(false)
-                        .withVertexFormat(PORTAL_FRAMEBUFFER_AREA_FORMAT, VertexFormat.DrawMode.TRIANGLES)
+                        .withVertexFormat(PORTAL_FRAMEBUFFER_AREA_FORMAT, VertexFormat.Mode.TRIANGLES)
                         .build()
         );
 
@@ -156,14 +156,14 @@ public final class PortalRenderPipelines {
     private static final class HorizonHolder {
         private static final RenderPipeline PORTAL_HORIZON = RenderPipelines.register(
                 RenderPipeline.builder()
-                        .withLocation(Identifier.of(MonvhuaMod.MOD_ID, "pipeline/portal_horizon"))
-                        .withVertexShader(Identifier.of(MonvhuaMod.MOD_ID, "core/portal_horizon"))
-                        .withFragmentShader(Identifier.of(MonvhuaMod.MOD_ID, "core/portal_horizon"))
+                        .withLocation(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "pipeline/portal_horizon"))
+                        .withVertexShader(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "core/portal_horizon"))
+                        .withFragmentShader(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "core/portal_horizon"))
                         .withoutBlend()
                         .withDepthWrite(false)
                         .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
                         .withCull(false)
-                        .withVertexFormat(VertexFormats.POSITION_COLOR, VertexFormat.DrawMode.TRIANGLES)
+                        .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.TRIANGLES)
                         .build()
         );
 

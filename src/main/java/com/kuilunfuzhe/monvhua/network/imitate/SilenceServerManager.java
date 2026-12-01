@@ -1,8 +1,8 @@
 package com.kuilunfuzhe.monvhua.network.imitate;
 
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
+import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -31,18 +31,18 @@ public class SilenceServerManager {
 
         silenceEndTime.forEach((targetUUID, endTime) -> {
             if (now >= endTime) {
-                ServerPlayerEntity target = server.getPlayerManager().getPlayer(targetUUID);
+                ServerPlayer target = server.getPlayerList().getPlayer(targetUUID);
                 if (target != null && !notifiedEnd.containsKey(targetUUID)) {
-                    target.sendMessage(Text.literal("§a静音效果已结束"), true);
+                    target.displayClientMessage(Component.literal("§a静音效果已结束"), true);
                     LOGGER.info("玩家 {} 静音效果已结束", target.getName().getString());
                     notifiedEnd.put(targetUUID, true);
                 }
 
                 UUID casterUUID = casterMap.get(targetUUID);
                 if (casterUUID != null) {
-                    ServerPlayerEntity caster = server.getPlayerManager().getPlayer(casterUUID);
+                    ServerPlayer caster = server.getPlayerList().getPlayer(casterUUID);
                     if (caster != null) {
-                        caster.sendMessage(Text.literal("§a静音效果已结束，目标恢复正常"), true);
+                        caster.displayClientMessage(Component.literal("§a静音效果已结束，目标恢复正常"), true);
                         LOGGER.info("施法者 {} 收到静音结束提示", caster.getName().getString());
                     }
                 }

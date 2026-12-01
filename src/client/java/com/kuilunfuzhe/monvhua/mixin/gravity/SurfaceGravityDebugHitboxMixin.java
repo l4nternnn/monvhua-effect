@@ -2,20 +2,20 @@ package com.kuilunfuzhe.monvhua.mixin.gravity;
 
 import com.kuilunfuzhe.monvhua.features.gravity.GravityMagic;
 import com.kuilunfuzhe.monvhua.features.gravity.SurfaceGravityCollision;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.VertexRendering;
-import net.minecraft.client.render.entity.EntityRenderDispatcher;
-import net.minecraft.client.render.entity.state.EntityHitboxAndView;
-import net.minecraft.client.render.entity.state.EntityRenderState;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.ShapeRenderer;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.entity.state.HitboxesRenderState;
+import net.minecraft.client.renderer.entity.state.PlayerRenderState;
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -26,26 +26,26 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(EntityRenderDispatcher.class)
 public abstract class SurfaceGravityDebugHitboxMixin {
     @Inject(
-            method = "renderHitboxes(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/entity/state/EntityRenderState;Lnet/minecraft/client/render/entity/state/EntityHitboxAndView;Lnet/minecraft/client/render/VertexConsumerProvider;)V",
+            method = "renderHitboxes(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/entity/state/EntityRenderState;Lnet/minecraft/client/renderer/entity/state/HitboxesRenderState;Lnet/minecraft/client/renderer/MultiBufferSource;)V",
             at = @At("HEAD"),
             cancellable = true
     )
-    private void monvhua$renderSurfaceGravityHitboxes(MatrixStack matrices, EntityRenderState state, EntityHitboxAndView hitbox, VertexConsumerProvider vertexConsumers, CallbackInfo ci) {
+    private void monvhua$renderSurfaceGravityHitboxes(PoseStack matrices, EntityRenderState state, HitboxesRenderState hitbox, MultiBufferSource vertexConsumers, CallbackInfo ci) {
         Entity entity = monvhua$getEntity(state);
         Direction downDirection = GravityMagic.getSurfaceGravityDirection(entity);
         if (entity == null || downDirection == null || downDirection == Direction.DOWN) {
             return;
         }
 
-        Vec3d anchor = SurfaceGravityCollision.anchorFromBox(downDirection, entity.getBoundingBox());
-        Vec3d renderOrigin = new Vec3d(state.x, state.y, state.z);
-        Box box = entity.getBoundingBox().offset(renderOrigin.subtract(anchor));
-        Vec3d eye = SurfaceGravityCollision.eyePosFromBox(entity, downDirection, box);
-        Vec3d eyeLocal = eye.subtract(renderOrigin);
-        Vec3d look = GravityMagic.getSurfaceLook(entity);
+        Vec3 anchor = SurfaceGravityCollision.anchorFromBox(downDirection, entity.getBoundingBox());
+        Vec3 renderOrigin = new Vec3(state.x, state.y, state.z);
+        AABB box = entity.getBoundingBox().move(renderOrigin.subtract(anchor));
+        Vec3 eye = SurfaceGravityCollision.eyePosFromBox(entity, downDirection, box);
+        Vec3 eyeLocal = eye.subtract(renderOrigin);
+        Vec3 look = GravityMagic.getSurfaceLook(entity);
 
-        VertexConsumer vertices = vertexConsumers.getBuffer(RenderLayer.getLines());
-        VertexRendering.drawBox(
+        VertexConsumer vertices = vertexConsumers.getBuffer(RenderType.lines());
+        ShapeRenderer.renderLineBox(
                 matrices,
                 vertices,
                 box.minX - state.x,
@@ -59,11 +59,11 @@ public abstract class SurfaceGravityDebugHitboxMixin {
                 1.0F,
                 1.0F
         );
-        VertexRendering.drawVector(
+        ShapeRenderer.renderVector(
                 matrices,
                 vertices,
                 new Vector3f((float) eyeLocal.x, (float) eyeLocal.y, (float) eyeLocal.z),
-                look.multiply(3.0D),
+                look.scale(3.0D),
                 -16776961
         );
         ci.cancel();
@@ -71,10 +71,10 @@ public abstract class SurfaceGravityDebugHitboxMixin {
 
     @Unique
     private static Entity monvhua$getEntity(EntityRenderState state) {
-        if (!(state instanceof PlayerEntityRenderState playerState)) {
+        if (!(state instanceof PlayerRenderState playerState)) {
             return null;
         }
-        MinecraftClient client = MinecraftClient.getInstance();
-        return client.world == null ? null : client.world.getEntityById(playerState.id);
+        Minecraft client = Minecraft.getInstance();
+        return client.level == null ? null : client.level.getEntity(playerState.id);
     }
 }

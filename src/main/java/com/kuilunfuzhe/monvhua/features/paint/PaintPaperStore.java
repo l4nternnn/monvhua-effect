@@ -3,12 +3,6 @@ package com.kuilunfuzhe.monvhua.features.paint;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.mojang.datafixers.util.Either;
-import net.minecraft.datafixer.DataFixTypes;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Uuids;
-import net.minecraft.world.PersistentState;
-import net.minecraft.world.PersistentStateType;
-
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -16,8 +10,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.IntStream;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.datafix.DataFixTypes;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
 
-public class PaintPaperStore extends PersistentState {
+public class PaintPaperStore extends SavedData {
     public static final int MAX_IMPORTED_IMAGE_PIXELS = 8_388_608;
     private static final Codec<int[]> PIXELS_CODEC = Codec.INT_STREAM.xmap(IntStream::toArray, Arrays::stream);
     public static final Codec<Cell> CELL_CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -27,12 +26,12 @@ public class PaintPaperStore extends PersistentState {
             PIXELS_CODEC.fieldOf("pixels").forGetter(Cell::pixels)
     ).apply(instance, Cell::new));
     public static final Codec<PaperData> PAPER_DATA_CODEC = RecordCodecBuilder.create(instance -> instance.group(
-            Uuids.CODEC.fieldOf("id").forGetter(PaperData::id),
+            UUIDUtil.AUTHLIB_CODEC.fieldOf("id").forGetter(PaperData::id),
             Codec.INT.fieldOf("size").forGetter(PaperData::size),
             CELL_CODEC.listOf().fieldOf("cells").forGetter(PaperData::cells)
     ).apply(instance, PaperData::new));
     public static final Codec<ImportedImage> IMPORTED_IMAGE_CODEC = RecordCodecBuilder.create(instance -> instance.group(
-            Uuids.CODEC.fieldOf("id").forGetter(ImportedImage::id),
+            UUIDUtil.AUTHLIB_CODEC.fieldOf("id").forGetter(ImportedImage::id),
             Codec.STRING.fieldOf("name").forGetter(ImportedImage::name),
             Codec.INT.fieldOf("width").forGetter(ImportedImage::width),
             Codec.INT.fieldOf("height").forGetter(ImportedImage::height),
@@ -46,7 +45,7 @@ public class PaintPaperStore extends PersistentState {
             .xmap(data -> data.map(PaintPaperStore::new,
                             stored -> new PaintPaperStore(stored.papers(), stored.importedImages())),
                     store -> Either.right(new StoreData(store.toPapers(), store.toImportedImages())));
-    public static final PersistentStateType<PaintPaperStore> TYPE = new PersistentStateType<>(
+    public static final SavedDataType<PaintPaperStore> TYPE = new SavedDataType<>(
             "monvhua_paint_papers",
             PaintPaperStore::new,
             CODEC,
@@ -74,8 +73,8 @@ public class PaintPaperStore extends PersistentState {
         }
     }
 
-    public static PaintPaperStore get(ServerWorld world) {
-        return world.getPersistentStateManager().getOrCreate(TYPE);
+    public static PaintPaperStore get(ServerLevel world) {
+        return world.getDataStorage().computeIfAbsent(TYPE);
     }
 
     public PaperData get(UUID id) {
@@ -84,7 +83,7 @@ public class PaintPaperStore extends PersistentState {
 
     public void put(PaperData data) {
         papers.put(data.id(), data.sanitized());
-        markDirty();
+        setDirty();
     }
 
     public ImportedImage getImportedImage(UUID id) {
@@ -96,7 +95,7 @@ public class PaintPaperStore extends PersistentState {
             return;
         }
         importedImages.put(image.id(), image);
-        markDirty();
+        setDirty();
     }
 
     private List<PaperData> toPapers() {

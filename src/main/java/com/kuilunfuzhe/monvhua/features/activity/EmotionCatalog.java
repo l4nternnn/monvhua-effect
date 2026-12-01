@@ -6,8 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.util.Identifier;
-
+import net.minecraft.resources.ResourceLocation;
 import java.io.BufferedReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -88,7 +87,7 @@ public final class EmotionCatalog {
                         file,
                         type,
                         effect,
-                        file.isBlank() ? null : Identifier.of(MonvhuaMod.MOD_ID, "textures/emotion/" + file)
+                        file.isBlank() ? null : ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "textures/emotion/" + file)
                 ));
             }
             return entries;
@@ -149,6 +148,6 @@ public final class EmotionCatalog {
         BLOCK_DISPLAY
     }
 
-    public record Entry(int id, String file, Type type, String effect, Identifier resourceId) {
+    public record Entry(int id, String file, Type type, String effect, ResourceLocation resourceId) {
     }
 }

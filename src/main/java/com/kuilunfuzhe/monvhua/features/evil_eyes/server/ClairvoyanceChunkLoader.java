@@ -1,12 +1,11 @@
 package com.kuilunfuzhe.monvhua.features.evil_eyes.server;
 
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.World;
-
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -22,7 +21,7 @@ public final class ClairvoyanceChunkLoader {
     private ClairvoyanceChunkLoader() {
     }
 
-    public static void startWatching(UUID viewerId, ServerWorld world, Vec3d targetPos, long now) {
+    public static void startWatching(UUID viewerId, ServerLevel world, Vec3 targetPos, long now) {
         if (world == null) {
             return;
         }
@@ -39,15 +38,15 @@ public final class ClairvoyanceChunkLoader {
     }
 
     public static void tick(MinecraftServer server) {
-        long now = server.getOverworld().getTime();
+        long now = server.overworld().getGameTime();
         for (Session session : new HashSet<>(SESSIONS.values())) {
-            ServerWorld world = session.world;
+            ServerLevel world = session.world;
             if (world == null) {
                 releaseAll(session, now);
                 SESSIONS.remove(session.viewerId);
                 continue;
             }
-            if (!world.isChunkLoaded(ChunkPos.toLong(session.centerChunkX, session.centerChunkZ))) {
+            if (!world.areEntitiesLoaded(ChunkPos.asLong(session.centerChunkX, session.centerChunkZ))) {
                 // keep leases alive; the target world may still be valid
             }
         }
@@ -65,7 +64,7 @@ public final class ClairvoyanceChunkLoader {
         });
     }
 
-    public static void update(UUID viewerId, ServerWorld world, Vec3d targetPos, long now) {
+    public static void update(UUID viewerId, ServerLevel world, Vec3 targetPos, long now) {
         if (world == null) {
             return;
         }
@@ -73,7 +72,7 @@ public final class ClairvoyanceChunkLoader {
         updateSession(session, world, targetPos, now);
     }
 
-    private static void updateSession(Session session, ServerWorld world, Vec3d targetPos, long now) {
+    private static void updateSession(Session session, ServerLevel world, Vec3 targetPos, long now) {
         session.world = world;
         int centerChunkX = ((int) Math.floor(targetPos.x)) >> 4;
         int centerChunkZ = ((int) Math.floor(targetPos.z)) >> 4;
@@ -83,7 +82,7 @@ public final class ClairvoyanceChunkLoader {
         Set<ChunkKey> desired = new HashSet<>();
         for (int dx = -LOAD_RADIUS; dx <= LOAD_RADIUS; dx++) {
             for (int dz = -LOAD_RADIUS; dz <= LOAD_RADIUS; dz++) {
-                desired.add(new ChunkKey(world.getRegistryKey(), ChunkPos.toLong(centerChunkX + dx, centerChunkZ + dz)));
+                desired.add(new ChunkKey(world.dimension(), ChunkPos.asLong(centerChunkX + dx, centerChunkZ + dz)));
             }
         }
 
@@ -107,14 +106,14 @@ public final class ClairvoyanceChunkLoader {
         session.heldChunks.clear();
     }
 
-    private static void acquire(Session session, ServerWorld world, ChunkKey chunkKey, long now) {
+    private static void acquire(Session session, ServerLevel world, ChunkKey chunkKey, long now) {
         ChunkLease lease = LEASES.get(chunkKey);
         if (lease == null) {
             lease = new ChunkLease();
             lease.world = world;
-            lease.chunkX = ChunkPos.getPackedX(chunkKey.pos);
-            lease.chunkZ = ChunkPos.getPackedZ(chunkKey.pos);
-            lease.originallyForced = world.getForcedChunks().contains(chunkKey.pos);
+            lease.chunkX = ChunkPos.getX(chunkKey.pos);
+            lease.chunkZ = ChunkPos.getZ(chunkKey.pos);
+            lease.originallyForced = world.getForceLoadedChunks().contains(chunkKey.pos);
             lease.refCount = 0;
             LEASES.put(chunkKey, lease);
         }
@@ -142,7 +141,7 @@ public final class ClairvoyanceChunkLoader {
 
     private static final class Session {
         private final UUID viewerId;
-        private ServerWorld world;
+        private ServerLevel world;
         private int centerChunkX;
         private int centerChunkZ;
         private final Set<ChunkKey> heldChunks = new HashSet<>();
@@ -152,11 +151,11 @@ public final class ClairvoyanceChunkLoader {
         }
     }
 
-    private record ChunkKey(RegistryKey<World> worldKey, long pos) {
+    private record ChunkKey(ResourceKey<Level> worldKey, long pos) {
     }
 
     private static final class ChunkLease {
-        private ServerWorld world;
+        private ServerLevel world;
         private int chunkX;
         private int chunkZ;
         private int refCount;

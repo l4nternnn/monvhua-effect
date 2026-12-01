@@ -6,12 +6,12 @@ import java.util.*;
 public final class InspectionRecords {
     private InspectionRecords() {}
     /** Filter and cap on the server; equal-damage hits retain chronological order. */
-    public static List<NbtCompound> strongest(NbtList hits, String part, int limit) {
-        List<NbtCompound> matching = new ArrayList<>();
-        for (NbtElement element : hits) if (element instanceof NbtCompound hit
-                && hit.getString("part", "unknown").equals(part)
-                && Float.isFinite(hit.getFloat("amount", 0)) && hit.getFloat("amount", 0) > 0) matching.add(hit);
-        matching.sort(Comparator.comparingDouble((NbtCompound h) -> h.getFloat("amount", 0)).reversed());
-        return matching.stream().limit(Math.max(0, limit)).map(NbtCompound::copy).toList();
+    public static List<CompoundTag> strongest(ListTag hits, String part, int limit) {
+        List<CompoundTag> matching = new ArrayList<>();
+        for (Tag element : hits) if (element instanceof CompoundTag hit
+                && hit.getStringOr("part", "unknown").equals(part)
+                && Float.isFinite(hit.getFloatOr("amount", 0)) && hit.getFloatOr("amount", 0) > 0) matching.add(hit);
+        matching.sort(Comparator.comparingDouble((CompoundTag h) -> h.getFloatOr("amount", 0)).reversed());
+        return matching.stream().limit(Math.max(0, limit)).map(CompoundTag::copy).toList();
     }
 }

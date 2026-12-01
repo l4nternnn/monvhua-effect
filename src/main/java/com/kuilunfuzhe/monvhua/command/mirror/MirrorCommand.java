@@ -8,14 +8,13 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.command.CommandRegistryAccess;
-import net.minecraft.command.argument.Vec3ArgumentType;
-import net.minecraft.server.command.CommandManager;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.Vec3d;
-
+import net.minecraft.commands.CommandBuildContext;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.coordinates.Vec3Argument;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -34,125 +33,125 @@ public class MirrorCommand {
 	public static final Map<UUID, Integer> CHARGING_PLAYERS = new ConcurrentHashMap<>();
 	private static final Map<UUID, Integer> CHARGING_STAGE = new ConcurrentHashMap<>();
 
-	public static void register(CommandDispatcher<ServerCommandSource> dispatcher,
-	                            CommandRegistryAccess registryAccess,
-	                            CommandManager.RegistrationEnvironment environment) {
-		dispatcher.register(CommandManager.literal("clairvoyance-mirror_镜像")
-			.requires(source -> source.hasPermissionLevel(2))
-			.then(CommandManager.literal("set_设置")
-				.then(CommandManager.argument("slot", IntegerArgumentType.integer(1, 2))
-					.then(CommandManager.literal("hspos_设定点")
-						.then(CommandManager.argument("pos", Vec3ArgumentType.vec3())
+	public static void register(CommandDispatcher<CommandSourceStack> dispatcher,
+	                            CommandBuildContext registryAccess,
+	                            Commands.CommandSelection environment) {
+		dispatcher.register(Commands.literal("clairvoyance-mirror_镜像")
+			.requires(source -> source.hasPermission(2))
+			.then(Commands.literal("set_设置")
+				.then(Commands.argument("slot", IntegerArgumentType.integer(1, 2))
+					.then(Commands.literal("hspos_设定点")
+						.then(Commands.argument("pos", Vec3Argument.vec3())
 							.executes(ctx -> executeSetHsPos(ctx.getSource(),
 								IntegerArgumentType.getInteger(ctx, "slot"),
-								Vec3ArgumentType.getVec3(ctx, "pos")))))
-					.then(CommandManager.literal("mappos_映射点")
-						.then(CommandManager.argument("pos", Vec3ArgumentType.vec3())
+								Vec3Argument.getVec3(ctx, "pos")))))
+					.then(Commands.literal("mappos_映射点")
+						.then(Commands.argument("pos", Vec3Argument.vec3())
 							.executes(ctx -> executeSetMapPos(ctx.getSource(),
 								IntegerArgumentType.getInteger(ctx, "slot"),
-								Vec3ArgumentType.getVec3(ctx, "pos")))))
-					.then(CommandManager.literal("radius_半径")
-						.then(CommandManager.argument("radius", DoubleArgumentType.doubleArg(1.0, 200.0))
+								Vec3Argument.getVec3(ctx, "pos")))))
+					.then(Commands.literal("radius_半径")
+						.then(Commands.argument("radius", DoubleArgumentType.doubleArg(1.0, 200.0))
 							.executes(ctx -> executeSetRadius(ctx.getSource(),
 								IntegerArgumentType.getInteger(ctx, "slot"),
 								DoubleArgumentType.getDouble(ctx, "radius")))))))
-			.then(CommandManager.literal("remove_移除")
-				.then(CommandManager.argument("slot", IntegerArgumentType.integer(1, 2))
+			.then(Commands.literal("remove_移除")
+				.then(Commands.argument("slot", IntegerArgumentType.integer(1, 2))
 					.executes(ctx -> executeRemove(ctx.getSource(),
 						IntegerArgumentType.getInteger(ctx, "slot")))))
-			.then(CommandManager.literal("list_列出所有")
+			.then(Commands.literal("list_列出所有")
 				.executes(ctx -> executeList(ctx.getSource())))
-			.then(CommandManager.literal("clear_清除")
+			.then(Commands.literal("clear_清除")
 				.executes(ctx -> executeClear(ctx.getSource())))
 		);
 	}
 
-	private static int executeSetHsPos(ServerCommandSource source, int slot, Vec3d hsPos) {
-		ServerPlayerEntity player = source.getPlayer();
+	private static int executeSetHsPos(CommandSourceStack source, int slot, Vec3 hsPos) {
+		ServerPlayer player = source.getPlayer();
 		if (player == null) return 0;
 
-		MirrorDataStore.setHsPos(player.getUuid(), slot, hsPos);
-		source.sendMessage(Text.literal("§a镜面 " + slot + " hs_发生点已设置为: §f" + fmtPos(hsPos)));
+		MirrorDataStore.setHsPos(player.getUUID(), slot, hsPos);
+		source.sendSystemMessage(Component.literal("§a镜面 " + slot + " hs_发生点已设置为: §f" + fmtPos(hsPos)));
 		syncToClient(player);
 		return 1;
 	}
 
-	private static int executeSetMapPos(ServerCommandSource source, int slot, Vec3d mapPos) {
-		ServerPlayerEntity player = source.getPlayer();
+	private static int executeSetMapPos(CommandSourceStack source, int slot, Vec3 mapPos) {
+		ServerPlayer player = source.getPlayer();
 		if (player == null) return 0;
 
-		MirrorDataStore.setMapPos(player.getUuid(), slot, mapPos);
-		source.sendMessage(Text.literal("§a镜面 " + slot + " map_映射点已设置为: §f" + fmtPos(mapPos)));
+		MirrorDataStore.setMapPos(player.getUUID(), slot, mapPos);
+		source.sendSystemMessage(Component.literal("§a镜面 " + slot + " map_映射点已设置为: §f" + fmtPos(mapPos)));
 		syncToClient(player);
 		return 1;
 	}
 
-	private static int executeSetRadius(ServerCommandSource source, int slot, double radius) {
-		ServerPlayerEntity player = source.getPlayer();
+	private static int executeSetRadius(CommandSourceStack source, int slot, double radius) {
+		ServerPlayer player = source.getPlayer();
 		if (player == null) return 0;
 
-		MirrorDataStore.setRadius(player.getUuid(), slot, radius);
-		source.sendMessage(Text.literal("§a镜面 " + slot + " 触发半径已设置为: §f" + String.format("%.1f", radius)));
+		MirrorDataStore.setRadius(player.getUUID(), slot, radius);
+		source.sendSystemMessage(Component.literal("§a镜面 " + slot + " 触发半径已设置为: §f" + String.format("%.1f", radius)));
 		syncToClient(player);
 		return 1;
 	}
 
-	private static int executeRemove(ServerCommandSource source, int slot) {
-		ServerPlayerEntity player = source.getPlayer();
+	private static int executeRemove(CommandSourceStack source, int slot) {
+		ServerPlayer player = source.getPlayer();
 		if (player == null) return 0;
 
-		MirrorDataStore.removeSlot(player.getUuid(), slot);
-		source.sendMessage(Text.literal("§a镜面 " + slot + " 已清除"));
+		MirrorDataStore.removeSlot(player.getUUID(), slot);
+		source.sendSystemMessage(Component.literal("§a镜面 " + slot + " 已清除"));
 		syncToClient(player);
 		return 1;
 	}
 
-	private static int executeList(ServerCommandSource source) {
-		ServerPlayerEntity player = source.getPlayer();
+	private static int executeList(CommandSourceStack source) {
+		ServerPlayer player = source.getPlayer();
 		if (player == null) return 0;
 
-		MirrorDataStore.PlayerData data = MirrorDataStore.getOrCreate(player.getUuid());
-		source.sendMessage(Text.literal("§b=== 镜面列表 ==="));
+		MirrorDataStore.PlayerData data = MirrorDataStore.getOrCreate(player.getUUID());
+		source.sendSystemMessage(Component.literal("§b=== 镜面列表 ==="));
 
 		boolean anyActive = false;
 		for (int i = 0; i < 2; i++) {
 			MirrorDataStore.SlotData slot = (data.slots != null && i < data.slots.length) ? data.slots[i] : null;
 			if (slot != null) {
 				anyActive = true;
-				source.sendMessage(Text.literal("§a镜面 " + (i + 1) + ":"));
-				source.sendMessage(Text.literal("  §fhs: " + fmtPos(slot.hsPos()) + "  map: " + fmtPos(slot.mapPos()) + "  r=" + String.format("%.1f", slot.radius())));
+				source.sendSystemMessage(Component.literal("§a镜面 " + (i + 1) + ":"));
+				source.sendSystemMessage(Component.literal("  §fhs: " + fmtPos(slot.hsPos()) + "  map: " + fmtPos(slot.mapPos()) + "  r=" + String.format("%.1f", slot.radius())));
 			} else {
-				source.sendMessage(Text.literal("§7镜面 " + (i + 1) + ": 未设置"));
+				source.sendSystemMessage(Component.literal("§7镜面 " + (i + 1) + ": 未设置"));
 			}
 		}
 
-		boolean active = VIEWPORT_ACTIVE.getOrDefault(player.getUuid(), false);
-		int stage = VIEWPORT_STAGE.getOrDefault(player.getUuid(), Evil_Eyes.getPlayerStage(player, Evil_Eyes.configManager));
-		int usesLeft = VIEWPORT_USES_LEFT.getOrDefault(player.getUuid(), MirrorConfig.getInstance().getViewCount(stage));
-		source.sendMessage(Text.literal("§6镜像视图: " + (active ? "§a开启" : "§7关闭") + " §7剩余使用次数: §f" + usesLeft));
+		boolean active = VIEWPORT_ACTIVE.getOrDefault(player.getUUID(), false);
+		int stage = VIEWPORT_STAGE.getOrDefault(player.getUUID(), Evil_Eyes.getPlayerStage(player, Evil_Eyes.configManager));
+		int usesLeft = VIEWPORT_USES_LEFT.getOrDefault(player.getUUID(), MirrorConfig.getInstance().getViewCount(stage));
+		source.sendSystemMessage(Component.literal("§6镜像视图: " + (active ? "§a开启" : "§7关闭") + " §7剩余使用次数: §f" + usesLeft));
 
 		if (!anyActive) {
-			source.sendMessage(Text.literal("§7使用 /clairvoyance-mirror_镜像 set_设置 <1|2> {hspos_设定点|mappos_映射点|radius_半径} <值> 设置镜面"));
+			source.sendSystemMessage(Component.literal("§7使用 /clairvoyance-mirror_镜像 set_设置 <1|2> {hspos_设定点|mappos_映射点|radius_半径} <值> 设置镜面"));
 		}
 		return 1;
 	}
 
-	private static int executeClear(ServerCommandSource source) {
-		ServerPlayerEntity player = source.getPlayer();
+	private static int executeClear(CommandSourceStack source) {
+		ServerPlayer player = source.getPlayer();
 		if (player == null) return 0;
 
-		MirrorDataStore.clearPlayer(player.getUuid());
-		source.sendMessage(Text.literal("§a所有镜面已清除"));
+		MirrorDataStore.clearPlayer(player.getUUID());
+		source.sendSystemMessage(Component.literal("§a所有镜面已清除"));
 		syncToClient(player);
 		return 1;
 	}
 
-	public static void toggleViewport(ServerPlayerEntity player) {
-		UUID uuid = player.getUuid();
-            if (player.getCommandTags().contains("Silenced")) { player.sendMessage(net.minecraft.text.Text.literal("§c你难以集中精神"), true); return; }
+	public static void toggleViewport(ServerPlayer player) {
+		UUID uuid = player.getUUID();
+            if (player.getTags().contains("Silenced")) { player.displayClientMessage(net.minecraft.network.chat.Component.literal("§c你难以集中精神"), true); return; }
 		if (VIEWPORT_ACTIVE.getOrDefault(uuid, false)) {
 			if (VIEWPORT_CLOSE_PROTECTION_TICKS.containsKey(uuid)) {
-				player.sendMessage(Text.literal("§7镜像视角已启动"), true);
+				player.displayClientMessage(Component.literal("§7镜像视角已启动"), true);
 				return;
 			}
 			VIEWPORT_ACTIVE.put(uuid, false);
@@ -160,19 +159,19 @@ public class MirrorCommand {
 			VIEWPORT_ACTIVATION_DELAY_TICKS.remove(uuid);
 			VIEWPORT_CLOSE_PROTECTION_TICKS.remove(uuid);
 			syncToClient(player);
-			player.sendMessage(Text.literal("§7镜像视角已关闭"), true);
+			player.displayClientMessage(Component.literal("§7镜像视角已关闭"), true);
 			return;
 		}
 
 		if (VIEWPORT_ACTIVATION_DELAY_TICKS.containsKey(uuid)) {
-			player.sendMessage(Text.literal("§7镜像视角正在启动"), true);
+			player.displayClientMessage(Component.literal("§7镜像视角正在启动"), true);
 			return;
 		}
 
 		MirrorDataStore.PlayerData data = MirrorDataStore.getOrCreate(uuid);
 
 		if (!hasAnySlot(data)) {
-			player.sendMessage(Text.literal("§c请先使用 /clairvoyance-mirror_镜像 set_设置 <1|2> {hspos_设定点|mappos_映射点|radius_半径} <值> 设置至少一个镜面"), false);
+			player.displayClientMessage(Component.literal("§c请先使用 /clairvoyance-mirror_镜像 set_设置 <1|2> {hspos_设定点|mappos_映射点|radius_半径} <值> 设置至少一个镜面"), false);
 			return;
 		}
 
@@ -183,7 +182,7 @@ public class MirrorCommand {
 		int usesLeft = storedStage == stage ? Math.min(VIEWPORT_USES_LEFT.getOrDefault(uuid, maxUses), maxUses) : maxUses;
 
 		if (usesLeft <= 0) {
-			player.sendMessage(Text.literal("§c当前阶段镜子使用次数已用完"), true);
+			player.displayClientMessage(Component.literal("§c当前阶段镜子使用次数已用完"), true);
 			return;
 		}
 
@@ -197,32 +196,32 @@ public class MirrorCommand {
 			VIEWPORT_ACCUMULATED_TICKS.remove(uuid);
 			VIEWPORT_CLOSE_PROTECTION_TICKS.remove(uuid);
 			syncToClient(player);
-			player.sendMessage(Text.literal("§7昔日重现已不再，剩余 " + usesLeft + " 次"), true);
+			player.displayClientMessage(Component.literal("§7昔日重现已不再，剩余 " + usesLeft + " 次"), true);
 			return;
 		}
 
 		if (!isInAnyRange(player, data)) {
 			syncToClient(player);
-			player.sendMessage(Text.literal("§c这里没有往昔残片，§k123§r " + usesLeft + " §1k§r"), true);
+			player.displayClientMessage(Component.literal("§c这里没有往昔残片，§k123§r " + usesLeft + " §1k§r"), true);
 			return;
 		}
 
 		if (player.getRandom().nextDouble() >= config.getSuccessRate(stage)) {
 			syncToClient(player);
-			player.sendMessage(Text.literal("§7观看判定失败，已消耗 1 次，剩余 " + usesLeft + " 次"), true);
+			player.displayClientMessage(Component.literal("§7观看判定失败，已消耗 1 次，剩余 " + usesLeft + " 次"), true);
 			return;
 		}
 
 		scheduleViewportActivation(player);
 		syncToClient(player);
-		player.sendMessage(Text.literal("§a观看判定成功，已消耗 1 次，剩余 " + usesLeft + " 次"), true);
+		player.displayClientMessage(Component.literal("§a观看判定成功，已消耗 1 次，剩余 " + usesLeft + " 次"), true);
 	}
 
 	// ========== Charging system ==========
 
-	public static void startCharging(ServerPlayerEntity player) {
-		UUID uuid = player.getUuid();
-        if (player.getCommandTags().contains("Silenced")) { player.sendMessage(net.minecraft.text.Text.literal("§c你难以集中精神"), true); return; }
+	public static void startCharging(ServerPlayer player) {
+		UUID uuid = player.getUUID();
+        if (player.getTags().contains("Silenced")) { player.displayClientMessage(net.minecraft.network.chat.Component.literal("§c你难以集中精神"), true); return; }
 
 		// Don't start charging if viewport is already active or waiting to activate.
 		if (VIEWPORT_ACTIVE.getOrDefault(uuid, false) || VIEWPORT_ACTIVATION_DELAY_TICKS.containsKey(uuid)) return;
@@ -233,13 +232,13 @@ public class MirrorCommand {
 		// Validate slots
 		MirrorDataStore.PlayerData data = MirrorDataStore.getOrCreate(uuid);
 		if (!hasAnySlot(data)) {
-			player.sendMessage(Text.literal("§c请先使用 /clairvoyance-mirror_镜像 set_设置 指令设置镜面"), false);
+			player.displayClientMessage(Component.literal("§c请先使用 /clairvoyance-mirror_镜像 set_设置 指令设置镜面"), false);
 			return;
 		}
 
 		// Check range
 		if (!isInAnyRange(player, data)) {
-			player.sendMessage(Text.literal("§c你不在镜面触发范围内"), true);
+			player.displayClientMessage(Component.literal("§c你不在镜面触发范围内"), true);
 			return;
 		}
 
@@ -251,7 +250,7 @@ public class MirrorCommand {
 		int usesLeft = storedStage == stage ? Math.min(VIEWPORT_USES_LEFT.getOrDefault(uuid, maxUses), maxUses) : maxUses;
 
 		if (usesLeft <= 0) {
-			player.sendMessage(Text.literal("§c当前阶段镜子使用次数已用完"), true);
+			player.displayClientMessage(Component.literal("§c当前阶段镜子使用次数已用完"), true);
 			return;
 		}
 
@@ -260,8 +259,8 @@ public class MirrorCommand {
 		syncChargeToClient(player, 0, config.getChargeTime(stage));
 	}
 
-	public static void stopCharging(ServerPlayerEntity player) {
-		UUID uuid = player.getUuid();
+	public static void stopCharging(ServerPlayer player) {
+		UUID uuid = player.getUUID();
 		if (CHARGING_PLAYERS.containsKey(uuid)) {
 			CHARGING_PLAYERS.remove(uuid);
 			CHARGING_STAGE.remove(uuid);
@@ -270,12 +269,12 @@ public class MirrorCommand {
 		}
 	}
 
-	public static void tickCharging(ServerPlayerEntity player) {
-		UUID uuid = player.getUuid();
+	public static void tickCharging(ServerPlayer player) {
+		UUID uuid = player.getUUID();
 		if (!CHARGING_PLAYERS.containsKey(uuid)) return;
 
 		// Verify player still holds the mirror item
-		if (player.getMainHandStack().getItem() != com.kuilunfuzhe.monvhua.item.mirror.mirror_of_then_and_now.MIRROR_ITEM) {
+		if (player.getMainHandItem().getItem() != com.kuilunfuzhe.monvhua.item.mirror.mirror_of_then_and_now.MIRROR_ITEM) {
 			stopCharging(player);
 			return;
 		}
@@ -284,7 +283,7 @@ public class MirrorCommand {
 		MirrorDataStore.PlayerData data = MirrorDataStore.getOrCreate(uuid);
 		if (!isInAnyRange(player, data)) {
 			stopCharging(player);
-			player.sendMessage(Text.literal("§c已离开镜面触发范围，充能取消"), true);
+			player.displayClientMessage(Component.literal("§c已离开镜面触发范围，充能取消"), true);
 			return;
 		}
 
@@ -312,7 +311,7 @@ public class MirrorCommand {
 			int usesLeft = storedStage == stage ? Math.min(VIEWPORT_USES_LEFT.getOrDefault(uuid, maxUses), maxUses) : maxUses;
 
 			if (usesLeft <= 0) {
-				player.sendMessage(Text.literal("§c今天没有魔力了。。"), true);
+				player.displayClientMessage(Component.literal("§c今天没有魔力了。。"), true);
 				return;
 			}
 
@@ -322,25 +321,25 @@ public class MirrorCommand {
 
 			if (player.getRandom().nextDouble() >= config.getSuccessRate(stage)) {
 				syncToClient(player);
-				player.sendMessage(Text.literal("§7观看判定失败，已消耗 1 次，剩余 " + usesLeft + " 次"), true);
+				player.displayClientMessage(Component.literal("§7观看判定失败，已消耗 1 次，剩余 " + usesLeft + " 次"), true);
 				return;
 			}
 
 			// Success — activate viewport
 			scheduleViewportActivation(player);
 			syncToClient(player);
-			player.sendMessage(Text.literal("§a观看判定成功，已消耗 1 次，剩余 " + usesLeft + " 次"), true);
+			player.displayClientMessage(Component.literal("§a观看判定成功，已消耗 1 次，剩余 " + usesLeft + " 次"), true);
 		}
 	}
 
-	public static void syncChargeToClient(ServerPlayerEntity player, int currentTicks, int maxTicks) {
-		if (player.networkHandler != null) {
+	public static void syncChargeToClient(ServerPlayer player, int currentTicks, int maxTicks) {
+		if (player.connection != null) {
 			ServerPlayNetworking.send(player, new ChargeSyncS2C(currentTicks, maxTicks));
 		}
 	}
 
-	public static void tickViewports(ServerPlayerEntity player) {
-		UUID uuid = player.getUuid();
+	public static void tickViewports(ServerPlayer player) {
+		UUID uuid = player.getUUID();
 		if (tickActivationDelay(player)) return;
 		if (!VIEWPORT_ACTIVE.getOrDefault(uuid, false)) return;
 		tickCloseProtection(uuid);
@@ -351,7 +350,7 @@ public class MirrorCommand {
 			VIEWPORT_ACCUMULATED_TICKS.remove(uuid);
 			VIEWPORT_CLOSE_PROTECTION_TICKS.remove(uuid);
 			syncToClient(player);
-			player.sendMessage(Text.literal("§7已离开范围，"), true);
+			player.displayClientMessage(Component.literal("§7已离开范围，"), true);
 			return;
 		}
 
@@ -366,7 +365,7 @@ public class MirrorCommand {
 			VIEWPORT_ACTIVE.put(uuid, false);
 			VIEWPORT_ACCUMULATED_TICKS.remove(uuid);
 			VIEWPORT_CLOSE_PROTECTION_TICKS.remove(uuid);
-			player.sendMessage(Text.literal("§a头昏脑涨了,"), true);
+			player.displayClientMessage(Component.literal("§a头昏脑涨了,"), true);
 			syncToClient(player);
 		}
 	}
@@ -382,16 +381,16 @@ public class MirrorCommand {
 		CHARGING_STAGE.remove(uuid);
 	}
 
-	private static void scheduleViewportActivation(ServerPlayerEntity player) {
-		UUID uuid = player.getUuid();
+	private static void scheduleViewportActivation(ServerPlayer player) {
+		UUID uuid = player.getUUID();
 		VIEWPORT_ACTIVE.put(uuid, false);
 		VIEWPORT_ACCUMULATED_TICKS.remove(uuid);
 		VIEWPORT_CLOSE_PROTECTION_TICKS.remove(uuid);
 		VIEWPORT_ACTIVATION_DELAY_TICKS.put(uuid, VIEWPORT_ACTIVATION_DELAY);
 	}
 
-	private static boolean tickActivationDelay(ServerPlayerEntity player) {
-		UUID uuid = player.getUuid();
+	private static boolean tickActivationDelay(ServerPlayer player) {
+		UUID uuid = player.getUUID();
 		Integer ticksLeft = VIEWPORT_ACTIVATION_DELAY_TICKS.get(uuid);
 		if (ticksLeft == null) return false;
 
@@ -402,7 +401,7 @@ public class MirrorCommand {
 			VIEWPORT_ACCUMULATED_TICKS.remove(uuid);
 			VIEWPORT_CLOSE_PROTECTION_TICKS.remove(uuid);
 			syncToClient(player);
-			player.sendMessage(Text.literal("§7已离开范围，镜像视角启动取消"), true);
+			player.displayClientMessage(Component.literal("§7已离开范围，镜像视角启动取消"), true);
 			return true;
 		}
 
@@ -429,8 +428,8 @@ public class MirrorCommand {
 		VIEWPORT_CLOSE_PROTECTION_TICKS.put(uuid, ticksLeft - 1);
 	}
 
-	public static void syncToClient(ServerPlayerEntity player) {
-		UUID uuid = player.getUuid();
+	public static void syncToClient(ServerPlayer player) {
+		UUID uuid = player.getUUID();
 		MirrorDataStore.PlayerData data = MirrorDataStore.getOrCreate(uuid);
 
 		MirrorDataStore.SlotData s1 = (data.slots != null && data.slots.length > 0) ? data.slots[0] : null;
@@ -456,9 +455,9 @@ public class MirrorCommand {
 		return false;
 	}
 
-	private static boolean isInAnyRange(ServerPlayerEntity player, MirrorDataStore.PlayerData data) {
+	private static boolean isInAnyRange(ServerPlayer player, MirrorDataStore.PlayerData data) {
 		if (data.slots == null) return false;
-		Vec3d playerPos = player.getPos();
+		Vec3 playerPos = player.position();
 		for (MirrorDataStore.SlotData slot : data.slots) {
 			if (slot != null && playerPos.distanceTo(slot.hsPos()) <= slot.radius()) {
 				return true;
@@ -467,7 +466,7 @@ public class MirrorCommand {
 		return false;
 	}
 
-	private static String fmtPos(Vec3d v) {
+	private static String fmtPos(Vec3 v) {
 		return String.format("%.1f, %.1f, %.1f", v.x, v.y, v.z);
 	}
 }

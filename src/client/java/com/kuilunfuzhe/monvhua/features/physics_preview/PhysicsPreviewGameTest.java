@@ -2,10 +2,10 @@ package com.kuilunfuzhe.monvhua.features.physics_preview;
 
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Blocks;
 import net.fabricmc.fabric.api.client.command.v2.*;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.block.Blocks;
-import net.minecraft.util.math.BlockPos;
 import java.nio.file.*;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -35,7 +35,7 @@ public final class PhysicsPreviewGameTest implements FabricClientGameTest {
         net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave reloadSave=null;
         try(var world=context.worldBuilder().create()) {
             world.getServer().runOnServer(server->{
-                for(BlockPos pos:BlockPos.iterate(-8,79,-8,8,79,8))server.getOverworld().setBlockState(pos,Blocks.STONE.getDefaultState());
+                for(BlockPos pos:BlockPos.betweenClosed(-8,79,-8,8,79,8))server.overworld().setBlockAndUpdate(pos,Blocks.STONE.defaultBlockState());
             });
             world.getServer().runCommand("tp @a 0.5 80 5.5 180 10");
             context.waitTicks(20);world.getClientWorld().waitForChunksRender();
@@ -45,11 +45,11 @@ public final class PhysicsPreviewGameTest implements FabricClientGameTest {
                 context.runOnClient(client->{
                     PhysicsPreviewChecks.check(preview.diagnosticDocument(),preview.diagnosticSurfaces(),true);
                     if(name.equals("neutral-0")) {
-                        var baked=new com.kuilunfuzhe.monvhua.renderer.body.special.CombinedBodySpecialModelRenderer(client.getLoadedEntityModels());
-                        var texture=net.minecraft.util.Identifier.ofVanilla("textures/entity/player/wide/steve.png");
-                        var data=new com.kuilunfuzhe.monvhua.renderer.body.special.BodyPartSpecialModelRenderer.Data(net.minecraft.client.render.RenderLayer.getEntityCutoutNoCull(texture),texture,"default",new net.minecraft.nbt.NbtCompound());
+                        var baked=new com.kuilunfuzhe.monvhua.renderer.body.special.CombinedBodySpecialModelRenderer(client.getEntityModels());
+                        var texture=net.minecraft.resources.ResourceLocation.withDefaultNamespace("textures/entity/player/wide/steve.png");
+                        var data=new com.kuilunfuzhe.monvhua.renderer.body.special.BodyPartSpecialModelRenderer.Data(net.minecraft.client.renderer.RenderType.entityCutoutNoCull(texture),texture,"default",new net.minecraft.nbt.CompoundTag());
                         for(boolean slim:new boolean[]{false,true}) {
-                        var shapeData=new com.kuilunfuzhe.monvhua.renderer.body.special.BodyPartSpecialModelRenderer.Data(data.layer(),data.texture(),slim?"slim":"default",new net.minecraft.nbt.NbtCompound());
+                        var shapeData=new com.kuilunfuzhe.monvhua.renderer.body.special.BodyPartSpecialModelRenderer.Data(data.layer(),data.texture(),slim?"slim":"default",new net.minecraft.nbt.CompoundTag());
                         for(String part:PhysicsPoseDocument.IDS)for(int axis=0;axis<3;axis++)for(int sign:new int[]{-1,1}) {
                             var poses=new java.util.HashMap<>(preview.diagnosticDocument().poses());var p=poses.get(part);
                             var q=new org.joml.Quaternionf().rotationAxis(sign*(float)Math.PI/2,axis==0?1:0,axis==1?1:0,axis==2?1:0);
@@ -62,7 +62,7 @@ public final class PhysicsPreviewGameTest implements FabricClientGameTest {
                 });
                 if(name.equals("neutral-0")||name.equals("floor")) {
                     if(name.equals("floor")) {world.getServer().runCommand("tp @a 0.5 82 7.5 180 45");context.waitTicks(5);}
-                    context.runOnClient(client->{execute("mvphysics preview marks on");client.options.hudHidden=true;});
+                    context.runOnClient(client->{execute("mvphysics preview marks on");client.options.hideGui=true;});
                     context.waitTicks(3);
                     try {
                         context.takeScreenshot("physics-model-"+name);
@@ -71,7 +71,7 @@ public final class PhysicsPreviewGameTest implements FabricClientGameTest {
                             context.waitTicks(3);context.takeScreenshot("physics-steve-floor");
                             context.runOnClient(client->{execute("mvphysics preview skin debug");execute("mvphysics preview mode overlay");});
                         }
-                    }finally{context.runOnClient(client->client.options.hudHidden=false);}
+                    }finally{context.runOnClient(client->client.options.hideGui=false);}
                     if(name.equals("floor")){world.getServer().runCommand("tp @a 0.5 80 5.5 180 10");context.waitTicks(5);}
                 }
             }
@@ -104,8 +104,8 @@ public final class PhysicsPreviewGameTest implements FabricClientGameTest {
         catch(java.io.IOException e){throw new AssertionError(e);}
     }
     private static void execute(String command) {
-        var client=MinecraftClient.getInstance();
-        try {int result=ClientCommandManager.getActiveDispatcher().execute(command,(FabricClientCommandSource)client.getNetworkHandler().getCommandSource());if(result!=1)throw new AssertionError("Command failed: "+command);}
+        var client=Minecraft.getInstance();
+        try {int result=ClientCommandManager.getActiveDispatcher().execute(command,(FabricClientCommandSource)client.getConnection().getSuggestionsProvider());if(result!=1)throw new AssertionError("Command failed: "+command);}
         catch(com.mojang.brigadier.exceptions.CommandSyntaxException e){throw new AssertionError(e);}
     }
 }

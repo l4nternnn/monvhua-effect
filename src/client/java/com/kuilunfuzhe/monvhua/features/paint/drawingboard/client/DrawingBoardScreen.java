@@ -8,17 +8,7 @@ import com.kuilunfuzhe.monvhua.gui.layout.DraggableResizableLayout;
 import com.kuilunfuzhe.monvhua.item.paint.PaintBrushItem;
 import com.kuilunfuzhe.monvhua.network.SafeClientNetworking;
 import com.kuilunfuzhe.monvhua.network.drawingboard.DrawingBoardPackets;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.MathHelper;
+import com.mojang.blaze3d.platform.NativeImage;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.system.MemoryStack;
@@ -31,12 +21,22 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 
 public class DrawingBoardScreen extends Screen {
-    private static final Identifier BACKGROUND = Identifier.of(MonvhuaMod.MOD_ID, "textures/gui/draw_background.png");
-    private static final Identifier CANVAS_TEXTURE = Identifier.of(MonvhuaMod.MOD_ID, "dynamic/drawing_board_screen");
-    private static final Identifier COLOR_MAP_TEXTURE = Identifier.of(MonvhuaMod.MOD_ID, "dynamic/drawing_board_color_map");
-    private static final Identifier IMPORT_TEXTURE = Identifier.of(MonvhuaMod.MOD_ID, "dynamic/drawing_board_import");
+    private static final ResourceLocation BACKGROUND = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "textures/gui/draw_background.png");
+    private static final ResourceLocation CANVAS_TEXTURE = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dynamic/drawing_board_screen");
+    private static final ResourceLocation COLOR_MAP_TEXTURE = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dynamic/drawing_board_color_map");
+    private static final ResourceLocation IMPORT_TEXTURE = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dynamic/drawing_board_import");
     private static final int BACKGROUND_W = 463;
     private static final int BACKGROUND_H = 454;
     private static final int DEFAULT_CANVAS_W = DrawingBoardBlockEntity.WIDTH;
@@ -58,18 +58,18 @@ public class DrawingBoardScreen extends Screen {
     private static final int SWATCH_BUTTON_H = 16;
     private static final int SWATCH_CELL = 12;
     private static final int SWATCH_GAP = 3;
-    private static final Identifier LOCAL_PREVIEW_TEXTURE = Identifier.of(MonvhuaMod.MOD_ID, "dynamic/drawing_board_local_preview");
+    private static final ResourceLocation LOCAL_PREVIEW_TEXTURE = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dynamic/drawing_board_local_preview");
 
     private final BlockPos pos;
     private int canvasW = DEFAULT_CANVAS_W;
     private int canvasH = DEFAULT_CANVAS_H;
     private int[] pixels = whitePixels(DEFAULT_CANVAS_W, DEFAULT_CANVAS_H);
-    private NativeImageBackedTexture canvasTexture;
+    private DynamicTexture canvasTexture;
     private NativeImage canvasImage;
     private int canvasTextureW = -1;
     private int canvasTextureH = -1;
-    private NativeImageBackedTexture colorMapTexture;
-    private NativeImageBackedTexture importTexture;
+    private DynamicTexture colorMapTexture;
+    private DynamicTexture importTexture;
     private NativeImage importImage;
     private int[] importPixels;
     private boolean canvasDirty = true;
@@ -122,7 +122,7 @@ public class DrawingBoardScreen extends Screen {
     private int historyMenuIndex = -1;
     private int historyMenuX;
     private int historyMenuY;
-    private TextFieldWidget widthField;
+    private EditBox widthField;
     private double importScale = 1.0D;
     private int importRotation;
     private int importCanvasX;
@@ -132,7 +132,7 @@ public class DrawingBoardScreen extends Screen {
     private double importDragStartMouseX;
     private double importDragStartMouseY;
     private boolean draggingImport;
-    private NativeImageBackedTexture previewTexture;
+    private DynamicTexture previewTexture;
     private NativeImage previewImage;
     private int[] previewPixels;
     private double previewZoom = 1.0D;
@@ -143,21 +143,21 @@ public class DrawingBoardScreen extends Screen {
     private String swatchName = "";
 
     public DrawingBoardScreen(BlockPos pos) {
-        super(Text.literal("画板"));
-        this.pos = pos.toImmutable();
+        super(Component.literal("画板"));
+        this.pos = pos.immutable();
         loadColor(PaintOverlayClient.selectedColor() & 0xFFFFFF);
         alpha = PaintOverlayClient.selectedAlpha();
     }
 
     public static void receiveSync(BlockPos pos, int width, int height, int[] pixels) {
-        if (net.minecraft.client.MinecraftClient.getInstance().currentScreen instanceof DrawingBoardScreen screen
+        if (net.minecraft.client.Minecraft.getInstance().screen instanceof DrawingBoardScreen screen
                 && screen.pos.equals(pos)) {
             screen.setPixels(width, height, pixels);
         }
     }
 
     public static void receivePatch(BlockPos pos, int width, int height, int[] indices, int[] colors) {
-        if (net.minecraft.client.MinecraftClient.getInstance().currentScreen instanceof DrawingBoardScreen screen
+        if (net.minecraft.client.Minecraft.getInstance().screen instanceof DrawingBoardScreen screen
                 && screen.pos.equals(pos)) {
             screen.applyRemotePatch(width, height, indices, colors);
         }
@@ -177,11 +177,11 @@ public class DrawingBoardScreen extends Screen {
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
         context.fill(0, 0, width, height, 0x99000000);
         uploadCanvasIfNeeded();
         uploadColorMapIfNeeded();
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, BACKGROUND, panelX, panelY, 0.0F, 0.0F,
+        context.blit(RenderPipelines.GUI_TEXTURED, BACKGROUND, panelX, panelY, 0.0F, 0.0F,
                 panelW, panelH, BACKGROUND_W, BACKGROUND_H, BACKGROUND_W, BACKGROUND_H);
         drawLocalPreview(context);
         context.fill(canvasX - 2, canvasY - 2, canvasX + drawW + 2, canvasY + drawH + 2, 0xFF777777);
@@ -195,11 +195,11 @@ public class DrawingBoardScreen extends Screen {
     }
 
     @Override
-    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void renderBackground(GuiGraphics context, int mouseX, int mouseY, float delta) {
     }
 
     @Override
-    protected void applyBlur(DrawContext context) {
+    protected void renderBlurredBackground(GuiGraphics context) {
     }
 
     @Override
@@ -369,7 +369,7 @@ public class DrawingBoardScreen extends Screen {
             int rows = swatchRowsVisible();
             int cols = swatchColumns();
             int maxScroll = Math.max(0, (swatchColors.size() + cols - 1) / cols - rows);
-            swatchScroll = MathHelper.clamp(swatchScroll - (int) Math.signum(verticalAmount), 0, maxScroll);
+            swatchScroll = Mth.clamp(swatchScroll - (int) Math.signum(verticalAmount), 0, maxScroll);
             return true;
         }
         if (previewImage != null && insideLocalPreview(mouseX, mouseY)) {
@@ -388,7 +388,7 @@ public class DrawingBoardScreen extends Screen {
         if (insideCanvas(mouseX, mouseY)) {
             if (isCtrlKeyDown()) {
                 if (importImage != null) {
-                    importScale = MathHelper.clamp(importScale * Math.pow(1.12D, verticalAmount), 0.05D, 16.0D);
+                    importScale = Mth.clamp(importScale * Math.pow(1.12D, verticalAmount), 0.05D, 16.0D);
                 } else {
                     zoomPaperAt(mouseX, mouseY, verticalAmount);
                 }
@@ -435,7 +435,7 @@ public class DrawingBoardScreen extends Screen {
                 clearImport();
                 return true;
             }
-            close();
+            onClose();
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_1) {
@@ -446,15 +446,15 @@ public class DrawingBoardScreen extends Screen {
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 
-    private void drawCanvas(DrawContext context) {
+    private void drawCanvas(GuiGraphics context) {
         context.fill(canvasX, canvasY, canvasX + drawW, canvasY + drawH, 0xFF4B4F55);
         context.enableScissor(canvasX, canvasY, canvasX + drawW, canvasY + drawH);
         try {
-            context.drawTexture(RenderPipelines.GUI_TEXTURED, CANVAS_TEXTURE, paperX, paperY, 0.0F, 0.0F,
+            context.blit(RenderPipelines.GUI_TEXTURED, CANVAS_TEXTURE, paperX, paperY, 0.0F, 0.0F,
                     paperW, paperH, canvasW, canvasH, canvasW, canvasH);
             drawImportPreview(context);
         } finally {
@@ -462,16 +462,16 @@ public class DrawingBoardScreen extends Screen {
         }
     }
 
-    private void drawLocalPreview(DrawContext context) {
+    private void drawLocalPreview(GuiGraphics context) {
         int x = previewBounds.x;
         int y = previewBounds.y;
         int w = Math.max(1, previewBounds.width);
         int h = Math.max(1, previewBounds.height);
         context.fill(x, y, x + w, y + h, 0xFF2B3038);
-        context.drawBorder(x, y, w, h, 0xAA8FA6BE);
-        context.drawText(textRenderer, Text.literal("本地预览"), x + 6, y + 5, 0xFFFFFFFF, false);
+        context.renderOutline(x, y, w, h, 0xAA8FA6BE);
+        context.drawString(font, Component.literal("本地预览"), x + 6, y + 5, 0xFFFFFFFF, false);
         if (previewImage == null || previewTexture == null) {
-            context.drawText(textRenderer, Text.literal("点击选择图片"), x + 6, y + 22, 0xFFB8C2CC, false);
+            context.drawString(font, Component.literal("点击选择图片"), x + 6, y + 22, 0xFFB8C2CC, false);
             return;
         }
         int contentX = x + 4;
@@ -483,14 +483,14 @@ public class DrawingBoardScreen extends Screen {
         int drawY = contentY + (contentH - size[1]) / 2 + previewOffsetY;
         context.enableScissor(contentX, contentY, contentX + contentW, contentY + contentH);
         try {
-            context.drawTexture(RenderPipelines.GUI_TEXTURED, LOCAL_PREVIEW_TEXTURE, drawX, drawY, 0.0F, 0.0F,
+            context.blit(RenderPipelines.GUI_TEXTURED, LOCAL_PREVIEW_TEXTURE, drawX, drawY, 0.0F, 0.0F,
                     size[0], size[1], previewImage.getWidth(), previewImage.getHeight(), previewImage.getWidth(), previewImage.getHeight());
         } finally {
             context.disableScissor();
         }
     }
 
-    private void drawImportPreview(DrawContext context) {
+    private void drawImportPreview(GuiGraphics context) {
         if (importImage == null || importTexture == null) {
             return;
         }
@@ -502,18 +502,18 @@ public class DrawingBoardScreen extends Screen {
         int flash = ((int) (System.currentTimeMillis() / 240L) & 1) == 0 ? 0x66FFFFFF : 0x22FFFFFF;
         context.fill(previewX - 2, previewY - 2, previewX + previewW + 2, previewY + previewH + 2, flash);
         withImportRotation(context, previewX, previewY, previewW, previewH, () ->
-                context.drawTexture(RenderPipelines.GUI_TEXTURED, IMPORT_TEXTURE, previewX, previewY, 0.0F, 0.0F,
+                context.blit(RenderPipelines.GUI_TEXTURED, IMPORT_TEXTURE, previewX, previewY, 0.0F, 0.0F,
                         previewW, previewH, importImage.getWidth(), importImage.getHeight(), importImage.getWidth(), importImage.getHeight()));
-        context.drawBorder(previewX - 2, previewY - 2, previewW + 4, previewH + 4, 0xCCFFFFFF);
+        context.renderOutline(previewX - 2, previewY - 2, previewW + 4, previewH + 4, 0xCCFFFFFF);
     }
 
-    private void withImportRotation(DrawContext context, int x, int y, int w, int h, Runnable drawAction) {
+    private void withImportRotation(GuiGraphics context, int x, int y, int w, int h, Runnable drawAction) {
         int rotation = importRotation & 3;
         if (rotation == 0) {
             drawAction.run();
             return;
         }
-        Matrix3x2fStack matrices = context.getMatrices();
+        Matrix3x2fStack matrices = context.pose();
         float centerX = x + w * 0.5F;
         float centerY = y + h * 0.5F;
         matrices.pushMatrix();
@@ -527,7 +527,7 @@ public class DrawingBoardScreen extends Screen {
         }
     }
 
-    private void drawControls(DrawContext context, int mouseX, int mouseY) {
+    private void drawControls(GuiGraphics context, int mouseX, int mouseY) {
         int x = panelX + panelW - PANEL_PAD - CONTROL_W;
         int y = controlsY();
         drawPalette(context, panelX + PANEL_PAD, y, mouseX, mouseY);
@@ -537,36 +537,36 @@ public class DrawingBoardScreen extends Screen {
         drawButton(context, x, y + 48, CONTROL_W, 18, "重置", isInside(x, y + 48, CONTROL_W, 18, mouseX, mouseY));
         drawButton(context, x, y + 72, CONTROL_W, 18, "导入", isInside(x, y + 72, CONTROL_W, 18, mouseX, mouseY));
         drawButton(context, x, y + 96, CONTROL_W, 18, "适配", isInside(x, y + 96, CONTROL_W, 18, mouseX, mouseY));
-        context.drawText(textRenderer, Text.literal("笔刷"), x, y + 124, 0xFFFFFFFF, false);
+        context.drawString(font, Component.literal("笔刷"), x, y + 124, 0xFFFFFFFF, false);
         drawButton(context, x, y + 144, 18, 16, "-", isInside(x, y + 144, 18, 16, mouseX, mouseY));
-        context.drawText(textRenderer, Text.literal(String.valueOf(brushRadius)), x + 27, y + 149, 0xFFFFFFFF, false);
+        context.drawString(font, Component.literal(String.valueOf(brushRadius)), x + 27, y + 149, 0xFFFFFFFF, false);
         drawButton(context, x + 46, y + 144, 18, 16, "+", isInside(x + 46, y + 144, 18, 16, mouseX, mouseY));
-        context.drawText(textRenderer, Text.literal("取色"), x, y + 178, 0xFFFFFFFF, false);
+        context.drawString(font, Component.literal("取色"), x, y + 178, 0xFFFFFFFF, false);
         drawButton(context, x, y + 198, 18, 16, "-", isInside(x, y + 198, 18, 16, mouseX, mouseY));
-        context.drawText(textRenderer, Text.literal(String.valueOf(pickerRadius)), x + 27, y + 203, 0xFFFFFFFF, false);
+        context.drawString(font, Component.literal(String.valueOf(pickerRadius)), x + 27, y + 203, 0xFFFFFFFF, false);
         drawButton(context, x + 46, y + 198, 18, 16, "+", isInside(x + 46, y + 198, 18, 16, mouseX, mouseY));
-        context.drawText(textRenderer, Text.literal("Ctrl+中键"), x, y + 226, 0xFFE8E8E8, false);
-        context.drawText(textRenderer, Text.literal("左绘右擦"), x, y + 238, 0xFFE8E8E8, false);
+        context.drawString(font, Component.literal("Ctrl+中键"), x, y + 226, 0xFFE8E8E8, false);
+        context.drawString(font, Component.literal("左绘右擦"), x, y + 238, 0xFFE8E8E8, false);
         drawWidthControl(context, x, y);
         drawHistoryPanel(context, historyX(), y, mouseX, mouseY);
     }
 
-    private void drawWidthControl(DrawContext context, int x, int y) {
+    private void drawWidthControl(GuiGraphics context, int x, int y) {
         int fieldY = y + Math.max(162, panelH - PANEL_PAD - 20 - (y - panelY));
-        context.drawText(textRenderer, Text.literal("宽度"), x, fieldY - 11, 0xFFE8E8E8, false);
+        context.drawString(font, Component.literal("宽度"), x, fieldY - 11, 0xFFE8E8E8, false);
         if (widthField != null) {
             widthField.setPosition(x, fieldY);
             widthField.setWidth(CONTROL_W);
         }
     }
 
-    private void drawButton(DrawContext context, int x, int y, int w, int h, String text, boolean hover) {
+    private void drawButton(GuiGraphics context, int x, int y, int w, int h, String text, boolean hover) {
         context.fill(x, y, x + w, y + h, hover ? 0xFF3E5268 : 0xFF28313C);
         context.fill(x, y, x + w, y + 1, 0xFF8FA6BE);
         context.fill(x, y + h - 1, x + w, y + h, 0xFF111820);
         context.fill(x, y, x + 1, y + h, 0xFF8FA6BE);
         context.fill(x + w - 1, y, x + w, y + h, 0xFF111820);
-        context.drawText(textRenderer, Text.literal(text), x + Math.max(4, (w - textRenderer.getWidth(text)) / 2), y + 6, 0xFFFFFFFF, false);
+        context.drawString(font, Component.literal(text), x + Math.max(4, (w - font.width(text)) / 2), y + 6, 0xFFFFFFFF, false);
     }
 
     private boolean handleControlClick(double mouseX, double mouseY) {
@@ -621,24 +621,24 @@ public class DrawingBoardScreen extends Screen {
         return false;
     }
 
-    private void drawSwatchPanel(DrawContext context, int x, int y, double mouseX, double mouseY) {
+    private void drawSwatchPanel(GuiGraphics context, int x, int y, double mouseX, double mouseY) {
         int w = PALETTE_W;
         int gridY = swatchGridY();
         int gridH = swatchGridHeight();
-        context.drawText(textRenderer, Text.literal("色板"), x, y - 11, 0xFFFFFFFF, false);
+        context.drawString(font, Component.literal("色板"), x, y - 11, 0xFFFFFFFF, false);
         drawButton(context, x, y, w, SWATCH_BUTTON_H, "导入", isInside(x, y, w, SWATCH_BUTTON_H, mouseX, mouseY));
         context.fill(x, gridY, x + w, gridY + gridH, 0xAA151A22);
-        context.drawBorder(x, gridY, w, gridH, 0xAA8FA6BE);
+        context.renderOutline(x, gridY, w, gridH, 0xAA8FA6BE);
         if (swatchColors.isEmpty()) {
-            context.drawText(textRenderer, Text.literal("无色板"), x + 5, gridY + 7, 0xFFB8C2CC, false);
+            context.drawString(font, Component.literal("无色板"), x + 5, gridY + 7, 0xFFB8C2CC, false);
             return;
         }
         String label = swatchName.isBlank() ? swatchColors.size() + " 色" : swatchName + " / " + swatchColors.size();
-        context.drawText(textRenderer, Text.literal(trimToWidth(label, w - 8)), x + 4, gridY + 5, 0xFFB8C2CC, false);
+        context.drawString(font, Component.literal(trimToWidth(label, w - 8)), x + 4, gridY + 5, 0xFFB8C2CC, false);
         int cols = swatchColumns();
         int rowsVisible = swatchRowsVisible();
         int maxScroll = Math.max(0, (swatchColors.size() + cols - 1) / cols - rowsVisible);
-        swatchScroll = MathHelper.clamp(swatchScroll, 0, maxScroll);
+        swatchScroll = Mth.clamp(swatchScroll, 0, maxScroll);
         int startIndex = swatchScroll * cols;
         int endIndex = Math.min(swatchColors.size(), startIndex + rowsVisible * cols);
         int startY = swatchCellsY();
@@ -653,7 +653,7 @@ public class DrawingBoardScreen extends Screen {
         }
         if (maxScroll > 0) {
             String page = (swatchScroll + 1) + "/" + (maxScroll + 1);
-            context.drawText(textRenderer, Text.literal(page), x + w - textRenderer.getWidth(page) - 4,
+            context.drawString(font, Component.literal(page), x + w - font.width(page) - 4,
                     gridY + gridH - 11, 0xFFB8C2CC, false);
         }
     }
@@ -690,14 +690,14 @@ public class DrawingBoardScreen extends Screen {
         return true;
     }
 
-    private void drawPalette(DrawContext context, int x, int y, int mouseX, int mouseY) {
+    private void drawPalette(GuiGraphics context, int x, int y, int mouseX, int mouseY) {
         int mapX = colorMapX();
         int mapY = colorMapY();
         int hueX = hueBarX();
         int alphaY = alphaSliderY();
         int currentColor = currentPaintColor();
-        context.drawText(textRenderer, Text.literal("颜色"), x, y - 12, 0xFFFFFFFF, false);
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, COLOR_MAP_TEXTURE, mapX, mapY, 0.0F, 0.0F,
+        context.drawString(font, Component.literal("颜色"), x, y - 12, 0xFFFFFFFF, false);
+        context.blit(RenderPipelines.GUI_TEXTURED, COLOR_MAP_TEXTURE, mapX, mapY, 0.0F, 0.0F,
                 COLOR_MAP_SIZE, COLOR_MAP_SIZE, COLOR_MAP_SIZE, COLOR_MAP_SIZE);
         drawPanelBorder(context, mapX, mapY, COLOR_MAP_SIZE, COLOR_MAP_SIZE);
         for (int yy = 0; yy < COLOR_MAP_SIZE; yy++) {
@@ -708,7 +708,7 @@ public class DrawingBoardScreen extends Screen {
         drawAlphaSlider(context, x, alphaY);
         context.fill(x, alphaY + 18, x + 18, alphaY + 36, currentColor);
         drawPanelBorder(context, x, alphaY + 18, 18, 18);
-        context.drawText(textRenderer, Text.literal(String.format(java.util.Locale.ROOT, "#%06X", currentColor & 0xFFFFFF)),
+        context.drawString(font, Component.literal(String.format(java.util.Locale.ROOT, "#%06X", currentColor & 0xFFFFFF)),
                 x + 22, alphaY + 24, 0xFFE6E6E6, false);
         drawColorCursors(context);
     }
@@ -721,11 +721,11 @@ public class DrawingBoardScreen extends Screen {
         return String.format(java.util.Locale.ROOT, "%.1f%%", percent);
     }
 
-    private void drawAlphaSlider(DrawContext context, int x, int y) {
+    private void drawAlphaSlider(GuiGraphics context, int x, int y) {
         int w = PALETTE_W;
         int rgb = hsvToRgb(hue, saturation, value);
         for (int xx = 0; xx < w; xx++) {
-            int a = MathHelper.clamp(Math.round(xx * 255.0F / Math.max(1, w - 1)), 0, 255);
+            int a = Mth.clamp(Math.round(xx * 255.0F / Math.max(1, w - 1)), 0, 255);
             context.fill(x + xx, y, x + xx + 1, y + ALPHA_SLIDER_H, (a << 24) | rgb);
         }
         drawPanelBorder(context, x, y, w, ALPHA_SLIDER_H);
@@ -734,7 +734,7 @@ public class DrawingBoardScreen extends Screen {
         context.fill(markerX, y - 1, markerX + 1, y + ALPHA_SLIDER_H + 1, 0xFF000000);
     }
 
-    private void drawColorCursors(DrawContext context) {
+    private void drawColorCursors(GuiGraphics context) {
         int sx = colorMapX() + Math.round(saturation * (COLOR_MAP_SIZE - 1));
         int sy = colorMapY() + Math.round((1.0F - value) * (COLOR_MAP_SIZE - 1));
         context.fill(sx - 4, sy - 1, sx + 5, sy + 1, 0xFFFFFFFF);
@@ -747,7 +747,7 @@ public class DrawingBoardScreen extends Screen {
         context.fill(hueBarX() - 1, hy - 1, hueBarX() + HUE_BAR_W + 1, hy + 1, 0xFF000000);
     }
 
-    private void drawPanelBorder(DrawContext context, int x, int y, int w, int h) {
+    private void drawPanelBorder(GuiGraphics context, int x, int y, int w, int h) {
         context.fill(x - 1, y - 1, x + w + 1, y, 0xFF8FA6BE);
         context.fill(x - 1, y + h, x + w + 1, y + h + 1, 0xFF111820);
         context.fill(x - 1, y - 1, x, y + h + 1, 0xFF8FA6BE);
@@ -766,14 +766,14 @@ public class DrawingBoardScreen extends Screen {
         int mapX = colorMapX();
         int mapY = colorMapY();
         if (isInside(mapX, mapY, COLOR_MAP_SIZE, COLOR_MAP_SIZE, mouseX, mouseY)) {
-            saturation = MathHelper.clamp((float) ((mouseX - mapX) / Math.max(1, COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
-            value = MathHelper.clamp(1.0F - (float) ((mouseY - mapY) / Math.max(1, COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
+            saturation = Mth.clamp((float) ((mouseX - mapX) / Math.max(1, COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
+            value = Mth.clamp(1.0F - (float) ((mouseY - mapY) / Math.max(1, COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
             syncPaintColor();
             return true;
         }
         int hueX = hueBarX();
         if (isInside(hueX, mapY, HUE_BAR_W, COLOR_MAP_SIZE, mouseX, mouseY)) {
-            hue = MathHelper.clamp((float) ((mouseY - mapY) / Math.max(1, COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
+            hue = Mth.clamp((float) ((mouseY - mapY) / Math.max(1, COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
             uploadedHue = -1.0F;
             syncPaintColor();
             return true;
@@ -781,7 +781,7 @@ public class DrawingBoardScreen extends Screen {
         int alphaY = alphaSliderY();
         int alphaX = panelX + PANEL_PAD;
         if (isInside(alphaX, alphaY, PALETTE_W, ALPHA_SLIDER_H, mouseX, mouseY)) {
-            alpha = MathHelper.clamp((int) Math.round((mouseX - alphaX) * 255.0D / Math.max(1, PALETTE_W - 1)), 0, 255);
+            alpha = Mth.clamp((int) Math.round((mouseX - alphaX) * 255.0D / Math.max(1, PALETTE_W - 1)), 0, 255);
             syncPaintColor();
             return true;
         }
@@ -819,10 +819,10 @@ public class DrawingBoardScreen extends Screen {
         if (count == 0) {
             return;
         }
-        alpha = MathHelper.clamp((int) Math.round(totalA / (double) count), 0, 255);
-        int rgb = (MathHelper.clamp((int) Math.round(totalR / (double) count), 0, 255) << 16)
-                | (MathHelper.clamp((int) Math.round(totalG / (double) count), 0, 255) << 8)
-                | MathHelper.clamp((int) Math.round(totalB / (double) count), 0, 255);
+        alpha = Mth.clamp((int) Math.round(totalA / (double) count), 0, 255);
+        int rgb = (Mth.clamp((int) Math.round(totalR / (double) count), 0, 255) << 16)
+                | (Mth.clamp((int) Math.round(totalG / (double) count), 0, 255) << 8)
+                | Mth.clamp((int) Math.round(totalB / (double) count), 0, 255);
         loadColor(rgb);
         syncPaintColor();
         PaintOverlayClient.recordPickedColor(currentPaintColor());
@@ -970,7 +970,7 @@ public class DrawingBoardScreen extends Screen {
             case 2 -> cmykToRgb(c1, c2, c3, c4);
             case 7 -> labToRgb(c1, signedShort(c2), signedShort(c3));
             case 8 -> {
-                int gray = MathHelper.clamp((int) Math.round(c1 * 255.0D / 10_000.0D), 0, 255);
+                int gray = Mth.clamp((int) Math.round(c1 * 255.0D / 10_000.0D), 0, 255);
                 yield (gray << 16) | (gray << 8) | gray;
             }
             default -> null;
@@ -982,7 +982,7 @@ public class DrawingBoardScreen extends Screen {
     }
 
     private int component16(int value) {
-        return MathHelper.clamp((int) Math.round(value * 255.0D / 65_535.0D), 0, 255);
+        return Mth.clamp((int) Math.round(value * 255.0D / 65_535.0D), 0, 255);
     }
 
     private int cmykToRgb(int c, int m, int y, int k) {
@@ -990,9 +990,9 @@ public class DrawingBoardScreen extends Screen {
         double magenta = 1.0D - m / 65_535.0D;
         double yellow = 1.0D - y / 65_535.0D;
         double black = 1.0D - k / 65_535.0D;
-        int r = MathHelper.clamp((int) Math.round(255.0D * (1.0D - cyan) * (1.0D - black)), 0, 255);
-        int g = MathHelper.clamp((int) Math.round(255.0D * (1.0D - magenta) * (1.0D - black)), 0, 255);
-        int b = MathHelper.clamp((int) Math.round(255.0D * (1.0D - yellow) * (1.0D - black)), 0, 255);
+        int r = Mth.clamp((int) Math.round(255.0D * (1.0D - cyan) * (1.0D - black)), 0, 255);
+        int g = Mth.clamp((int) Math.round(255.0D * (1.0D - magenta) * (1.0D - black)), 0, 255);
+        int b = Mth.clamp((int) Math.round(255.0D * (1.0D - yellow) * (1.0D - black)), 0, 255);
         return (r << 16) | (g << 8) | b;
     }
 
@@ -1012,9 +1012,9 @@ public class DrawingBoardScreen extends Screen {
         double r = x * 3.2406D + y * -1.5372D + z * -0.4986D;
         double g = x * -0.9689D + y * 1.8758D + z * 0.0415D;
         double blue = x * 0.0557D + y * -0.2040D + z * 1.0570D;
-        int ri = MathHelper.clamp((int) Math.round(255.0D * srgbPivot(r)), 0, 255);
-        int gi = MathHelper.clamp((int) Math.round(255.0D * srgbPivot(g)), 0, 255);
-        int bi = MathHelper.clamp((int) Math.round(255.0D * srgbPivot(blue)), 0, 255);
+        int ri = Mth.clamp((int) Math.round(255.0D * srgbPivot(r)), 0, 255);
+        int gi = Mth.clamp((int) Math.round(255.0D * srgbPivot(g)), 0, 255);
+        int bi = Mth.clamp((int) Math.round(255.0D * srgbPivot(blue)), 0, 255);
         return (ri << 16) | (gi << 8) | bi;
     }
 
@@ -1054,15 +1054,15 @@ public class DrawingBoardScreen extends Screen {
         return colorMapY() + COLOR_MAP_SIZE + 12;
     }
 
-    private void drawHistoryPanel(DrawContext context, int x, int y, double mouseX, double mouseY) {
+    private void drawHistoryPanel(GuiGraphics context, int x, int y, double mouseX, double mouseY) {
         int h = Math.max(72, Math.min(panelY + panelH - y - PANEL_PAD, baseDrawH));
         context.fill(x, y, x + HISTORY_W, y + h, 0xAA151A22);
-        context.drawBorder(x, y, HISTORY_W, h, 0xAA8FA6BE);
-        context.drawText(textRenderer, Text.literal("历史记录"), x + 6, y + 7, 0xFFFFFFFF, false);
+        context.renderOutline(x, y, HISTORY_W, h, 0xAA8FA6BE);
+        context.drawString(font, Component.literal("历史记录"), x + 6, y + 7, 0xFFFFFFFF, false);
         int listY = y + 24;
         int maxRows = Math.max(1, (h - 30) / HISTORY_ROW_H);
         if (history.isEmpty()) {
-            context.drawText(textRenderer, Text.literal("暂无记录"), x + 6, listY + 4, 0xFFB8C2CC, false);
+            context.drawString(font, Component.literal("暂无记录"), x + 6, listY + 4, 0xFFB8C2CC, false);
             return;
         }
         int currentIndex = historyCursor - 1;
@@ -1082,17 +1082,17 @@ public class DrawingBoardScreen extends Screen {
                 context.fill(x + 6, rowY + 3, x + 8, rowY + HISTORY_ROW_H - 4, 0xFF5FB7FF);
             }
             String label = "#" + step.sequence + " " + step.label;
-            context.drawText(textRenderer, Text.literal(trimToWidth(label, HISTORY_W - 34)),
+            context.drawString(font, Component.literal(trimToWidth(label, HISTORY_W - 34)),
                     x + 12, rowY + 4, current || menuSelected ? 0xFFFFFFFF : 0xFFB8C2CC, false);
         }
     }
 
-    private void drawHistoryContextMenu(DrawContext context, int mouseX, int mouseY) {
+    private void drawHistoryContextMenu(GuiGraphics context, int mouseX, int mouseY) {
         if (historyMenuIndex < 0) {
             return;
         }
-        int x = MathHelper.clamp(historyMenuX, 2, Math.max(2, width - HISTORY_MENU_W - 2));
-        int y = MathHelper.clamp(historyMenuY, 2, Math.max(2, height - HISTORY_MENU_H - 2));
+        int x = Mth.clamp(historyMenuX, 2, Math.max(2, width - HISTORY_MENU_W - 2));
+        int y = Mth.clamp(historyMenuY, 2, Math.max(2, height - HISTORY_MENU_H - 2));
         boolean hover = isInside(x, y, HISTORY_MENU_W, HISTORY_MENU_H, mouseX, mouseY);
         drawButton(context, x, y, HISTORY_MENU_W, HISTORY_MENU_H, "跳到此步", hover);
     }
@@ -1101,8 +1101,8 @@ public class DrawingBoardScreen extends Screen {
         if (historyMenuIndex < 0) {
             return false;
         }
-        int x = MathHelper.clamp(historyMenuX, 2, Math.max(2, width - HISTORY_MENU_W - 2));
-        int y = MathHelper.clamp(historyMenuY, 2, Math.max(2, height - HISTORY_MENU_H - 2));
+        int x = Mth.clamp(historyMenuX, 2, Math.max(2, width - HISTORY_MENU_W - 2));
+        int y = Mth.clamp(historyMenuY, 2, Math.max(2, height - HISTORY_MENU_H - 2));
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && isInside(x, y, HISTORY_MENU_W, HISTORY_MENU_H, mouseX, mouseY)) {
             jumpHistory(historyMenuIndex);
             closeHistoryContextMenu();
@@ -1120,8 +1120,8 @@ public class DrawingBoardScreen extends Screen {
             return false;
         }
         historyMenuIndex = index;
-        historyMenuX = MathHelper.clamp((int) mouseX + 8, 2, Math.max(2, width - HISTORY_MENU_W - 2));
-        historyMenuY = MathHelper.clamp((int) mouseY - 2, 2, Math.max(2, height - HISTORY_MENU_H - 2));
+        historyMenuX = Mth.clamp((int) mouseX + 8, 2, Math.max(2, width - HISTORY_MENU_W - 2));
+        historyMenuY = Mth.clamp((int) mouseY - 2, 2, Math.max(2, height - HISTORY_MENU_H - 2));
         return true;
     }
 
@@ -1155,7 +1155,7 @@ public class DrawingBoardScreen extends Screen {
             return 0;
         }
         int focus = currentIndex >= 0 ? currentIndex : size - 1;
-        return MathHelper.clamp(focus - maxRows / 2, 0, size - maxRows);
+        return Mth.clamp(focus - maxRows / 2, 0, size - maxRows);
     }
 
     private void finishStrokeHistory(String label) {
@@ -1242,10 +1242,10 @@ public class DrawingBoardScreen extends Screen {
     private void initWidthField() {
         int x = panelX + panelW - PANEL_PAD - CONTROL_W;
         int y = controlsY() + Math.max(162, panelH - PANEL_PAD - 20 - (controlsY() - panelY));
-        widthField = addDrawableChild(new TextFieldWidget(textRenderer, x, y, CONTROL_W, 18, Text.literal("宽度")));
+        widthField = addRenderableWidget(new EditBox(font, x, y, CONTROL_W, 18, Component.literal("宽度")));
         widthField.setMaxLength(4);
-        widthField.setTextPredicate(text -> text.isEmpty() || text.chars().allMatch(Character::isDigit));
-        widthField.setText(String.valueOf(canvasW));
+        widthField.setFilter(text -> text.isEmpty() || text.chars().allMatch(Character::isDigit));
+        widthField.setValue(String.valueOf(canvasW));
     }
 
     private void applyWidthIfFocusLeaving(double mouseX, double mouseY) {
@@ -1265,13 +1265,13 @@ public class DrawingBoardScreen extends Screen {
             return;
         }
         try {
-            int nextWidth = DrawingBoardBlockEntity.sanitizeWidth(Integer.parseInt(widthField.getText().trim()));
-            widthField.setText(String.valueOf(nextWidth));
+            int nextWidth = DrawingBoardBlockEntity.sanitizeWidth(Integer.parseInt(widthField.getValue().trim()));
+            widthField.setValue(String.valueOf(nextWidth));
             if (nextWidth != canvasW) {
                 SafeClientNetworking.send(new DrawingBoardPackets.ResizeC2S(pos, nextWidth));
             }
         } catch (NumberFormatException ignored) {
-            widthField.setText(String.valueOf(canvasW));
+            widthField.setValue(String.valueOf(canvasW));
         }
     }
 
@@ -1285,8 +1285,8 @@ public class DrawingBoardScreen extends Screen {
             clearImport();
             importImage = image;
             importPixels = copyImagePixels(image);
-            importTexture = new NativeImageBackedTexture(() -> "monvhua drawing board import", image);
-            MinecraftClient.getInstance().getTextureManager().registerTexture(IMPORT_TEXTURE, importTexture);
+            importTexture = new DynamicTexture(() -> "monvhua drawing board import", image);
+            Minecraft.getInstance().getTextureManager().register(IMPORT_TEXTURE, importTexture);
             importScale = Math.max(0.05D, Math.min(1.0D, drawW / (double) Math.max(1, image.getWidth())));
             importRotation = 0;
             importCanvasX = Math.max(0, canvasW / 2 - importCanvasSize()[0] / 2);
@@ -1322,7 +1322,7 @@ public class DrawingBoardScreen extends Screen {
         int[] result = new int[Math.max(1, image.getWidth() * image.getHeight())];
         for (int y = 0; y < image.getHeight(); y++) {
             for (int x = 0; x < image.getWidth(); x++) {
-                result[y * image.getWidth() + x] = image.getColorArgb(x, y);
+                result[y * image.getWidth() + x] = image.getPixel(x, y);
             }
         }
         return result;
@@ -1330,7 +1330,7 @@ public class DrawingBoardScreen extends Screen {
 
     private void clearImport() {
         if (importTexture != null) {
-            MinecraftClient.getInstance().getTextureManager().destroyTexture(IMPORT_TEXTURE);
+            Minecraft.getInstance().getTextureManager().release(IMPORT_TEXTURE);
             importTexture = null;
         }
         importImage = null;
@@ -1386,7 +1386,7 @@ public class DrawingBoardScreen extends Screen {
         pushFullHistory("导入", before, copyPixels());
         SafeClientNetworking.send(new DrawingBoardPackets.ApplyPixelsC2S(pos, canvasW, canvasH, pixels));
         if (widthField != null) {
-            widthField.setText(String.valueOf(canvasW));
+            widthField.setValue(String.valueOf(canvasW));
         }
         rebuildCanvasLayout();
         clearImport();
@@ -1421,20 +1421,20 @@ public class DrawingBoardScreen extends Screen {
         int sy;
         switch (importRotation & 3) {
             case 1 -> {
-                sx = MathHelper.clamp((int) ((double) y * imageW / Math.max(1, dstH)), 0, imageW - 1);
-                sy = MathHelper.clamp(imageH - 1 - (int) ((double) x * imageH / Math.max(1, dstW)), 0, imageH - 1);
+                sx = Mth.clamp((int) ((double) y * imageW / Math.max(1, dstH)), 0, imageW - 1);
+                sy = Mth.clamp(imageH - 1 - (int) ((double) x * imageH / Math.max(1, dstW)), 0, imageH - 1);
             }
             case 2 -> {
-                sx = MathHelper.clamp(imageW - 1 - (int) ((double) x * imageW / Math.max(1, dstW)), 0, imageW - 1);
-                sy = MathHelper.clamp(imageH - 1 - (int) ((double) y * imageH / Math.max(1, dstH)), 0, imageH - 1);
+                sx = Mth.clamp(imageW - 1 - (int) ((double) x * imageW / Math.max(1, dstW)), 0, imageW - 1);
+                sy = Mth.clamp(imageH - 1 - (int) ((double) y * imageH / Math.max(1, dstH)), 0, imageH - 1);
             }
             case 3 -> {
-                sx = MathHelper.clamp(imageW - 1 - (int) ((double) y * imageW / Math.max(1, dstH)), 0, imageW - 1);
-                sy = MathHelper.clamp((int) ((double) x * imageH / Math.max(1, dstW)), 0, imageH - 1);
+                sx = Mth.clamp(imageW - 1 - (int) ((double) y * imageW / Math.max(1, dstH)), 0, imageW - 1);
+                sy = Mth.clamp((int) ((double) x * imageH / Math.max(1, dstW)), 0, imageH - 1);
             }
             default -> {
-                sx = MathHelper.clamp((int) ((double) x * imageW / Math.max(1, dstW)), 0, imageW - 1);
-                sy = MathHelper.clamp((int) ((double) y * imageH / Math.max(1, dstH)), 0, imageH - 1);
+                sx = Mth.clamp((int) ((double) x * imageW / Math.max(1, dstW)), 0, imageW - 1);
+                sy = Mth.clamp((int) ((double) y * imageH / Math.max(1, dstH)), 0, imageH - 1);
             }
         }
         return new int[]{sx, sy};
@@ -1538,8 +1538,8 @@ public class DrawingBoardScreen extends Screen {
             clearLocalPreview();
             previewImage = image;
             previewPixels = copyImagePixels(image);
-            previewTexture = new NativeImageBackedTexture(() -> "monvhua drawing board local preview", image);
-            MinecraftClient.getInstance().getTextureManager().registerTexture(LOCAL_PREVIEW_TEXTURE, previewTexture);
+            previewTexture = new DynamicTexture(() -> "monvhua drawing board local preview", image);
+            Minecraft.getInstance().getTextureManager().register(LOCAL_PREVIEW_TEXTURE, previewTexture);
             previewZoom = 1.0D;
             previewOffsetX = 0;
             previewOffsetY = 0;
@@ -1550,7 +1550,7 @@ public class DrawingBoardScreen extends Screen {
 
     private void clearLocalPreview() {
         if (previewTexture != null) {
-            MinecraftClient.getInstance().getTextureManager().destroyTexture(LOCAL_PREVIEW_TEXTURE);
+            Minecraft.getInstance().getTextureManager().release(LOCAL_PREVIEW_TEXTURE);
             previewTexture = null;
         }
         previewImage = null;
@@ -1591,8 +1591,8 @@ public class DrawingBoardScreen extends Screen {
         if (!isInside(drawX, drawY, size[0], size[1], mouseX, mouseY)) {
             return null;
         }
-        int px = MathHelper.clamp((int) ((mouseX - drawX) * previewImage.getWidth() / Math.max(1, size[0])), 0, previewImage.getWidth() - 1);
-        int py = MathHelper.clamp((int) ((mouseY - drawY) * previewImage.getHeight() / Math.max(1, size[1])), 0, previewImage.getHeight() - 1);
+        int px = Mth.clamp((int) ((mouseX - drawX) * previewImage.getWidth() / Math.max(1, size[0])), 0, previewImage.getWidth() - 1);
+        int py = Mth.clamp((int) ((mouseY - drawY) * previewImage.getHeight() / Math.max(1, size[1])), 0, previewImage.getHeight() - 1);
         return new int[]{px, py};
     }
 
@@ -1631,10 +1631,10 @@ public class DrawingBoardScreen extends Screen {
         if (count == 0) {
             return;
         }
-        alpha = MathHelper.clamp((int) Math.round(totalA / (double) count), 0, 255);
-        int rgb = (MathHelper.clamp((int) Math.round(totalR / (double) count), 0, 255) << 16)
-                | (MathHelper.clamp((int) Math.round(totalG / (double) count), 0, 255) << 8)
-                | MathHelper.clamp((int) Math.round(totalB / (double) count), 0, 255);
+        alpha = Mth.clamp((int) Math.round(totalA / (double) count), 0, 255);
+        int rgb = (Mth.clamp((int) Math.round(totalR / (double) count), 0, 255) << 16)
+                | (Mth.clamp((int) Math.round(totalG / (double) count), 0, 255) << 8)
+                | Mth.clamp((int) Math.round(totalB / (double) count), 0, 255);
         loadColor(rgb);
         syncPaintColor();
         PaintOverlayClient.recordPickedColor(currentPaintColor());
@@ -1660,9 +1660,9 @@ public class DrawingBoardScreen extends Screen {
         int[] oldSize = previewDrawSize(contentW, contentH);
         int oldX = contentX + (contentW - oldSize[0]) / 2 + previewOffsetX;
         int oldY = contentY + (contentH - oldSize[1]) / 2 + previewOffsetY;
-        double anchorX = MathHelper.clamp((mouseX - oldX) / Math.max(1.0D, oldSize[0]), 0.0D, 1.0D);
-        double anchorY = MathHelper.clamp((mouseY - oldY) / Math.max(1.0D, oldSize[1]), 0.0D, 1.0D);
-        previewZoom = MathHelper.clamp(previewZoom * Math.pow(1.12D, verticalAmount), 0.05D, 32.0D);
+        double anchorX = Mth.clamp((mouseX - oldX) / Math.max(1.0D, oldSize[0]), 0.0D, 1.0D);
+        double anchorY = Mth.clamp((mouseY - oldY) / Math.max(1.0D, oldSize[1]), 0.0D, 1.0D);
+        previewZoom = Mth.clamp(previewZoom * Math.pow(1.12D, verticalAmount), 0.05D, 32.0D);
         int[] nextSize = previewDrawSize(contentW, contentH);
         int nextX = (int) Math.round(mouseX - anchorX * nextSize[0]);
         int nextY = (int) Math.round(mouseY - anchorY * nextSize[1]);
@@ -1684,13 +1684,13 @@ public class DrawingBoardScreen extends Screen {
             previewOffsetX = 0;
         } else {
             int limit = (size[0] - contentW) / 2;
-            previewOffsetX = MathHelper.clamp(previewOffsetX, -limit, limit);
+            previewOffsetX = Mth.clamp(previewOffsetX, -limit, limit);
         }
         if (size[1] <= contentH) {
             previewOffsetY = 0;
         } else {
             int limit = (size[1] - contentH) / 2;
-            previewOffsetY = MathHelper.clamp(previewOffsetY, -limit, limit);
+            previewOffsetY = Mth.clamp(previewOffsetY, -limit, limit);
         }
     }
 
@@ -1705,8 +1705,8 @@ public class DrawingBoardScreen extends Screen {
         if (verticalAmount == 0.0D) {
             return;
         }
-        double anchorX = MathHelper.clamp((mouseX - paperX) / Math.max(1.0D, paperW), 0.0D, 1.0D);
-        double anchorY = MathHelper.clamp((mouseY - paperY) / Math.max(1.0D, paperH), 0.0D, 1.0D);
+        double anchorX = Mth.clamp((mouseX - paperX) / Math.max(1.0D, paperW), 0.0D, 1.0D);
+        double anchorY = Mth.clamp((mouseY - paperY) / Math.max(1.0D, paperH), 0.0D, 1.0D);
         double scale = Math.pow(1.12D, verticalAmount);
         int nextW = Math.max(DEFAULT_CANVAS_W, (int) Math.round(paperW * scale));
         int nextH = Math.max(DEFAULT_CANVAS_H, Math.round(nextW / aspectRatio()));
@@ -1734,23 +1734,23 @@ public class DrawingBoardScreen extends Screen {
         if (paperW <= drawW) {
             paperX = canvasX + (drawW - paperW) / 2;
         } else {
-            paperX = MathHelper.clamp(paperX, canvasX + drawW - paperW, canvasX);
+            paperX = Mth.clamp(paperX, canvasX + drawW - paperW, canvasX);
         }
         if (paperH <= drawH) {
             paperY = canvasY + (drawH - paperH) / 2;
         } else {
-            paperY = MathHelper.clamp(paperY, canvasY + drawH - paperH, canvasY);
+            paperY = Mth.clamp(paperY, canvasY + drawH - paperH, canvasY);
         }
     }
 
     private boolean isAltKeyDown() {
-        long handle = MinecraftClient.getInstance().getWindow().getHandle();
+        long handle = Minecraft.getInstance().getWindow().getWindow();
         return GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_LEFT_ALT) == GLFW.GLFW_PRESS
                 || GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_RIGHT_ALT) == GLFW.GLFW_PRESS;
     }
 
     private boolean isCtrlKeyDown() {
-        long handle = MinecraftClient.getInstance().getWindow().getHandle();
+        long handle = Minecraft.getInstance().getWindow().getWindow();
         return GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_LEFT_CONTROL) == GLFW.GLFW_PRESS
                 || GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_RIGHT_CONTROL) == GLFW.GLFW_PRESS;
     }
@@ -1773,31 +1773,31 @@ public class DrawingBoardScreen extends Screen {
         return Arrays.copyOf(pixels, pixels.length);
     }
 
-    private net.minecraft.item.ItemStack brushStack() {
-        var client = MinecraftClient.getInstance();
+    private net.minecraft.world.item.ItemStack brushStack() {
+        var client = Minecraft.getInstance();
         if (client.player == null) {
-            return net.minecraft.item.ItemStack.EMPTY;
+            return net.minecraft.world.item.ItemStack.EMPTY;
         }
-        if (client.player.getMainHandStack().getItem() instanceof PaintBrushItem) {
-            return client.player.getMainHandStack();
+        if (client.player.getMainHandItem().getItem() instanceof PaintBrushItem) {
+            return client.player.getMainHandItem();
         }
-        if (client.player.getOffHandStack().getItem() instanceof PaintBrushItem) {
-            return client.player.getOffHandStack();
+        if (client.player.getOffhandItem().getItem() instanceof PaintBrushItem) {
+            return client.player.getOffhandItem();
         }
-        for (int slot = 0; slot < client.player.getInventory().size(); slot++) {
-            var stack = client.player.getInventory().getStack(slot);
+        for (int slot = 0; slot < client.player.getInventory().getContainerSize(); slot++) {
+            var stack = client.player.getInventory().getItem(slot);
             if (stack.getItem() instanceof PaintBrushItem) {
                 return stack;
             }
         }
-        return net.minecraft.item.ItemStack.EMPTY;
+        return net.minecraft.world.item.ItemStack.EMPTY;
     }
 
     private void interpolatePaint(int fromX, int fromY, int toX, int toY, boolean erase) {
         int steps = Math.max(1, Math.max(Math.abs(toX - fromX), Math.abs(toY - fromY)));
         for (int i = 1; i <= steps; i++) {
             float t = (float) i / steps;
-            paintAt(Math.round(MathHelper.lerp(t, fromX, toX)), Math.round(MathHelper.lerp(t, fromY, toY)), erase, true);
+            paintAt(Math.round(Mth.lerpInt(t, fromX, toX)), Math.round(Mth.lerpInt(t, fromY, toY)), erase, true);
         }
     }
 
@@ -1850,7 +1850,7 @@ public class DrawingBoardScreen extends Screen {
     }
 
     private boolean hasAnyPaint() {
-        var client = MinecraftClient.getInstance();
+        var client = Minecraft.getInstance();
         if (client.player != null && client.player.isCreative()) {
             return true;
         }
@@ -1877,24 +1877,24 @@ public class DrawingBoardScreen extends Screen {
     }
 
     private int toCanvasX(double mouseX) {
-        return MathHelper.clamp((int) ((mouseX - paperX) * canvasW / Math.max(1, paperW)), 0, canvasW - 1);
+        return Mth.clamp((int) ((mouseX - paperX) * canvasW / Math.max(1, paperW)), 0, canvasW - 1);
     }
 
     private int toCanvasY(double mouseY) {
-        return MathHelper.clamp((int) ((mouseY - paperY) * canvasH / Math.max(1, paperH)), 0, canvasH - 1);
+        return Mth.clamp((int) ((mouseY - paperY) * canvasH / Math.max(1, paperH)), 0, canvasH - 1);
     }
 
     @Override
     public void removed() {
         if (canvasTexture != null) {
-            MinecraftClient.getInstance().getTextureManager().destroyTexture(CANVAS_TEXTURE);
+            Minecraft.getInstance().getTextureManager().release(CANVAS_TEXTURE);
             canvasTexture = null;
             canvasTextureW = -1;
             canvasTextureH = -1;
         }
         canvasImage = null;
         if (colorMapTexture != null) {
-            MinecraftClient.getInstance().getTextureManager().destroyTexture(COLOR_MAP_TEXTURE);
+            Minecraft.getInstance().getTextureManager().release(COLOR_MAP_TEXTURE);
             colorMapTexture = null;
         }
         clearImport();
@@ -1910,7 +1910,7 @@ public class DrawingBoardScreen extends Screen {
         pixels = sanitize(source);
         markCanvasFullyDirty();
         if (widthField != null) {
-            widthField.setText(String.valueOf(canvasW));
+            widthField.setValue(String.valueOf(canvasW));
         }
         if (resized) {
             rebuildCanvasLayout();
@@ -1919,7 +1919,7 @@ public class DrawingBoardScreen extends Screen {
 
     private void applyRemotePatch(int width, int height, int[] indices, int[] colors) {
         if (applyPatchLocal(width, height, indices, colors, true) && widthField != null) {
-            widthField.setText(String.valueOf(canvasW));
+            widthField.setValue(String.valueOf(canvasW));
         }
     }
 
@@ -1996,7 +1996,7 @@ public class DrawingBoardScreen extends Screen {
             return;
         }
         if (canvasTexture != null && (canvasTextureW != canvasW || canvasTextureH != canvasH)) {
-            MinecraftClient.getInstance().getTextureManager().destroyTexture(CANVAS_TEXTURE);
+            Minecraft.getInstance().getTextureManager().release(CANVAS_TEXTURE);
             canvasTexture = null;
             canvasTextureW = -1;
             canvasTextureH = -1;
@@ -2005,8 +2005,8 @@ public class DrawingBoardScreen extends Screen {
         }
         ensureCanvasImage();
         if (canvasTexture == null) {
-            canvasTexture = new NativeImageBackedTexture(() -> "monvhua drawing board screen", canvasImage);
-            MinecraftClient.getInstance().getTextureManager().registerTexture(CANVAS_TEXTURE, canvasTexture);
+            canvasTexture = new DynamicTexture(() -> "monvhua drawing board screen", canvasImage);
+            Minecraft.getInstance().getTextureManager().register(CANVAS_TEXTURE, canvasTexture);
         } else {
             canvasTexture.upload();
         }
@@ -2020,7 +2020,7 @@ public class DrawingBoardScreen extends Screen {
     private void ensureCanvasImage() {
         if (canvasImage == null || canvasImage.getWidth() != canvasW || canvasImage.getHeight() != canvasH) {
             if (canvasTexture != null) {
-                MinecraftClient.getInstance().getTextureManager().destroyTexture(CANVAS_TEXTURE);
+                Minecraft.getInstance().getTextureManager().release(CANVAS_TEXTURE);
                 canvasTexture = null;
                 canvasTextureW = -1;
                 canvasTextureH = -1;
@@ -2033,7 +2033,7 @@ public class DrawingBoardScreen extends Screen {
         if (canvasFullyDirty) {
             for (int y = 0; y < canvasH; y++) {
                 for (int x = 0; x < canvasW; x++) {
-                    canvasImage.setColorArgb(x, y, pixels[y * canvasW + x]);
+                    canvasImage.setPixel(x, y, pixels[y * canvasW + x]);
                 }
             }
             return;
@@ -2043,7 +2043,7 @@ public class DrawingBoardScreen extends Screen {
             if (index < 0 || index >= pixels.length) {
                 continue;
             }
-            canvasImage.setColorArgb(index % canvasW, index / canvasW, pixels[index]);
+            canvasImage.setPixel(index % canvasW, index / canvasW, pixels[index]);
         }
     }
 
@@ -2095,14 +2095,14 @@ public class DrawingBoardScreen extends Screen {
             float v = 1.0F - (float) y / Math.max(1, COLOR_MAP_SIZE - 1);
             for (int x = 0; x < COLOR_MAP_SIZE; x++) {
                 float s = (float) x / Math.max(1, COLOR_MAP_SIZE - 1);
-                image.setColorArgb(x, y, 0xFF000000 | hsvToRgb(hue, s, v));
+                image.setPixel(x, y, 0xFF000000 | hsvToRgb(hue, s, v));
             }
         }
         if (colorMapTexture == null) {
-            colorMapTexture = new NativeImageBackedTexture(() -> "monvhua drawing board color map", image);
-            MinecraftClient.getInstance().getTextureManager().registerTexture(COLOR_MAP_TEXTURE, colorMapTexture);
+            colorMapTexture = new DynamicTexture(() -> "monvhua drawing board color map", image);
+            Minecraft.getInstance().getTextureManager().register(COLOR_MAP_TEXTURE, colorMapTexture);
         } else {
-            colorMapTexture.setImage(image);
+            colorMapTexture.setPixels(image);
             colorMapTexture.upload();
         }
         uploadedHue = hue;
@@ -2177,13 +2177,13 @@ public class DrawingBoardScreen extends Screen {
     }
 
     private String trimToWidth(String text, int maxWidth) {
-        if (textRenderer.getWidth(text) <= maxWidth) {
+        if (font.width(text) <= maxWidth) {
             return text;
         }
         String suffix = "...";
-        int suffixWidth = textRenderer.getWidth(suffix);
+        int suffixWidth = font.width(suffix);
         String result = text;
-        while (!result.isEmpty() && textRenderer.getWidth(result) + suffixWidth > maxWidth) {
+        while (!result.isEmpty() && font.width(result) + suffixWidth > maxWidth) {
             result = result.substring(0, result.length() - 1);
         }
         return result + suffix;

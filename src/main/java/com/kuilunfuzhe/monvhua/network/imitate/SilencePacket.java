@@ -1,19 +1,18 @@
 package com.kuilunfuzhe.monvhua.network.imitate;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.codec.PacketCodecs;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
-
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 import java.util.UUID;
 
-public record SilencePacket(UUID targetUUID) implements CustomPayload {
-    public static final Id<SilencePacket> ID = new Id<>(Identifier.of("monvhua", "silence"));
+public record SilencePacket(UUID targetUUID) implements CustomPacketPayload {
+    public static final Type<SilencePacket> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "silence"));
 
-    public static final PacketCodec<RegistryByteBuf, SilencePacket> CODEC = PacketCodec.tuple(
-            PacketCodecs.STRING.xmap(UUID::fromString, UUID::toString), SilencePacket::targetUUID,
+    public static final StreamCodec<RegistryFriendlyByteBuf, SilencePacket> CODEC = StreamCodec.composite(
+            ByteBufCodecs.STRING_UTF8.map(UUID::fromString, UUID::toString), SilencePacket::targetUUID,
             SilencePacket::new
     );
 
@@ -27,7 +26,7 @@ public record SilencePacket(UUID targetUUID) implements CustomPayload {
     }
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 }

@@ -4,11 +4,11 @@ import com.kuilunfuzhe.monvhua.config.GlobalConfigManager;
 import com.kuilunfuzhe.monvhua.features.possession.PossessionManager;
 import com.kuilunfuzhe.monvhua.item.config.FloatingConfig;
 import com.kuilunfuzhe.monvhua.network.general_stage.GeneralStagePackets.GlobalConfigS2C;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.scoreboard.Scoreboard;
-import net.minecraft.scoreboard.ScoreboardObjective;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.Scoreboard;
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 
 public class floating {
@@ -66,17 +66,17 @@ public class floating {
         System.arraycopy(DEFAULT_STAGE_MAX, 0, clientStageMax, 0, DEFAULT_STAGE_MAX.length);
     }
 
-    private static int getMonvhuaScore(PlayerEntity player) {
+    private static int getMonvhuaScore(Player player) {
         Scoreboard scoreboard = player.getScoreboard();
-        ScoreboardObjective objective = scoreboard.getNullableObjective("monvhua");
+        Objective objective = scoreboard.getObjective("monvhua");
         if (objective == null) return 1;
-        var score = scoreboard.getScore(player, objective);
+        var score = scoreboard.getPlayerScoreInfo(player, objective);
         if (score == null) return 1;
-        return Math.clamp(score.getScore(), 0, 100);
+        return Math.clamp(score.value(), 0, 100);
     }
 
-    private static int getStageByScore(PlayerEntity player, int score) {
-        if (player instanceof ServerPlayerEntity && configManager != null) {
+    private static int getStageByScore(Player player, int score) {
+        if (player instanceof ServerPlayer && configManager != null) {
             return Math.clamp(configManager.getStageByScore(score), 1, STAGES);
         }
 
@@ -88,17 +88,17 @@ public class floating {
         return 1;
     }
 
-    private static boolean hasFullWitchTag(PlayerEntity player) {
-        if (player instanceof ServerPlayerEntity) {
-            return player.getCommandTags().contains(FULL_WITCH_TAG);
+    private static boolean hasFullWitchTag(Player player) {
+        if (player instanceof ServerPlayer) {
+            return player.getTags().contains(FULL_WITCH_TAG);
         }
         return clientHasFullWitchTag;
     }
 
     // ===== 新增：Floating 标签检测方法 =====
-    private static boolean hasFloatingTag(PlayerEntity player) {
-        if (player instanceof ServerPlayerEntity) {
-            return player.getCommandTags().contains(FLOATING_TAG);
+    private static boolean hasFloatingTag(Player player) {
+        if (player instanceof ServerPlayer) {
+            return player.getTags().contains(FLOATING_TAG);
         }
         return clientHasFloatingTag;
     }
@@ -127,8 +127,8 @@ public class floating {
         return result;
     }
 
-    public static boolean hasFullWitchFlight(PlayerEntity player) {
-        if (player instanceof ServerPlayerEntity) {
+    public static boolean hasFullWitchFlight(Player player) {
+        if (player instanceof ServerPlayer) {
             return  getMonvhuaScore(player) >= FULL_WITCH_SCORE
                     && hasFullWitchTag(player)
                     && hasFloatingTag(player)
@@ -139,27 +139,27 @@ public class floating {
         return clientHasFullWitchFlight && !player.isCreative() && !player.isSpectator();
     }
 
-    private static void updateFullWitchFlight(PlayerEntity player) {
-        java.util.UUID uuid = player.getUuid();
+    private static void updateFullWitchFlight(Player player) {
+        java.util.UUID uuid = player.getUUID();
 
         if (hasFullWitchFlight(player)) {
             fullWitchFlightSnapshots.computeIfAbsent(uuid, ignored -> new AbilitySnapshot(
-                    player.getAbilities().allowFlying,
+                    player.getAbilities().mayfly,
                     player.getAbilities().flying,
-                    player.getAbilities().getFlySpeed()
+                    player.getAbilities().getFlyingSpeed()
             ));
 
             isFloating = false;
-            if (player instanceof ServerPlayerEntity) {
+            if (player instanceof ServerPlayer) {
                 setServerFloating(uuid, false);
             }
-            boolean changed = !player.getAbilities().allowFlying
-                    || player.getAbilities().getFlySpeed() != CREATIVE_FLY_SPEED;
-            player.getAbilities().allowFlying = true;
-            player.getAbilities().setFlySpeed(CREATIVE_FLY_SPEED);
+            boolean changed = !player.getAbilities().mayfly
+                    || player.getAbilities().getFlyingSpeed() != CREATIVE_FLY_SPEED;
+            player.getAbilities().mayfly = true;
+            player.getAbilities().setFlyingSpeed(CREATIVE_FLY_SPEED);
             player.fallDistance = 0;
             if (changed) {
-                player.sendAbilitiesUpdate();
+                player.onUpdateAbilities();
             }
             return;
         }
@@ -168,22 +168,22 @@ public class floating {
         if (!hadFullWitchFlight || player.isCreative() || player.isSpectator()) return;
 
         if (isFloatingServer(uuid) || isFloating) {
-            player.getAbilities().allowFlying = true;
-            player.getAbilities().setFlySpeed(getConfiguredFlySpeed(player));
+            player.getAbilities().mayfly = true;
+            player.getAbilities().setFlyingSpeed(getConfiguredFlySpeed(player));
         } else {
-            player.getAbilities().allowFlying = false;
+            player.getAbilities().mayfly = false;
             player.getAbilities().flying = false;
-            player.getAbilities().setFlySpeed(DEFAULT_FLY_SPEED);
+            player.getAbilities().setFlyingSpeed(DEFAULT_FLY_SPEED);
         }
-        player.sendAbilitiesUpdate();
+        player.onUpdateAbilities();
     }
 
-    public static boolean shouldPreventFallDamage(ServerPlayerEntity player) {
+    public static boolean shouldPreventFallDamage(ServerPlayer player) {
         int score = getMonvhuaScore(player);
         if (score >= FULL_WITCH_SCORE) {
             return true;
         }
-        return isFloatingServer(player.getUuid());
+        return isFloatingServer(player.getUUID());
     }
 
     // ==================== 服务端漂浮状态管理 ====================
@@ -206,31 +206,31 @@ public class floating {
         return FloatingConfig.getInstance().maxEnergy;
     }
 
-    public static double getEnergy(PlayerEntity player) {
-        return playerEnergy.getOrDefault(player.getUuid(), getMaxEnergy());
+    public static double getEnergy(Player player) {
+        return playerEnergy.getOrDefault(player.getUUID(), getMaxEnergy());
     }
 
-    public static void setEnergy(PlayerEntity player, double energy) {
+    public static void setEnergy(Player player, double energy) {
         double maxEnergy = getMaxEnergy();
         if (energy > maxEnergy) energy = maxEnergy;
         if (energy < 0) energy = 0;
-        playerEnergy.put(player.getUuid(), energy);
+        playerEnergy.put(player.getUUID(), energy);
     }
 
-    private static double getEnergyDrainRate(PlayerEntity player) {
+    private static double getEnergyDrainRate(Player player) {
         int score = getMonvhuaScore(player);
 
         int stage = getStageByScore(player, score);
         return FloatingConfig.getInstance().getEnergyDrain(stage);
     }
 
-    private static double getEnergyRegenRate(PlayerEntity player) {
+    private static double getEnergyRegenRate(Player player) {
         int score = getMonvhuaScore(player);
         int stage = getStageByScore(player, score);
         return FloatingConfig.getInstance().getEnergyRegen(stage);
     }
 
-    private static float getConfiguredFlySpeed(PlayerEntity player) {
+    private static float getConfiguredFlySpeed(Player player) {
         int score = getMonvhuaScore(player);
         boolean hasTag = hasFullWitchTag(player);
 
@@ -242,8 +242,8 @@ public class floating {
         return FloatingConfig.getInstance().getFlightSpeed(stage);
     }
 
-    public static void tickEnergy(net.minecraft.server.network.ServerPlayerEntity player) {
-        java.util.UUID uuid = player.getUuid();
+    public static void tickEnergy(net.minecraft.server.level.ServerPlayer player) {
+        java.util.UUID uuid = player.getUUID();
         int score = getMonvhuaScore(player);
         boolean hasTag = hasFullWitchTag(player);
         if (PossessionManager.isTarget(player)) {
@@ -257,15 +257,15 @@ public class floating {
             if (hasTag) {
                 // 有标签：移除缓降，停止计时器
                 slowFallingTimer.remove(uuid);
-                player.removeStatusEffect(net.minecraft.entity.effect.StatusEffects.SLOW_FALLING);
+                player.removeEffect(net.minecraft.world.effect.MobEffects.SLOW_FALLING);
             } else {
                 // 无标签：每 20 tick 给一次缓降 II（1秒，等级1）
                 int timer = slowFallingTimer.getOrDefault(uuid, 0);
                 timer++;
                 if (timer >= 20) {
                     timer = 0;
-                    player.addStatusEffect(new net.minecraft.entity.effect.StatusEffectInstance(
-                            net.minecraft.entity.effect.StatusEffects.SLOW_FALLING, 20, 1, false, false, true));
+                    player.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                            net.minecraft.world.effect.MobEffects.SLOW_FALLING, 20, 1, false, false, true));
                 }
                 slowFallingTimer.put(uuid, timer);
             }
@@ -284,7 +284,7 @@ public class floating {
                 currentEnergy = 0;
                 setEnergy(player, currentEnergy);
                 applyServerFloating(player, false);
-                player.sendMessage(Text.literal("§c[漂浮] §f能量耗尽，漂浮解除"), true);
+                player.displayClientMessage(Component.literal("§c[漂浮] §f能量耗尽，漂浮解除"), true);
             } else {
                 setEnergy(player, currentEnergy);
             }
@@ -295,7 +295,7 @@ public class floating {
         }
     }
 
-    public static boolean canStartFloating(ServerPlayerEntity player) {
+    public static boolean canStartFloating(ServerPlayer player) {
         if (player.isCreative() || player.isSpectator()) return false;
         if (!hasFloatingTag(player)) return false;
         if (hasFullWitchFlight(player)) return false;
@@ -303,13 +303,13 @@ public class floating {
         return getEnergy(player) > 0;
     }
 
-    public static void applyServerFloating(ServerPlayerEntity player, boolean active) {
-        java.util.UUID uuid = player.getUuid();
+    public static void applyServerFloating(ServerPlayer player, boolean active) {
+        java.util.UUID uuid = player.getUUID();
         if (active && PossessionManager.isTarget(player)) {
             setServerFloating(uuid, true);
             player.getAbilities().flying = false;
             player.setNoGravity(false);
-            player.sendAbilitiesUpdate();
+            player.onUpdateAbilities();
             return;
         }
         if (active && !canStartFloating(player)) {
@@ -319,21 +319,21 @@ public class floating {
         setServerFloating(uuid, active);
         if (active) {
             player.fallDistance = 0;
-            player.getAbilities().allowFlying = true;
+            player.getAbilities().mayfly = true;
             player.getAbilities().flying = true;
-            player.getAbilities().setFlySpeed(getConfiguredFlySpeed(player));
+            player.getAbilities().setFlyingSpeed(getConfiguredFlySpeed(player));
         } else {
             boolean keepFullWitchFlight = hasFullWitchFlight(player);
-            player.getAbilities().allowFlying = keepFullWitchFlight;
+            player.getAbilities().mayfly = keepFullWitchFlight;
             player.getAbilities().flying = false;
-            player.getAbilities().setFlySpeed(keepFullWitchFlight ? CREATIVE_FLY_SPEED : DEFAULT_FLY_SPEED);
+            player.getAbilities().setFlyingSpeed(keepFullWitchFlight ? CREATIVE_FLY_SPEED : DEFAULT_FLY_SPEED);
         }
-        player.sendAbilitiesUpdate();
+        player.onUpdateAbilities();
     }
 
     // ==================== 核心逻辑（客户端）====================
 
-    public static void tick(PlayerEntity player) {
+    public static void tick(Player player) {
         int score = getMonvhuaScore(player);
         boolean hasTag = hasFullWitchTag(player);
         updateFullWitchFlight(player);
@@ -343,24 +343,24 @@ public class floating {
             if (isFloating) {
                 deactivateFloating(player);
                 clientServerFloating = false;
-                player.sendMessage(Text.literal("§c[漂浮] §f无法使用（需要完全魔女化）"), true);
+                player.displayClientMessage(Component.literal("§c[漂浮] §f无法使用（需要完全魔女化）"), true);
             }
             return;
         }
 
         // 检查服务端漂浮状态，如果不一致则同步关闭
-        boolean serverFloating = player instanceof ServerPlayerEntity
-                ? isFloatingServer(player.getUuid())
+        boolean serverFloating = player instanceof ServerPlayer
+                ? isFloatingServer(player.getUUID())
                 : clientServerFloating;
         if (isFloating && !serverFloating) {
             isFloating = false;
-            player.setVelocity(player.getVelocity().x, 0, player.getVelocity().z);
+            player.setDeltaMovement(player.getDeltaMovement().x, 0, player.getDeltaMovement().z);
             player.fallDistance = 0;
-            player.getAbilities().allowFlying = hasFullWitchFlight(player);
+            player.getAbilities().mayfly = hasFullWitchFlight(player);
             player.getAbilities().flying = false;
-            player.getAbilities().setFlySpeed(hasFullWitchFlight(player) ? CREATIVE_FLY_SPEED : DEFAULT_FLY_SPEED);
-            player.sendAbilitiesUpdate();
-            player.sendMessage(Text.literal("§c[漂浮] §f已关闭"), true);
+            player.getAbilities().setFlyingSpeed(hasFullWitchFlight(player) ? CREATIVE_FLY_SPEED : DEFAULT_FLY_SPEED);
+            player.onUpdateAbilities();
+            player.displayClientMessage(Component.literal("§c[漂浮] §f已关闭"), true);
             return;
         }
 
@@ -368,16 +368,16 @@ public class floating {
         if (isFloating) {
             player.fallDistance = 0;
 
-            if (player.isOnGround()) {
-                player.setVelocity(player.getVelocity().x, 0, player.getVelocity().z);
+            if (player.onGround()) {
+                player.setDeltaMovement(player.getDeltaMovement().x, 0, player.getDeltaMovement().z);
                 player.fallDistance = 0;
                 deactivateFloating(player);
-                player.sendMessage(Text.literal("§c[漂浮] §f已落地解除"), true);
+                player.displayClientMessage(Component.literal("§c[漂浮] §f已落地解除"), true);
             }
         }
     }
 
-    public static Boolean onPlayerJump(PlayerEntity player) {
+    public static Boolean onPlayerJump(Player player) {
 //        System.out.println("§e[调试] onPlayerJump 被调用，玩家：" + player.getName().getString());
 
         if (player.isCreative() || player.isSpectator()) {
@@ -424,7 +424,7 @@ public class floating {
                 // 检查能量是否足够
                 double currentEnergy = getEnergy(player);
                 if (currentEnergy <= 0) {
-                    player.sendMessage(Text.literal("§c[漂浮] §f能量不足，无法激活"), true);
+                    player.displayClientMessage(Component.literal("§c[漂浮] §f能量不足，无法激活"), true);
 //                    System.out.println("§e[调试] 能量不足，无法激活");
                     lastJumpTime = 0;
                     return null;
@@ -441,7 +441,7 @@ public class floating {
         return null;
     }
 
-    private static float getFlySpeedMultiplier(PlayerEntity player) {
+    private static float getFlySpeedMultiplier(Player player) {
         int score = getMonvhuaScore(player);
         boolean hasTag = hasFullWitchTag(player);
 
@@ -453,40 +453,40 @@ public class floating {
         return getConfiguredFlySpeed(player) / DEFAULT_FLY_SPEED;
     }
 
-    public static void activateFloating(PlayerEntity player) {
+    public static void activateFloating(Player player) {
         if (isFloating) return;
 
         isFloating = true;
         player.fallDistance = 0;
-        player.setVelocity(player.getVelocity().x, 0, player.getVelocity().z);
+        player.setDeltaMovement(player.getDeltaMovement().x, 0, player.getDeltaMovement().z);
 
         float flySpeed = getConfiguredFlySpeed(player);
 
-        player.getAbilities().allowFlying = true;
+        player.getAbilities().mayfly = true;
         player.getAbilities().flying = true;
-        player.getAbilities().setFlySpeed(flySpeed);
-        player.sendAbilitiesUpdate();
+        player.getAbilities().setFlyingSpeed(flySpeed);
+        player.onUpdateAbilities();
 
-        player.sendMessage(Text.literal("§a[漂浮] §f已激活"), true);
+        player.displayClientMessage(Component.literal("§a[漂浮] §f已激活"), true);
     }
 
-    public static void deactivateFloating(PlayerEntity player) {
+    public static void deactivateFloating(Player player) {
         if (!isFloating) return;
 
         isFloating = false;
-        player.setVelocity(player.getVelocity().x, 0, player.getVelocity().z);
+        player.setDeltaMovement(player.getDeltaMovement().x, 0, player.getDeltaMovement().z);
         player.fallDistance = 0;
 
         boolean keepFullWitchFlight = hasFullWitchFlight(player);
-        player.getAbilities().allowFlying = keepFullWitchFlight;
+        player.getAbilities().mayfly = keepFullWitchFlight;
         player.getAbilities().flying = false;
-        player.getAbilities().setFlySpeed(keepFullWitchFlight ? CREATIVE_FLY_SPEED : DEFAULT_FLY_SPEED);
-        player.sendAbilitiesUpdate();
+        player.getAbilities().setFlyingSpeed(keepFullWitchFlight ? CREATIVE_FLY_SPEED : DEFAULT_FLY_SPEED);
+        player.onUpdateAbilities();
 
         clientServerFloating = false;
         clientNeedsFloatingStopSync = true;
 
-        player.sendMessage(Text.literal("§c[漂浮] §f已关闭"), true);
+        player.displayClientMessage(Component.literal("§c[漂浮] §f已关闭"), true);
     }
 
     public static boolean isFloating() {

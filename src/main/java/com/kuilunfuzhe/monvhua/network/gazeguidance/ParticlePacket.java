@@ -1,22 +1,22 @@
 package com.kuilunfuzhe.monvhua.network.gazeguidance;
 
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.codec.PacketCodecs;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * 服务端 -> 客户端：粒子特效播放。
  * 服务端指定世界坐标，通知客户端在该位置播放通用粒子视觉效果。
  */
-public record ParticlePacket(double x, double y, double z) implements CustomPayload {
-    public static final Id<ParticlePacket> ID = new Id<>(Identifier.of("monvhua", "particle"));
-    public static final PacketCodec<RegistryByteBuf, ParticlePacket> CODEC = PacketCodec.tuple(
-            PacketCodecs.DOUBLE, ParticlePacket::x,
-            PacketCodecs.DOUBLE, ParticlePacket::y,
-            PacketCodecs.DOUBLE, ParticlePacket::z,
+public record ParticlePacket(double x, double y, double z) implements CustomPacketPayload {
+    public static final Type<ParticlePacket> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "particle"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, ParticlePacket> CODEC = StreamCodec.composite(
+            ByteBufCodecs.DOUBLE, ParticlePacket::x,
+            ByteBufCodecs.DOUBLE, ParticlePacket::y,
+            ByteBufCodecs.DOUBLE, ParticlePacket::z,
             ParticlePacket::new
     );
     private static boolean registered = false;
@@ -24,19 +24,19 @@ public record ParticlePacket(double x, double y, double z) implements CustomPayl
     /**
      * 从 Vec3d 位置构造数据包。
      */
-    public ParticlePacket(Vec3d pos) {
+    public ParticlePacket(Vec3 pos) {
         this(pos.x, pos.y, pos.z);
     }
 
     /**
      * 获取位置向量。
      */
-    public Vec3d getPos() {
-        return new Vec3d(x, y, z);
+    public Vec3 getPos() {
+        return new Vec3(x, y, z);
     }
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 

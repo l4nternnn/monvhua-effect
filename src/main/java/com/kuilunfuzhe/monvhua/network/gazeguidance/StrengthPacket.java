@@ -1,10 +1,10 @@
 package com.kuilunfuzhe.monvhua.network.gazeguidance;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 服务端 -> 客户端：凝视引导强度参数同步。
@@ -21,21 +21,21 @@ public record StrengthPacket(
 	double range,
 	/** 最大可标记数量 */
 	int maxMarks
-) implements CustomPayload {
-    public static final Id<StrengthPacket> ID = new Id<>(Identifier.of("monvhua", "strength"));
-    public static final PacketCodec<RegistryByteBuf, StrengthPacket> CODEC = PacketCodec.of(StrengthPacket::write, StrengthPacket::new);
+) implements CustomPacketPayload {
+    public static final Type<StrengthPacket> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "strength"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, StrengthPacket> CODEC = StreamCodec.ofMember(StrengthPacket::write, StrengthPacket::new);
 
     /**
      * 从网络缓冲区读取强度参数构造数据包。
      */
-    private StrengthPacket(RegistryByteBuf buf) {
+    private StrengthPacket(RegistryFriendlyByteBuf buf) {
         this(buf.readInt(), buf.readDouble(), buf.readDouble(), buf.readDouble(), buf.readInt());
     }
 
     /**
      * 将强度参数写入网络缓冲区。
      */
-    private void write(RegistryByteBuf buf) {
+    private void write(RegistryFriendlyByteBuf buf) {
         buf.writeInt(stage);
         buf.writeDouble(drain);
         buf.writeDouble(regen);
@@ -44,7 +44,7 @@ public record StrengthPacket(
     }
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 

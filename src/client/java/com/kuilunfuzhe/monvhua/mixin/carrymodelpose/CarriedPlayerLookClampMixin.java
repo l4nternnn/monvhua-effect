@@ -2,9 +2,9 @@ package com.kuilunfuzhe.monvhua.mixin.carrymodelpose;
 
 import com.kuilunfuzhe.monvhua.features.carryentity.CarriedPlayerViewState;
 import com.kuilunfuzhe.monvhua.features.carryentity.CarryPoseClientState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.Entity;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.client.Minecraft;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -20,7 +20,7 @@ public abstract class CarriedPlayerLookClampMixin {
 	@Unique
 	private static float monvhua$capturedPitch;
 
-	@Inject(method = "changeLookDirection", at = @At("HEAD"))
+	@Inject(method = "turn", at = @At("HEAD"))
 	private void monvhua$captureCarriedPlayerLook(double cursorDeltaX, double cursorDeltaY, CallbackInfo ci) {
 		Entity self = (Entity) (Object) this;
 		monvhua$capturedCarriedLook = monvhua$isLocalCarriedPlayer(self);
@@ -28,42 +28,42 @@ public abstract class CarriedPlayerLookClampMixin {
 			return;
 		}
 
-		monvhua$capturedYaw = self.getYaw();
-		monvhua$capturedPitch = self.getPitch();
+		monvhua$capturedYaw = self.getYRot();
+		monvhua$capturedPitch = self.getXRot();
 	}
 
-	@Inject(method = "changeLookDirection", at = @At("RETURN"))
+	@Inject(method = "turn", at = @At("RETURN"))
 	private void monvhua$applyCarriedPlayerLocalLook(double cursorDeltaX, double cursorDeltaY, CallbackInfo ci) {
 		Entity self = (Entity) (Object) this;
 		if (!monvhua$capturedCarriedLook || !monvhua$isLocalCarriedPlayer(self)) {
 			return;
 		}
 
-		MinecraftClient client = MinecraftClient.getInstance();
+		Minecraft client = Minecraft.getInstance();
 		Entity carrier = monvhua$getCarrier(client, self);
 		if (carrier == null) {
 			return;
 		}
 
-		float yawDelta = MathHelper.wrapDegrees(self.getYaw() - monvhua$capturedYaw);
-		float pitchDelta = self.getPitch() - monvhua$capturedPitch;
-		float tickProgress = client.getRenderTickCounter().getTickProgress(true);
+		float yawDelta = Mth.wrapDegrees(self.getYRot() - monvhua$capturedYaw);
+		float pitchDelta = self.getXRot() - monvhua$capturedPitch;
+		float tickProgress = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		CarriedPlayerViewState.changeLocalViewRotation(self, carrier, tickProgress, yawDelta, pitchDelta);
 	}
 
 	@Unique
 	private static boolean monvhua$isLocalCarriedPlayer(Entity self) {
-		MinecraftClient client = MinecraftClient.getInstance();
-		return client.world != null && client.player != null && self == client.player && CarryPoseClientState.isCarried(self.getId());
+		Minecraft client = Minecraft.getInstance();
+		return client.level != null && client.player != null && self == client.player && CarryPoseClientState.isCarried(self.getId());
 	}
 
 	@Unique
-	private static Entity monvhua$getCarrier(MinecraftClient client, Entity self) {
-		if (client.world == null) {
+	private static Entity monvhua$getCarrier(Minecraft client, Entity self) {
+		if (client.level == null) {
 			return null;
 		}
 
 		int carrierId = CarryPoseClientState.getPartnerId(self.getId());
-		return carrierId >= 0 ? client.world.getEntityById(carrierId) : null;
+		return carrierId >= 0 ? client.level.getEntity(carrierId) : null;
 	}
 }

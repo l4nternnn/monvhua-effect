@@ -1,7 +1,7 @@
 package com.kuilunfuzhe.monvhua.features.mirror;
 
 import com.kuilunfuzhe.monvhua.network.mirror.MirrorPackets.StateS2C;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * 镜像客户端状态管理器。
@@ -20,11 +20,11 @@ public class MirrorClientManager {
 	private static int maxCharge = 0;
 
 	/** 镜面视角硬偏移，修改此处数值调整观看位置 */
-	private static final Vec3d VIEWPORT_OFFSET = new Vec3d(0, 1.640, 0);
+	private static final Vec3 VIEWPORT_OFFSET = new Vec3(0, 1.640, 0);
 
 	static {
-		slots[0] = new CameraData(false, Vec3d.ZERO, Vec3d.ZERO, 0);
-		slots[1] = new CameraData(false, Vec3d.ZERO, Vec3d.ZERO, 0);
+		slots[0] = new CameraData(false, Vec3.ZERO, Vec3.ZERO, 0);
+		slots[1] = new CameraData(false, Vec3.ZERO, Vec3.ZERO, 0);
 	}
 
 	/**
@@ -34,7 +34,7 @@ public class MirrorClientManager {
 	 * @param mapPos 地图映射点坐标
 	 * @param radius 镜像半径
 	 */
-	public record CameraData(boolean active, Vec3d hsPos, Vec3d mapPos, double radius) {}
+	public record CameraData(boolean active, Vec3 hsPos, Vec3 mapPos, double radius) {}
 
 	/**
 	 * 接收服务器推送的镜像状态数据包，更新所有槽位和视口状态。
@@ -45,14 +45,14 @@ public class MirrorClientManager {
 
 		slots[0] = new CameraData(
 			packet.slot1Active(),
-			packet.getHsPos1() != null ? packet.getHsPos1() : Vec3d.ZERO,
-			packet.getMapPos1() != null ? packet.getMapPos1() : Vec3d.ZERO,
+			packet.getHsPos1() != null ? packet.getHsPos1() : Vec3.ZERO,
+			packet.getMapPos1() != null ? packet.getMapPos1() : Vec3.ZERO,
 			packet.radius1()
 		);
 		slots[1] = new CameraData(
 			packet.slot2Active(),
-			packet.getHsPos2() != null ? packet.getHsPos2() : Vec3d.ZERO,
-			packet.getMapPos2() != null ? packet.getMapPos2() : Vec3d.ZERO,
+			packet.getHsPos2() != null ? packet.getHsPos2() : Vec3.ZERO,
+			packet.getMapPos2() != null ? packet.getMapPos2() : Vec3.ZERO,
 			packet.radius2()
 		);
 	}
@@ -65,26 +65,26 @@ public class MirrorClientManager {
 	 * @param playerPos 玩家当前坐标
 	 * @return 镜面视角的世界坐标，槽位未激活时返回null
 	 */
-	public static Vec3d getSlotWorldPos(int slot, Vec3d playerPos) {
+	public static Vec3 getSlotWorldPos(int slot, Vec3 playerPos) {
 		CameraData data = getSlot(slot);
 		if (!data.active()) return null;
 		return data.mapPos().add(playerPos.subtract(data.hsPos())).add(VIEWPORT_OFFSET);
 	}
 
-	public static Vec3d getActiveSlotWorldPos(Vec3d playerPos) {
+	public static Vec3 getActiveSlotWorldPos(Vec3 playerPos) {
 		CameraData data = getActiveSlot(playerPos);
 		if (data == null) return null;
 		return data.mapPos().add(playerPos.subtract(data.hsPos())).add(VIEWPORT_OFFSET);
 	}
 
-	public static Vec3d getActiveSlotCameraPos(Vec3d cameraPos) {
-		Vec3d playerFeetPos = cameraPos.subtract(VIEWPORT_OFFSET);
+	public static Vec3 getActiveSlotCameraPos(Vec3 cameraPos) {
+		Vec3 playerFeetPos = cameraPos.subtract(VIEWPORT_OFFSET);
 		CameraData data = getActiveSlot(playerFeetPos);
 		if (data == null) return null;
 		return data.mapPos().add(cameraPos.subtract(data.hsPos()));
 	}
 
-	public static CameraData getActiveSlot(Vec3d playerPos) {
+	public static CameraData getActiveSlot(Vec3 playerPos) {
 		for (CameraData data : slots) {
 			if (data.active() && playerPos.distanceTo(data.hsPos()) <= data.radius()) {
 				return data;
@@ -110,7 +110,7 @@ public class MirrorClientManager {
 	 * @return 摄像机数据
 	 */
 	public static CameraData getSlot(int index) {
-		if (index < 0 || index > 1) return new CameraData(false, Vec3d.ZERO, Vec3d.ZERO, 0);
+		if (index < 0 || index > 1) return new CameraData(false, Vec3.ZERO, Vec3.ZERO, 0);
 		return slots[index];
 	}
 
@@ -139,8 +139,8 @@ public class MirrorClientManager {
 	/** 重置所有镜面状态到初始值 */
 	public static void reset() {
 		viewportActive = false;
-		slots[0] = new CameraData(false, Vec3d.ZERO, Vec3d.ZERO, 0);
-		slots[1] = new CameraData(false, Vec3d.ZERO, Vec3d.ZERO, 0);
+		slots[0] = new CameraData(false, Vec3.ZERO, Vec3.ZERO, 0);
+		slots[1] = new CameraData(false, Vec3.ZERO, Vec3.ZERO, 0);
 		currentCharge = 0;
 		maxCharge = 0;
 	}

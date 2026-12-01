@@ -2,61 +2,60 @@ package com.kuilunfuzhe.monvhua.renderer.worlddisplay;
 
 import com.kuilunfuzhe.monvhua.features.mirror.FramebufferOverride;
 import com.kuilunfuzhe.monvhua.features.portal.client.PortalFramebufferTexture;
-import com.mojang.blaze3d.systems.ProjectionType;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuTextureView;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.SimpleFramebuffer;
-import net.minecraft.client.render.RawProjectionMatrix;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.TexturedRenderLayers;
-import net.minecraft.client.util.BufferAllocator;
-import net.minecraft.client.render.block.entity.model.ChestBlockModel;
-import net.minecraft.client.render.entity.model.EntityModelLayers;
-import net.minecraft.client.util.SpriteIdentifier;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.RotationAxis;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fStack;
 
 import java.util.HashMap;
 import java.util.Map;
-
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.ChestModel;
+import net.minecraft.client.model.geom.ModelLayers;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.PerspectiveProjectionMatrixBuffer;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.Sheets;
+import net.minecraft.client.resources.model.Material;
+import net.minecraft.resources.ResourceLocation;
+import com.mojang.blaze3d.ProjectionType;
 import com.mojang.blaze3d.opengl.GlStateManager;
+import com.mojang.blaze3d.pipeline.TextureTarget;
 
 /** Renders world-display models into a camera-independent transparent texture. */
 public final class WorldDisplayTextureRenderer {
     private static final int WIDTH = 256;
     private static final int HEIGHT = 108;
     private static final float ASPECT = WIDTH / (float) HEIGHT;
-    private static final Identifier TEXTURE_ID = Identifier.of(
+    private static final ResourceLocation TEXTURE_ID = ResourceLocation.fromNamespaceAndPath(
             "monvhua", "dynamic/world_display"
     );
-    private static final RawProjectionMatrix PROJECTION =
-            new RawProjectionMatrix("monvhua world display projection");
+    private static final PerspectiveProjectionMatrixBuffer PROJECTION =
+            new PerspectiveProjectionMatrixBuffer("monvhua world display projection");
     private static final Map<Integer, WorldDisplayViewProfile> VIEW_PROFILES = new HashMap<>();
 
     static {
         VIEW_PROFILES.put(17, WorldDisplayViewProfile.CHEST);
     }
 
-    private static SimpleFramebuffer framebuffer;
+    private static TextureTarget framebuffer;
     private static PortalFramebufferTexture texture;
-    private static BufferAllocator displayAllocator;
-    private static VertexConsumerProvider.Immediate displayConsumers;
-    private static ChestBlockModel chestModel;
-    private static SpriteIdentifier chestSprite;
+    private static ByteBufferBuilder displayAllocator;
+    private static MultiBufferSource.BufferSource displayConsumers;
+    private static ChestModel chestModel;
+    private static Material chestSprite;
 
     private WorldDisplayTextureRenderer() {
     }
 
-    public static Identifier textureId() {
+    public static ResourceLocation textureId() {
         return TEXTURE_ID;
     }
 
-    public static void render(int contentId, MinecraftClient client, float animationProgress) {
+    public static void render(int contentId, Minecraft client, float animationProgress) {
         WorldDisplayViewProfile view = VIEW_PROFILES.get(contentId);
         if (contentId == 17 && view != null) {
             renderChest(client, animationProgress, view);
@@ -71,13 +70,13 @@ public final class WorldDisplayTextureRenderer {
         }
     }
 
-    public static void renderChest(MinecraftClient client, float openProgress) {
+    public static void renderChest(Minecraft client, float openProgress) {
         renderChest(client, openProgress, WorldDisplayViewProfile.CHEST);
     }
 
-    private static void renderChest(MinecraftClient client, float openProgress,
+    private static void renderChest(Minecraft client, float openProgress,
                                     WorldDisplayViewProfile view) {
-        if (client == null || client.world == null) {
+        if (client == null || client.level == null) {
             return;
         }
         ensureResources(client);
@@ -85,16 +84,16 @@ public final class WorldDisplayTextureRenderer {
             return;
         }
         if (chestModel == null) {
-            chestModel = new ChestBlockModel(
-                    client.getLoadedEntityModels().getModelPart(EntityModelLayers.CHEST)
+            chestModel = new ChestModel(
+                    client.getEntityModels().bakeLayer(ModelLayers.CHEST)
             );
-            chestSprite = TexturedRenderLayers.CHEST;
+            chestSprite = Sheets.CHEST_LOCATION;
         }
 
         RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(
-                framebuffer.getColorAttachment(),
+                framebuffer.getColorTexture(),
                 0x00000000,
-                framebuffer.getDepthAttachment(),
+                framebuffer.getDepthTexture(),
                 1.0
         );
 
@@ -105,35 +104,35 @@ public final class WorldDisplayTextureRenderer {
         modelView.pushMatrix();
         modelView.identity();
         FramebufferOverride.setOverride(framebuffer);
-        RenderSystem.outputColorTextureOverride = framebuffer.getColorAttachmentView();
-        RenderSystem.outputDepthTextureOverride = framebuffer.getDepthAttachmentView();
-        int previousWidth = Math.max(1, client.getFramebuffer().textureWidth);
-        int previousHeight = Math.max(1, client.getFramebuffer().textureHeight);
+        RenderSystem.outputColorTextureOverride = framebuffer.getColorTextureView();
+        RenderSystem.outputDepthTextureOverride = framebuffer.getDepthTextureView();
+        int previousWidth = Math.max(1, client.getMainRenderTarget().width);
+        int previousHeight = Math.max(1, client.getMainRenderTarget().height);
         GlStateManager._viewport(0, 0, WIDTH, HEIGHT);
 
         try {
             Matrix4f projection = new Matrix4f().setOrtho(
                     -ASPECT, ASPECT, -1.0F, 1.0F, -10.0F, 10.0F
             );
-            RenderSystem.setProjectionMatrix(PROJECTION.set(projection), ProjectionType.ORTHOGRAPHIC);
+            RenderSystem.setProjectionMatrix(PROJECTION.getBuffer(projection), ProjectionType.ORTHOGRAPHIC);
 
-            chestModel.setLockAndLidPitch(openProgress);
-            MatrixStack matrices = new MatrixStack();
+            chestModel.setupAnim(openProgress);
+            PoseStack matrices = new PoseStack();
             matrices.translate(view.offsetX(), view.offsetY(), 0.0F);
-            matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(view.roll()));
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(view.yaw()));
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(view.pitch()));
+            matrices.mulPose(Axis.ZP.rotationDegrees(view.roll()));
+            matrices.mulPose(Axis.YP.rotationDegrees(view.yaw()));
+            matrices.mulPose(Axis.XP.rotationDegrees(view.pitch()));
             matrices.scale(1.68F * view.scale(), 1.68F * view.scale(), 1.68F * view.scale());
             matrices.translate(-0.5F, -0.72F, -0.5F);
 
-            RenderLayer layer = RenderLayer.getEntityCutoutNoCull(chestSprite.getAtlasId());
-            chestModel.render(
+            RenderType layer = RenderType.entityCutoutNoCull(chestSprite.atlasLocation());
+            chestModel.renderToBuffer(
                     matrices,
-                    chestSprite.getVertexConsumer(displayConsumers, ignored -> layer),
+                    chestSprite.buffer(displayConsumers, ignored -> layer),
                     0x00F000F0,
-                    net.minecraft.client.render.OverlayTexture.DEFAULT_UV
+                    net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY
             );
-            displayConsumers.draw();
+            displayConsumers.endBatch();
         } finally {
             GlStateManager._viewport(0, 0, previousWidth, previousHeight);
             modelView.popMatrix();
@@ -144,13 +143,13 @@ public final class WorldDisplayTextureRenderer {
         }
     }
 
-    public static void cleanup(MinecraftClient client) {
+    public static void cleanup(Minecraft client) {
         if (texture != null && client != null) {
-            client.getTextureManager().destroyTexture(TEXTURE_ID);
+            client.getTextureManager().release(TEXTURE_ID);
         }
         texture = null;
         if (framebuffer != null) {
-            framebuffer.delete();
+            framebuffer.destroyBuffers();
             framebuffer = null;
         }
         if (displayAllocator != null) {
@@ -162,18 +161,18 @@ public final class WorldDisplayTextureRenderer {
         chestSprite = null;
     }
 
-    private static void ensureResources(MinecraftClient client) {
+    private static void ensureResources(Minecraft client) {
         if (framebuffer == null) {
-            framebuffer = new SimpleFramebuffer("monvhua_world_display", WIDTH, HEIGHT, true);
+            framebuffer = new TextureTarget("monvhua_world_display", WIDTH, HEIGHT, true);
         }
         if (texture == null) {
             texture = new PortalFramebufferTexture();
             texture.setFramebuffer(framebuffer);
-            client.getTextureManager().registerTexture(TEXTURE_ID, texture);
+            client.getTextureManager().register(TEXTURE_ID, texture);
         }
         if (displayConsumers == null) {
-            displayAllocator = new BufferAllocator(256 * 1024);
-            displayConsumers = VertexConsumerProvider.immediate(displayAllocator);
+            displayAllocator = new ByteBufferBuilder(256 * 1024);
+            displayConsumers = MultiBufferSource.immediate(displayAllocator);
         }
     }
 }

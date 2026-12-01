@@ -3,6 +3,7 @@ package com.kuilunfuzhe.monvhua.features.textarea;
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.kuilunfuzhe.monvhua.features.area_tip.AreaTipClient;
 import com.kuilunfuzhe.monvhua.item.config.AreaTipConfig;
+import com.mojang.blaze3d.platform.NativeImage;
 import icyllis.modernui.core.Context;
 import icyllis.modernui.fragment.Fragment;
 import icyllis.modernui.graphics.drawable.ColorDrawable;
@@ -25,15 +26,6 @@ import icyllis.modernui.widget.FrameLayout;
 import icyllis.modernui.widget.LinearLayout;
 import icyllis.modernui.widget.ScrollView;
 import icyllis.modernui.widget.TextView;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.tinyfd.TinyFileDialogs;
@@ -50,9 +42,16 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 
 public class TextGroupEditFragment extends Fragment {
-    private static final Identifier COLOR_MAP_TEXTURE_ID = Identifier.of(MonvhuaMod.MOD_ID, "dynamic/text_area_color_map_modernui");
+    private static final ResourceLocation COLOR_MAP_TEXTURE_ID = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dynamic/text_area_color_map_modernui");
     private static final int LEFT_WIDTH = 220;
     private static final int RIGHT_WIDTH = 380;
     private static final int COLOR_MAP_SIZE = 132;
@@ -125,7 +124,7 @@ public class TextGroupEditFragment extends Fragment {
     private Button fontToggleButton;
     private Button importToggleButton;
     private MinecraftSurfaceView surfaceView;
-    private NativeImageBackedTexture colorMapTexture;
+    private DynamicTexture colorMapTexture;
     private final GenericDragger dragger = new GenericDragger();
     private final List<ImageEntry> imageEntries = new ArrayList<>();
 
@@ -138,7 +137,7 @@ public class TextGroupEditFragment extends Fragment {
     }
 
     public static void open(Screen parent) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client != null) {
             client.execute(() -> client.setScreen(MuiModApi.get().createScreen(new TextGroupEditFragment(parent), NON_PAUSING_CALLBACK, parent)));
         }
@@ -239,10 +238,10 @@ public class TextGroupEditFragment extends Fragment {
         if (activeInstance == this) {
             activeInstance = null;
         }
-        MinecraftClient.getInstance().execute(() -> {
-            MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft.getInstance().execute(() -> {
+            Minecraft client = Minecraft.getInstance();
             if (colorMapTexture != null) {
-                client.getTextureManager().destroyTexture(COLOR_MAP_TEXTURE_ID);
+                client.getTextureManager().release(COLOR_MAP_TEXTURE_ID);
                 colorMapTexture = null;
             }
         });
@@ -947,7 +946,7 @@ public class TextGroupEditFragment extends Fragment {
         if (!guiCoordinates) {
             return new Pointer(event.getX(), event.getY(), false);
         }
-        double scale = Math.max(1.0D, MinecraftClient.getInstance().getWindow().getScaleFactor());
+        double scale = Math.max(1.0D, Minecraft.getInstance().getWindow().getGuiScale());
         return new Pointer(event.getRawX() / scale, event.getRawY() / scale, true);
     }
 
@@ -993,8 +992,8 @@ public class TextGroupEditFragment extends Fragment {
     private boolean pickColor(double mouseX, double mouseY) {
         ColorPickerBounds bounds = colorPickerBounds();
         if (inside(bounds.mapX(), bounds.mapY(), COLOR_MAP_SIZE, COLOR_MAP_SIZE, mouseX, mouseY)) {
-            saturation = MathHelper.clamp((float) ((mouseX - bounds.mapX()) / (COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
-            value = MathHelper.clamp(1.0F - (float) ((mouseY - bounds.mapY()) / (COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
+            saturation = Mth.clamp((float) ((mouseX - bounds.mapX()) / (COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
+            value = Mth.clamp(1.0F - (float) ((mouseY - bounds.mapY()) / (COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
             pendingColor = 0xFF000000 | hsvToRgb(hue, saturation, value);
             if (surfaceView != null) {
                 surfaceView.invalidate();
@@ -1002,7 +1001,7 @@ public class TextGroupEditFragment extends Fragment {
             return true;
         }
         if (inside(bounds.hueX(), bounds.mapY(), HUE_WIDTH, COLOR_MAP_SIZE, mouseX, mouseY)) {
-            hue = MathHelper.clamp((float) ((mouseY - bounds.mapY()) / (COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
+            hue = Mth.clamp((float) ((mouseY - bounds.mapY()) / (COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
             uploadedHue = -1.0F;
             pendingColor = 0xFF000000 | hsvToRgb(hue, saturation, value);
             if (surfaceView != null) {
@@ -1027,7 +1026,7 @@ public class TextGroupEditFragment extends Fragment {
     }
 
     private void closeToParent() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client != null) {
             client.execute(() -> client.setScreen(parent));
         }
@@ -1180,34 +1179,34 @@ public class TextGroupEditFragment extends Fragment {
         return fonts.stream().limit(160).toList();
     }
 
-    private void renderSnapshot(DrawContext context, int width, int height) {
+    private void renderSnapshot(GuiGraphics context, int width, int height) {
     }
 
-    private void renderColorPicker(DrawContext context) {
+    private void renderColorPicker(GuiGraphics context) {
         if (!colorPickerOpen) {
             return;
         }
         uploadColorMapIfNeeded();
         ColorPickerBounds bounds = colorPickerBounds();
         context.fill(bounds.panelX(), bounds.panelY(), bounds.panelX() + bounds.panelW(), bounds.panelY() + bounds.panelH(), 0xF0101015);
-        context.drawBorder(bounds.panelX(), bounds.panelY(), bounds.panelW(), bounds.panelH(), 0xFFB8B8C2);
-        context.drawText(MinecraftClient.getInstance().textRenderer, "文本颜色", bounds.panelX() + 14, bounds.panelY() + 10, 0xFFFFFFFF, false);
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, COLOR_MAP_TEXTURE_ID, bounds.mapX(), bounds.mapY(), 0.0F, 0.0F,
+        context.renderOutline(bounds.panelX(), bounds.panelY(), bounds.panelW(), bounds.panelH(), 0xFFB8B8C2);
+        context.drawString(Minecraft.getInstance().font, "文本颜色", bounds.panelX() + 14, bounds.panelY() + 10, 0xFFFFFFFF, false);
+        context.blit(RenderPipelines.GUI_TEXTURED, COLOR_MAP_TEXTURE_ID, bounds.mapX(), bounds.mapY(), 0.0F, 0.0F,
                 COLOR_MAP_SIZE, COLOR_MAP_SIZE, COLOR_MAP_SIZE, COLOR_MAP_SIZE);
-        context.drawBorder(bounds.mapX(), bounds.mapY(), COLOR_MAP_SIZE, COLOR_MAP_SIZE, 0xFFB8B8C2);
+        context.renderOutline(bounds.mapX(), bounds.mapY(), COLOR_MAP_SIZE, COLOR_MAP_SIZE, 0xFFB8B8C2);
         for (int y = 0; y < COLOR_MAP_SIZE; y++) {
             int color = 0xFF000000 | hsvToRgb((float) y / (COLOR_MAP_SIZE - 1), 1.0F, 1.0F);
             context.fill(bounds.hueX(), bounds.mapY() + y, bounds.hueX() + HUE_WIDTH, bounds.mapY() + y + 1, color);
         }
-        context.drawBorder(bounds.hueX(), bounds.mapY(), HUE_WIDTH, COLOR_MAP_SIZE, 0xFFB8B8C2);
+        context.renderOutline(bounds.hueX(), bounds.mapY(), HUE_WIDTH, COLOR_MAP_SIZE, 0xFFB8B8C2);
         context.fill(bounds.previewX(), bounds.mapY(), bounds.previewX() + 32, bounds.mapY() + 32, pendingColor);
-        context.drawBorder(bounds.previewX(), bounds.mapY(), 32, 32, 0xFFB8B8C2);
+        context.renderOutline(bounds.previewX(), bounds.mapY(), 32, 32, 0xFFB8B8C2);
         drawColorCursors(context, bounds);
         drawSurfaceButton(context, bounds.applyX(), bounds.applyY(), 58, 22, "应用");
         drawSurfaceButton(context, bounds.closeX(), bounds.applyY(), 58, 22, "关闭");
     }
 
-    private void drawColorCursors(DrawContext context, ColorPickerBounds bounds) {
+    private void drawColorCursors(GuiGraphics context, ColorPickerBounds bounds) {
         int sx = bounds.mapX() + Math.round(saturation * (COLOR_MAP_SIZE - 1));
         int sy = bounds.mapY() + Math.round((1.0F - value) * (COLOR_MAP_SIZE - 1));
         context.fill(sx - 4, sy - 1, sx + 5, sy + 1, 0xFFFFFFFF);
@@ -1217,10 +1216,10 @@ public class TextGroupEditFragment extends Fragment {
         context.fill(bounds.hueX() - 2, hy - 1, bounds.hueX() + HUE_WIDTH + 2, hy + 1, 0xFF000000);
     }
 
-    private void drawSurfaceButton(DrawContext context, int x, int y, int width, int height, String label) {
+    private void drawSurfaceButton(GuiGraphics context, int x, int y, int width, int height, String label) {
         context.fill(x, y, x + width, y + height, 0xFF2F4E61);
-        context.drawBorder(x, y, width, height, 0xFF88B8D8);
-        context.drawCenteredTextWithShadow(MinecraftClient.getInstance().textRenderer, label, x + width / 2, y + 7, 0xFFFFFFFF);
+        context.renderOutline(x, y, width, height, 0xFF88B8D8);
+        context.drawCenteredString(Minecraft.getInstance().font, label, x + width / 2, y + 7, 0xFFFFFFFF);
     }
 
     private void uploadColorMapIfNeeded() {
@@ -1232,14 +1231,14 @@ public class TextGroupEditFragment extends Fragment {
             float v = 1.0F - (float) y / (COLOR_MAP_SIZE - 1);
             for (int x = 0; x < COLOR_MAP_SIZE; x++) {
                 float s = (float) x / (COLOR_MAP_SIZE - 1);
-                image.setColorArgb(x, y, 0xFF000000 | hsvToRgb(hue, s, v));
+                image.setPixel(x, y, 0xFF000000 | hsvToRgb(hue, s, v));
             }
         }
         if (colorMapTexture == null) {
-            colorMapTexture = new NativeImageBackedTexture(() -> "monvhua text area color map", image);
-            MinecraftClient.getInstance().getTextureManager().registerTexture(COLOR_MAP_TEXTURE_ID, colorMapTexture);
+            colorMapTexture = new DynamicTexture(() -> "monvhua text area color map", image);
+            Minecraft.getInstance().getTextureManager().register(COLOR_MAP_TEXTURE_ID, colorMapTexture);
         } else {
-            colorMapTexture.setImage(image);
+            colorMapTexture.setPixels(image);
             colorMapTexture.upload();
         }
         uploadedHue = hue;
@@ -1478,13 +1477,13 @@ public class TextGroupEditFragment extends Fragment {
     private final class PreviewRenderer implements MinecraftSurfaceView.Renderer {
         @Override
         public void onSurfaceChanged(int w, int h) {
-            double guiScale = Math.max(1.0D, MinecraftClient.getInstance().getWindow().getScaleFactor());
+            double guiScale = Math.max(1.0D, Minecraft.getInstance().getWindow().getGuiScale());
             surfaceWidth = Math.max(1, (int) Math.round(w / guiScale));
             surfaceHeight = Math.max(1, (int) Math.round(h / guiScale));
         }
 
         @Override
-        public void onDraw(DrawContext context, int mouseX, int mouseY, float tick, double guiScale, float alpha) {
+        public void onDraw(GuiGraphics context, int mouseX, int mouseY, float tick, double guiScale, float alpha) {
             surfaceWidth = Math.max(1, (int) Math.round(surfaceView.getWidth() / Math.max(1.0D, guiScale)));
             surfaceHeight = Math.max(1, (int) Math.round(surfaceView.getHeight() / Math.max(1.0D, guiScale)));
             renderSnapshot(context, screenWidth(), screenHeight());

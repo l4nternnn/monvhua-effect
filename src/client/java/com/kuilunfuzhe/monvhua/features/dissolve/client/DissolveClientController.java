@@ -2,20 +2,19 @@ package com.kuilunfuzhe.monvhua.features.dissolve.client;
 
 import com.kuilunfuzhe.monvhua.features.dissolve.DissolveProfile;
 import com.kuilunfuzhe.monvhua.network.dissolve.DissolvePackets;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.Identifier;
-
+import com.mojang.blaze3d.vertex.PoseStack;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.entity.state.PlayerRenderState;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 
 final class DissolveClientController {
     private static final Map<UUID, ClientDissolveState> STATES = new ConcurrentHashMap<>();
@@ -54,18 +53,18 @@ final class DissolveClientController {
         ENTITY_TO_UUID.clear();
     }
 
-    static void tick(MinecraftClient client) {
+    static void tick(Minecraft client) {
         if (client == null || STATES.isEmpty()) {
             return;
         }
-        if (client.world == null) {
+        if (client.level == null) {
             clearAll();
             return;
         }
         for (ClientDissolveState state : new ArrayList<>(STATES.values())) {
             state.incrementElapsed();
-            Entity entity = client.world.getEntityById(state.entityId());
-            if (entity instanceof PlayerEntity player) {
+            Entity entity = client.level.getEntity(state.entityId());
+            if (entity instanceof Player player) {
                 DissolvePixelParticleEmitter.tick(client, player, state);
                 DissolveParticleEmitter.tick(client, player, state);
             }
@@ -75,12 +74,12 @@ final class DissolveClientController {
         }
     }
 
-    static Identifier skinTexture(AbstractClientPlayerEntity player, Identifier currentTexture) {
-        ClientDissolveState state = STATES.get(player.getUuid());
+    static ResourceLocation skinTexture(AbstractClientPlayer player, ResourceLocation currentTexture) {
+        ClientDissolveState state = STATES.get(player.getUUID());
         if (state == null) {
             return null;
         }
-        ENTITY_TO_UUID.put(player.getId(), player.getUuid());
+        ENTITY_TO_UUID.put(player.getId(), player.getUUID());
         state.setEntityId(player.getId());
         if (!state.textureController().ensureBase(currentTexture)) {
             return null;
@@ -94,8 +93,8 @@ final class DissolveClientController {
         return state != null && state.profile().hideNameTag();
     }
 
-    static void renderEdge(PlayerEntityRenderState renderState, PlayerEntityModel model,
-                           MatrixStack matrices, VertexConsumerProvider consumers, int light) {
+    static void renderEdge(PlayerRenderState renderState, PlayerModel model,
+                           PoseStack matrices, MultiBufferSource consumers, int light) {
         UUID uuid = ENTITY_TO_UUID.get(renderState.id);
         if (uuid == null) {
             return;

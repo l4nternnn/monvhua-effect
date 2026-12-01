@@ -3,8 +3,7 @@ package com.kuilunfuzhe.monvhua.features.action;
 import com.kuilunfuzhe.monvhua.network.action.ActionPackets.TimelineStateS2C;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-
+import net.minecraft.server.level.ServerPlayer;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -34,8 +33,8 @@ public class TimelineScheduler {
 
         int maxSecond = schedule.keySet().stream().max(Integer::compare).orElse(0);
 
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-            UUID uuid = player.getUuid();
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            UUID uuid = player.getUUID();
             PlayerTimelineState state = playerStates.get(uuid);
             if (state == null || !state.running || state.paused) continue;
 
@@ -65,7 +64,7 @@ public class TimelineScheduler {
         }
     }
 
-    public static void start(ServerPlayerEntity player) {
+    public static void start(ServerPlayer player) {
         PlayerTimelineState state = getOrCreate(player);
         state.currentTick = 0;
         state.running = true;
@@ -73,7 +72,7 @@ public class TimelineScheduler {
         sendState(player, state, getMaxSecond());
     }
 
-    public static void stop(ServerPlayerEntity player) {
+    public static void stop(ServerPlayer player) {
         PlayerTimelineState state = getOrCreate(player);
         state.running = false;
         state.paused = false;
@@ -81,33 +80,33 @@ public class TimelineScheduler {
         sendState(player, state, getMaxSecond());
     }
 
-    public static void pause(ServerPlayerEntity player) {
+    public static void pause(ServerPlayer player) {
         PlayerTimelineState state = getOrCreate(player);
         state.running = false;
         state.paused = true;
         sendState(player, state, getMaxSecond());
     }
 
-    public static void resume(ServerPlayerEntity player) {
+    public static void resume(ServerPlayer player) {
         PlayerTimelineState state = getOrCreate(player);
         state.running = true;
         state.paused = false;
         sendState(player, state, getMaxSecond());
     }
 
-    public static void setLoop(ServerPlayerEntity player, boolean loop) {
+    public static void setLoop(ServerPlayer player, boolean loop) {
         PlayerTimelineState state = getOrCreate(player);
         state.loop = loop;
         sendState(player, state, getMaxSecond());
     }
 
-    public static void jumpTo(ServerPlayerEntity player, int second) {
+    public static void jumpTo(ServerPlayer player, int second) {
         PlayerTimelineState state = getOrCreate(player);
         state.currentTick = Math.max(0, second * 20);
         sendState(player, state, getMaxSecond());
     }
 
-    public static void addAction(ServerPlayerEntity player, int second, String actionId) {
+    public static void addAction(ServerPlayer player, int second, String actionId) {
         String idToSchedule = actionId;
         if (actionId != null && !actionId.isBlank()) {
             Optional<ActionConfig.ActionDef> source = config.findById(actionId);
@@ -122,7 +121,7 @@ public class TimelineScheduler {
         sendState(player, getOrCreate(player), getMaxSecond());
     }
 
-    public static void removeAction(ServerPlayerEntity player, int second, String actionId) {
+    public static void removeAction(ServerPlayer player, int second, String actionId) {
         List<String> ids = config.timelineSchedule.get(second);
         if (ids != null) {
             ids.remove(actionId);
@@ -134,7 +133,7 @@ public class TimelineScheduler {
         sendState(player, getOrCreate(player), getMaxSecond());
     }
 
-    public static void moveUp(ServerPlayerEntity player, int second, String actionId) {
+    public static void moveUp(ServerPlayer player, int second, String actionId) {
         List<String> ids = config.timelineSchedule.get(second);
         if (ids != null) {
             int idx = ids.indexOf(actionId);
@@ -145,7 +144,7 @@ public class TimelineScheduler {
         sendState(player, getOrCreate(player), getMaxSecond());
     }
 
-    public static void moveDown(ServerPlayerEntity player, int second, String actionId) {
+    public static void moveDown(ServerPlayer player, int second, String actionId) {
         List<String> ids = config.timelineSchedule.get(second);
         if (ids != null) {
             int idx = ids.indexOf(actionId);
@@ -156,7 +155,7 @@ public class TimelineScheduler {
         sendState(player, getOrCreate(player), getMaxSecond());
     }
 
-    public static void removeSecond(ServerPlayerEntity player, int second) {
+    public static void removeSecond(ServerPlayer player, int second) {
         List<String> removed = config.timelineSchedule.remove(second);
         if (removed != null) {
             for (String actionId : removed) {
@@ -172,8 +171,8 @@ public class TimelineScheduler {
         playerStates.remove(uuid);
     }
 
-    public static PlayerTimelineState getOrCreate(ServerPlayerEntity player) {
-        return playerStates.computeIfAbsent(player.getUuid(), k -> new PlayerTimelineState());
+    public static PlayerTimelineState getOrCreate(ServerPlayer player) {
+        return playerStates.computeIfAbsent(player.getUUID(), k -> new PlayerTimelineState());
     }
 
     public static int getMaxSecond() {
@@ -181,7 +180,7 @@ public class TimelineScheduler {
         return config.timelineSchedule.keySet().stream().max(Integer::compare).orElse(0);
     }
 
-    private static void sendState(ServerPlayerEntity player, PlayerTimelineState state, int maxSecond) {
+    private static void sendState(ServerPlayer player, PlayerTimelineState state, int maxSecond) {
         try {
             ServerPlayNetworking.send(player, new TimelineStateS2C(
                     state.currentTick / 20, state.running, state.paused, state.loop, maxSecond));

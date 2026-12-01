@@ -2,20 +2,8 @@ package com.kuilunfuzhe.monvhua.features.paint;
 
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.kuilunfuzhe.monvhua.item.paint.PaintItems;
+import com.mojang.blaze3d.platform.NativeImage;
 import com.kuilunfuzhe.monvhua.item.paint.PaintBrushItem;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.item.ItemStack;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
@@ -23,6 +11,18 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.world.item.ItemStack;
 
 public class PaintEditorScreen extends Screen {
     private static final int LEFT_WIDTH = 54;
@@ -89,12 +89,12 @@ public class PaintEditorScreen extends Screen {
     private static final int MAX_EDITOR_BLOCK_SPAN = 16 * 4;
     private static final int MAX_EDITOR_PIXEL_SPAN = MAX_EDITOR_BLOCK_SPAN * PaintOverlayStore.SIZE;
     private static final int MAX_EDITOR_AREA_PIXELS = MAX_EDITOR_PIXEL_SPAN * MAX_EDITOR_PIXEL_SPAN;
-    private static final Identifier COLOR_MAP_TEXTURE_ID = Identifier.of(MonvhuaMod.MOD_ID, "dynamic/paint_editor_color_map");
+    private static final ResourceLocation COLOR_MAP_TEXTURE_ID = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dynamic/paint_editor_color_map");
 
     private PaintOverlayClient.EditorTool selectedTool = PaintOverlayClient.EditorTool.NONE;
-    private NativeImageBackedTexture colorMapTexture;
-    private TextFieldWidget hexField;
-    private TextFieldWidget radiusField;
+    private DynamicTexture colorMapTexture;
+    private EditBox hexField;
+    private EditBox radiusField;
     private float hue = 0.97F;
     private float saturation = 0.84F;
     private float value = 1.0F;
@@ -228,7 +228,7 @@ public class PaintEditorScreen extends Screen {
     }
 
     private int clampSpanEnd(int start, int current) {
-        return MathHelper.clamp(current, start - MAX_EDITOR_PIXEL_SPAN + 1, start + MAX_EDITOR_PIXEL_SPAN - 1);
+        return Mth.clamp(current, start - MAX_EDITOR_PIXEL_SPAN + 1, start + MAX_EDITOR_PIXEL_SPAN - 1);
     }
 
     private boolean samePlane(PaintOverlayStore.FaceKey a, PaintOverlayStore.FaceKey b) {
@@ -243,22 +243,22 @@ public class PaintEditorScreen extends Screen {
     }
 
     public PaintEditorScreen() {
-        super(Text.literal("画板"));
+        super(Component.literal("画板"));
         loadSelectedColor();
     }
 
     @Override
     protected void init() {
-        PaintOverlayClient.enterPaintEditor(client);
+        PaintOverlayClient.enterPaintEditor(minecraft);
         int rightX = rightX();
-        hexField = addDrawableChild(new TextFieldWidget(textRenderer, rightX + 16, BRUSH_HEX_Y, 86, 18, Text.literal("十六进制")));
+        hexField = addRenderableWidget(new EditBox(font, rightX + 16, BRUSH_HEX_Y, 86, 18, Component.literal("十六进制")));
         hexField.setMaxLength(7);
-        hexField.setTextPredicate(PaintEditorScreen::isValidHexInput);
-        hexField.setChangedListener(this::onHexChanged);
-        radiusField = addDrawableChild(new TextFieldWidget(textRenderer, rightX + 50, BRUSH_RADIUS_Y - 13, RADIUS_FIELD_WIDTH, 18, Text.literal("尺寸")));
+        hexField.setFilter(PaintEditorScreen::isValidHexInput);
+        hexField.setResponder(this::onHexChanged);
+        radiusField = addRenderableWidget(new EditBox(font, rightX + 50, BRUSH_RADIUS_Y - 13, RADIUS_FIELD_WIDTH, 18, Component.literal("尺寸")));
         radiusField.setMaxLength(4);
-        radiusField.setTextPredicate(PaintEditorScreen::isValidRadiusInput);
-        radiusField.setChangedListener(this::onRadiusChanged);
+        radiusField.setFilter(PaintEditorScreen::isValidRadiusInput);
+        radiusField.setResponder(this::onRadiusChanged);
         radiusField.visible = false;
         updateHexField();
         updateRadiusField();
@@ -268,12 +268,12 @@ public class PaintEditorScreen extends Screen {
 
     @Override
     public void tick() {
-        if (client == null || client.player == null) {
-            close();
+        if (minecraft == null || minecraft.player == null) {
+            onClose();
             return;
         }
-        PaintOverlayClient.enterPaintEditor(client);
-        long handle = client.getWindow().getHandle();
+        PaintOverlayClient.enterPaintEditor(minecraft);
+        long handle = minecraft.getWindow().getWindow();
         double forward = 0.0D;
         double strafe = 0.0D;
         double vertical = 0.0D;
@@ -289,26 +289,26 @@ public class PaintEditorScreen extends Screen {
         if (GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_D) == GLFW.GLFW_PRESS) {
             strafe += 0.36D;
         }
-        if (client.options.jumpKey.isPressed() || isKeyDown(handle, GLFW.GLFW_KEY_SPACE)) {
+        if (minecraft.options.keyJump.isDown() || isKeyDown(handle, GLFW.GLFW_KEY_SPACE)) {
             vertical += 0.36D;
         }
-        if (client.options.sneakKey.isPressed()
+        if (minecraft.options.keyShift.isDown()
                 || isKeyDown(handle, GLFW.GLFW_KEY_LEFT_SHIFT)
                 || isKeyDown(handle, GLFW.GLFW_KEY_RIGHT_SHIFT)) {
             vertical -= 0.36D;
         }
         if (forward != 0.0D || strafe != 0.0D || vertical != 0.0D) {
-            PaintOverlayClient.setEditorViewVelocity(client, forward, strafe, vertical);
+            PaintOverlayClient.setEditorViewVelocity(minecraft, forward, strafe, vertical);
         } else {
-            client.player.setVelocity(0.0D, 0.0D, 0.0D);
+            minecraft.player.setDeltaMovement(0.0D, 0.0D, 0.0D);
         }
         if (rightUsing) {
-            PaintOverlayClient.performEditorUseAtScreenPoint(client, activeEditorTool(), lastMouseX, lastMouseY, width, height);
+            PaintOverlayClient.performEditorUseAtScreenPoint(minecraft, activeEditorTool(), lastMouseX, lastMouseY, width, height);
         }
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
         lastMouseX = mouseX;
         lastMouseY = mouseY;
         updateWorldPreview(mouseX, mouseY);
@@ -324,7 +324,7 @@ public class PaintEditorScreen extends Screen {
     }
 
     @Override
-    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void renderBackground(GuiGraphics context, int mouseX, int mouseY, float delta) {
     }
 
     public PaintOverlayClient.EditorTool previewTool() {
@@ -344,7 +344,7 @@ public class PaintEditorScreen extends Screen {
     }
 
     @Override
-    protected void applyBlur(DrawContext context) {
+    protected void renderBlurredBackground(GuiGraphics context) {
     }
 
     @Override
@@ -370,7 +370,7 @@ public class PaintEditorScreen extends Screen {
         }
         if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
             closeHistoryContextMenu();
-            PaintOverlayClient.handleBrushPickInputAtScreenPoint(client, mouseX, mouseY, width, height);
+            PaintOverlayClient.handleBrushPickInputAtScreenPoint(minecraft, mouseX, mouseY, width, height);
             loadSelectedColor();
             updateHexField();
             return true;
@@ -399,14 +399,14 @@ public class PaintEditorScreen extends Screen {
                     && selectedTool != PaintOverlayClient.EditorTool.SHAPE
                     && !isShiftDown()) {
                 rightUsing = true;
-                PaintOverlayClient.performEditorUseAtScreenPoint(client, activeEditorTool(), mouseX, mouseY, width, height);
+                PaintOverlayClient.performEditorUseAtScreenPoint(minecraft, activeEditorTool(), mouseX, mouseY, width, height);
                 return true;
             }
             if (selectedTool == PaintOverlayClient.EditorTool.NONE
                     || selectedTool == PaintOverlayClient.EditorTool.PRESET
                     || isShiftDown()) {
                 rightPanning = true;
-                rightPanAnchor = PaintOverlayClient.createEditorPanAnchor(client, mouseX, mouseY, width, height);
+                rightPanAnchor = PaintOverlayClient.createEditorPanAnchor(minecraft, mouseX, mouseY, width, height);
                 return true;
             }
             return false;
@@ -478,7 +478,7 @@ public class PaintEditorScreen extends Screen {
             return true;
         }
         if (leftLooking && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-            PaintOverlayClient.rotateEditorView(client, deltaX, deltaY,
+            PaintOverlayClient.rotateEditorView(minecraft, deltaX, deltaY,
                     selectedTool == PaintOverlayClient.EditorTool.NONE || isShiftDown() ? 0.18F : 0.34F);
             return true;
         }
@@ -488,9 +488,9 @@ public class PaintEditorScreen extends Screen {
         }
         if (rightPanning && button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
             if (rightPanAnchor == null) {
-                rightPanAnchor = PaintOverlayClient.createEditorPanAnchor(client, mouseX - deltaX, mouseY - deltaY, width, height);
+                rightPanAnchor = PaintOverlayClient.createEditorPanAnchor(minecraft, mouseX - deltaX, mouseY - deltaY, width, height);
             }
-            PaintOverlayClient.panEditorViewToScreenPoint(client, rightPanAnchor, mouseX, mouseY, width, height);
+            PaintOverlayClient.panEditorViewToScreenPoint(minecraft, rightPanAnchor, mouseX, mouseY, width, height);
             return true;
         }
         return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
@@ -562,14 +562,14 @@ public class PaintEditorScreen extends Screen {
     private void performEditorUseInterpolated(double mouseX, double mouseY, double deltaX, double deltaY) {
         double startX = mouseX - deltaX;
         double startY = mouseY - deltaY;
-        int steps = MathHelper.clamp((int) Math.ceil(Math.max(Math.abs(deltaX), Math.abs(deltaY)) / 2.0D), 1, 12);
+        int steps = Mth.clamp((int) Math.ceil(Math.max(Math.abs(deltaX), Math.abs(deltaY)) / 2.0D), 1, 12);
         for (int step = 1; step <= steps; step++) {
             double t = (double) step / (double) steps;
             PaintOverlayClient.performEditorUseAtScreenPoint(
-                    client,
+                    minecraft,
                     activeEditorTool(),
-                    MathHelper.lerp(t, startX, mouseX),
-                    MathHelper.lerp(t, startY, mouseY),
+                    Mth.lerp(t, startX, mouseX),
+                    Mth.lerp(t, startY, mouseY),
                     width,
                     height
             );
@@ -577,19 +577,19 @@ public class PaintEditorScreen extends Screen {
     }
 
     private boolean isCtrlDown() {
-        if (client == null || client.getWindow() == null) {
+        if (minecraft == null || minecraft.getWindow() == null) {
             return false;
         }
-        long handle = client.getWindow().getHandle();
+        long handle = minecraft.getWindow().getWindow();
         return GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_LEFT_CONTROL) == GLFW.GLFW_PRESS
                 || GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_RIGHT_CONTROL) == GLFW.GLFW_PRESS;
     }
 
     private boolean isShiftDown() {
-        if (client == null || client.getWindow() == null) {
+        if (minecraft == null || minecraft.getWindow() == null) {
             return false;
         }
-        long handle = client.getWindow().getHandle();
+        long handle = minecraft.getWindow().getWindow();
         return GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_LEFT_SHIFT) == GLFW.GLFW_PRESS
                 || GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS;
     }
@@ -597,8 +597,8 @@ public class PaintEditorScreen extends Screen {
     private PaintOverlayClient.EditorHit editorHitForTool(double mouseX, double mouseY) {
         PaintOverlayStore.FaceKey anchor = dragKey != null ? dragKey
                 : selectedTool == PaintOverlayClient.EditorTool.SELECT && selection != null ? selection.key : null;
-        PaintOverlayClient.EditorHit hit = PaintOverlayClient.editorPlaneHitAtScreenPoint(client, mouseX, mouseY, width, height, anchor);
-        return hit != null ? hit : PaintOverlayClient.editorHitAtScreenPoint(client, mouseX, mouseY, width, height);
+        PaintOverlayClient.EditorHit hit = PaintOverlayClient.editorPlaneHitAtScreenPoint(minecraft, mouseX, mouseY, width, height, anchor);
+        return hit != null ? hit : PaintOverlayClient.editorHitAtScreenPoint(minecraft, mouseX, mouseY, width, height);
     }
 
     private DragMode hoveredSelectionHandle(double mouseX, double mouseY) {
@@ -611,11 +611,11 @@ public class PaintEditorScreen extends Screen {
     private void updateResizeCursor(double mouseX, double mouseY) {
         DragMode mode = hoveredSelectionHandle(mouseX, mouseY);
         int shape = resizeCursorShape(mode);
-        if (shape == activeCursorShape || client == null || client.getWindow() == null) {
+        if (shape == activeCursorShape || minecraft == null || minecraft.getWindow() == null) {
             return;
         }
         activeCursorShape = shape;
-        long window = client.getWindow().getHandle();
+        long window = minecraft.getWindow().getWindow();
         GLFW.glfwSetCursor(window, cursorForShape(shape));
     }
 
@@ -661,8 +661,8 @@ public class PaintEditorScreen extends Screen {
     }
 
     private void resetCursor() {
-        if (activeCursorShape != 0 && client != null && client.getWindow() != null) {
-            GLFW.glfwSetCursor(client.getWindow().getHandle(), 0L);
+        if (activeCursorShape != 0 && minecraft != null && minecraft.getWindow() != null) {
+            GLFW.glfwSetCursor(minecraft.getWindow().getWindow(), 0L);
         }
         activeCursorShape = 0;
     }
@@ -683,7 +683,7 @@ public class PaintEditorScreen extends Screen {
         if (handleValueScroll(mouseX, mouseY, verticalAmount)) {
             return true;
         }
-        PaintOverlayClient.moveEditorViewTowardScreenPoint(client, mouseX, mouseY, width, height,
+        PaintOverlayClient.moveEditorViewTowardScreenPoint(minecraft, mouseX, mouseY, width, height,
 //                Math.signum(verticalAmount) * 0.45D
         verticalAmount * 0.45D
         );
@@ -694,11 +694,11 @@ public class PaintEditorScreen extends Screen {
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         boolean ctrl = (modifiers & GLFW.GLFW_MOD_CONTROL) != 0;
         if (ctrl && keyCode == GLFW.GLFW_KEY_Z) {
-            PaintOverlayClient.undoEditorStroke(client);
+            PaintOverlayClient.undoEditorStroke(minecraft);
             return true;
         }
         if (ctrl && keyCode == GLFW.GLFW_KEY_Y) {
-            PaintOverlayClient.redoEditorStroke(client);
+            PaintOverlayClient.redoEditorStroke(minecraft);
             return true;
         }
         if (hexField != null && hexField.visible && hexField.keyPressed(keyCode, scanCode, modifiers)) {
@@ -709,7 +709,7 @@ public class PaintEditorScreen extends Screen {
         }
         if (keyCode == GLFW.GLFW_KEY_B || keyCode == GLFW.GLFW_KEY_ESCAPE) {
             PaintOverlayClient.markPaintEditorKeyConsumed();
-            close();
+            onClose();
             return true;
         }
         if (ctrl && keyCode == GLFW.GLFW_KEY_R && selectedTool == PaintOverlayClient.EditorTool.SELECT) {
@@ -790,7 +790,7 @@ public class PaintEditorScreen extends Screen {
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 
@@ -801,19 +801,19 @@ public class PaintEditorScreen extends Screen {
             return;
         }
         if (colorMapTexture != null) {
-            MinecraftClient.getInstance().getTextureManager().destroyTexture(COLOR_MAP_TEXTURE_ID);
+            Minecraft.getInstance().getTextureManager().release(COLOR_MAP_TEXTURE_ID);
             colorMapTexture = null;
         }
         destroyResizeCursors();
-        PaintOverlayClient.exitPaintEditor(MinecraftClient.getInstance());
+        PaintOverlayClient.exitPaintEditor(Minecraft.getInstance());
         PaintOverlayClient.clearEditorPreview();
     }
 
-    private void drawLeftPanel(DrawContext context, int mouseX, int mouseY) {
+    private void drawLeftPanel(GuiGraphics context, int mouseX, int mouseY) {
         context.fill(0, 0, LEFT_WIDTH, height, SURFACE);
         context.fill(LEFT_WIDTH - 1, 0, LEFT_WIDTH, height, OUTLINE);
         context.fill(12, 8, 42, 9, ACCENT);
-        context.drawText(textRenderer, Text.literal("工具"), 10, 14, TEXT_SECONDARY, false);
+        context.drawString(font, Component.literal("工具"), 10, 14, TEXT_SECONDARY, false);
         drawToolButton(context, TOOL_X, TOOL_BRUSH_Y, PaintOverlayClient.EditorTool.BRUSH, new ItemStack(PaintItems.PAINT_BRUSH), mouseX, mouseY);
         drawToolButton(context, TOOL_X, TOOL_ERASER_Y, PaintOverlayClient.EditorTool.ERASER, new ItemStack(PaintItems.ERASER), mouseX, mouseY);
         // Temporarily hide paint paper rubbing from the editor toolbar.
@@ -824,7 +824,7 @@ public class PaintEditorScreen extends Screen {
         drawToolButton(context, TOOL_X, TOOL_NONE_Y, PaintOverlayClient.EditorTool.NONE, ItemStack.EMPTY, mouseX, mouseY);
     }
 
-    private void drawToolButton(DrawContext context, int x, int y, PaintOverlayClient.EditorTool tool, ItemStack stack, int mouseX, int mouseY) {
+    private void drawToolButton(GuiGraphics context, int x, int y, PaintOverlayClient.EditorTool tool, ItemStack stack, int mouseX, int mouseY) {
         boolean selected = selectedTool == tool;
         boolean hover = isInside(x, y, 34, 34, mouseX, mouseY);
         drawControlSurface(context, x, y, 34, 34, selected, hover);
@@ -843,11 +843,11 @@ public class PaintEditorScreen extends Screen {
         } else if (stack.isEmpty()) {
             context.fill(x + 11, y + 16, x + 23, y + 18, TEXT_PRIMARY);
         } else {
-            context.drawItem(stack, x + 9, y + 9);
+            context.renderItem(stack, x + 9, y + 9);
         }
     }
 
-    private void drawPresetToolIcon(DrawContext context, int x, int y) {
+    private void drawPresetToolIcon(GuiGraphics context, int x, int y) {
         int slots = PaintBrushItem.COLOR_SLOTS;
         if (slots <= 1) {
             int color = presetDraftFilled.length > 0 && presetDraftFilled[0] ? presetDraftColors[0] : 0xFF3A424C;
@@ -874,13 +874,13 @@ public class PaintEditorScreen extends Screen {
         }
     }
 
-    private void drawRightPanel(DrawContext context, int mouseX, int mouseY) {
+    private void drawRightPanel(GuiGraphics context, int mouseX, int mouseY) {
         int x = rightX();
         context.fill(x, 0, width, height, SURFACE);
         context.fill(x, 0, x + 1, height, OUTLINE);
         context.fill(x + 14, 9, x + 72, 10, ACCENT);
-        context.drawText(textRenderer, Text.literal("画板"), x + 16, 16, TEXT_PRIMARY, false);
-        context.drawText(textRenderer, Text.literal(selectedToolName()), x + 16, 28, TEXT_SECONDARY, false);
+        context.drawString(font, Component.literal("画板"), x + 16, 16, TEXT_PRIMARY, false);
+        context.drawString(font, Component.literal(selectedToolName()), x + 16, 28, TEXT_SECONDARY, false);
         if (hexField != null) {
             hexField.visible = selectedTool == PaintOverlayClient.EditorTool.BRUSH || selectedTool == PaintOverlayClient.EditorTool.SPRAY;
         }
@@ -899,7 +899,7 @@ public class PaintEditorScreen extends Screen {
         }
     }
 
-    private void drawBrushPanel(DrawContext context, int x) {
+    private void drawBrushPanel(GuiGraphics context, int x) {
         boolean spray = activeBrushTool() == PaintOverlayClient.EditorTool.SPRAY;
         PaintOverlayClient.EditorTool radiusTool = spray ? PaintOverlayClient.EditorTool.SPRAY : PaintOverlayClient.EditorTool.BRUSH;
         drawSection(context, x - 8, 48, 166, 228);
@@ -912,9 +912,9 @@ public class PaintEditorScreen extends Screen {
         int color = PaintOverlayClient.selectedColor();
         drawSwatch(context, x, BRUSH_SWATCH_Y, 28, color, true);
         drawStar(context, x, BRUSH_SWATCH_Y, 28, PaintOverlayClient.isFavoriteColor(color));
-        context.drawText(textRenderer, Text.literal(toHex(color)), x + 40, 192, TEXT_PRIMARY, false);
+        context.drawString(font, Component.literal(toHex(color)), x + 40, 192, TEXT_PRIMARY, false);
 
-        context.drawText(textRenderer, Text.literal("色值"), x, 216, TEXT_SECONDARY, false);
+        context.drawString(font, Component.literal("色值"), x, 216, TEXT_SECONDARY, false);
         drawAlphaSlider(context, x, BRUSH_ALPHA_Y);
         drawSection(context, x - 8, 284, 166, 94);
         drawRecent(context, x, BRUSH_RECENT_Y);
@@ -922,15 +922,15 @@ public class PaintEditorScreen extends Screen {
         drawSection(context, x - 8, 390, 166, spray ? 58 : 46);
         drawRadiusControls(context, x, BRUSH_RADIUS_Y, radiusTool);
         if (spray) {
-            context.drawText(textRenderer, Text.literal("中心浓，边缘淡"), x, BRUSH_RADIUS_Y + 28, TEXT_SECONDARY, false);
+            context.drawString(font, Component.literal("中心浓，边缘淡"), x, BRUSH_RADIUS_Y + 28, TEXT_SECONDARY, false);
         }
     }
 
-    private void drawSprayPanel(DrawContext context, int x) {
+    private void drawSprayPanel(GuiGraphics context, int x) {
         drawBrushPanel(context, x);
     }
 
-    private void drawEraserPanel(DrawContext context, int x) {
+    private void drawEraserPanel(GuiGraphics context, int x) {
         drawSection(context, x - 8, 48, 166, 112);
         drawSectionTitle(context, x, 56, "橡皮");
         drawRadiusControls(context, x, ERASER_RADIUS_Y, PaintOverlayClient.EditorTool.ERASER);
@@ -941,7 +941,7 @@ public class PaintEditorScreen extends Screen {
         drawToggle(context, x + 58, modeY, 52, 18, "整面", faceMode);
     }
 
-    private void drawHistoryPanel(DrawContext context, int x, double mouseX, double mouseY) {
+    private void drawHistoryPanel(GuiGraphics context, int x, double mouseX, double mouseY) {
         int sectionY = ERASER_HISTORY_Y - 18;
         int sectionH = Math.max(72, height - sectionY - 16);
         drawSection(context, x - 8, sectionY, 166, sectionH);
@@ -952,7 +952,7 @@ public class PaintEditorScreen extends Screen {
         int listY = ERASER_HISTORY_Y + 12;
         int maxRows = Math.max(1, (height - listY - 24) / HISTORY_ROW_HEIGHT);
         if (entries.isEmpty()) {
-            context.drawText(textRenderer, Text.literal("暂无历史"), x, listY + 4, TEXT_SECONDARY, false);
+            context.drawString(font, Component.literal("暂无历史"), x, listY + 4, TEXT_SECONDARY, false);
             return;
         }
         int start = historyStartIndex(entries.size(), currentIndex, maxRows);
@@ -972,51 +972,51 @@ public class PaintEditorScreen extends Screen {
             }
             String text = "#" + entry.sequence() + " " + entry.label();
             int textColor = current || menuSelected ? TEXT_PRIMARY : TEXT_SECONDARY;
-            context.drawText(textRenderer, Text.literal(trimToWidth(text, 114)), x + 3, rowY + 4, textColor, false);
+            context.drawString(font, Component.literal(trimToWidth(text, 114)), x + 3, rowY + 4, textColor, false);
             String faces = String.valueOf(entry.changedFaces());
-            context.drawText(textRenderer, Text.literal(faces), x + 138 - textRenderer.getWidth(faces), rowY + 4, textColor, false);
+            context.drawString(font, Component.literal(faces), x + 138 - font.width(faces), rowY + 4, textColor, false);
         }
     }
 
-    private void drawHistoryContextMenu(DrawContext context, int mouseX, int mouseY) {
+    private void drawHistoryContextMenu(GuiGraphics context, int mouseX, int mouseY) {
         if (historyMenuIndex < 0 || selectedTool != PaintOverlayClient.EditorTool.ERASER) {
             return;
         }
-        int x = MathHelper.clamp(historyMenuX, 2, Math.max(2, width - HISTORY_MENU_WIDTH - 2));
-        int y = MathHelper.clamp(historyMenuY, 2, Math.max(2, height - HISTORY_MENU_HEIGHT - 2));
+        int x = Mth.clamp(historyMenuX, 2, Math.max(2, width - HISTORY_MENU_WIDTH - 2));
+        int y = Mth.clamp(historyMenuY, 2, Math.max(2, height - HISTORY_MENU_HEIGHT - 2));
         boolean hover = isInside(x, y, HISTORY_MENU_WIDTH, HISTORY_MENU_HEIGHT, mouseX, mouseY);
         drawControlSurface(context, x, y, HISTORY_MENU_WIDTH, HISTORY_MENU_HEIGHT, false, hover);
-        context.drawText(textRenderer, Text.literal("跳转"), x + 8, y + 8, TEXT_PRIMARY, false);
+        context.drawString(font, Component.literal("跳转"), x + 8, y + 8, TEXT_PRIMARY, false);
     }
 
-    private void drawSelectPanel(DrawContext context, int x) {
+    private void drawSelectPanel(GuiGraphics context, int x) {
         drawSection(context, x - 8, 48, 166, 116);
         drawSectionTitle(context, x, 56, "选区");
-        context.drawText(textRenderer, Text.literal("拖动：框选"), x, 82, TEXT_SECONDARY, false);
-        context.drawText(textRenderer, Text.literal("Ctrl+R：旋转"), x, 100, TEXT_SECONDARY, false);
-        context.drawText(textRenderer, Text.literal("右键：菜单"), x, 118, TEXT_SECONDARY, false);
+        context.drawString(font, Component.literal("拖动：框选"), x, 82, TEXT_SECONDARY, false);
+        context.drawString(font, Component.literal("Ctrl+R：旋转"), x, 100, TEXT_SECONDARY, false);
+        context.drawString(font, Component.literal("右键：菜单"), x, 118, TEXT_SECONDARY, false);
         String size = selection == null ? "未选择" : selection.width() + " x " + selection.height();
-        context.drawText(textRenderer, Text.literal(size), x, 140, selection == null ? TEXT_SECONDARY : TEXT_PRIMARY, false);
+        context.drawString(font, Component.literal(size), x, 140, selection == null ? TEXT_SECONDARY : TEXT_PRIMARY, false);
     }
 
-    private void drawShapePanel(DrawContext context, int x, int mouseX, int mouseY) {
+    private void drawShapePanel(GuiGraphics context, int x, int mouseX, int mouseY) {
         drawSection(context, x - 8, 48, 166, 306);
         drawSectionTitle(context, x, 56, "形状");
         drawShapeModeList(context, x, mouseX, mouseY);
-        context.drawText(textRenderer, Text.literal("颜色"), x, SHAPE_COLOR_Y - 14, TEXT_PRIMARY, false);
+        context.drawString(font, Component.literal("颜色"), x, SHAPE_COLOR_Y - 14, TEXT_PRIMARY, false);
         drawColorMap(context, x, SHAPE_COLOR_Y);
         drawHueBar(context, x + MAP_SIZE + 8, SHAPE_COLOR_Y);
         drawColorCursor(context, x, SHAPE_COLOR_Y);
         int color = PaintOverlayClient.selectedColor();
         drawSwatch(context, x + 134, SHAPE_COLOR_Y, 24, color, true);
-        context.drawText(textRenderer, Text.literal(toHex(color)), x + 122, SHAPE_COLOR_Y + 32, TEXT_PRIMARY, false);
+        context.drawString(font, Component.literal(toHex(color)), x + 122, SHAPE_COLOR_Y + 32, TEXT_PRIMARY, false);
         drawAlphaSlider(context, x, SHAPE_ALPHA_Y);
         drawShapeStrokeControls(context, x, SHAPE_STROKE_Y);
     }
 
-    private void drawShapeModeList(DrawContext context, int x, int mouseX, int mouseY) {
+    private void drawShapeModeList(GuiGraphics context, int x, int mouseX, int mouseY) {
         ShapeMode[] modes = ShapeMode.values();
-        shapeModeScroll = MathHelper.clamp(shapeModeScroll, 0, maxShapeModeScroll());
+        shapeModeScroll = Mth.clamp(shapeModeScroll, 0, maxShapeModeScroll());
         int rows = Math.min(SHAPE_MODE_VISIBLE_ROWS, modes.length);
         for (int row = 0; row < rows; row++) {
             int index = shapeModeScroll + row;
@@ -1028,7 +1028,7 @@ public class PaintEditorScreen extends Screen {
             boolean active = shapeMode == mode;
             boolean hover = isInside(x, y, 118, 18, mouseX, mouseY);
             drawControlSurface(context, x, y, 118, 18, active, hover);
-            context.drawText(textRenderer, Text.literal(mode.label), x + 8, y + 5, active ? TEXT_PRIMARY : TEXT_SECONDARY, false);
+            context.drawString(font, Component.literal(mode.label), x + 8, y + 5, active ? TEXT_PRIMARY : TEXT_SECONDARY, false);
         }
         int maxScroll = maxShapeModeScroll();
         if (maxScroll > 0) {
@@ -1052,7 +1052,7 @@ public class PaintEditorScreen extends Screen {
 
     private ShapeMode shapeModeAt(double mouseX, double mouseY, int x) {
         ShapeMode[] modes = ShapeMode.values();
-        shapeModeScroll = MathHelper.clamp(shapeModeScroll, 0, maxShapeModeScroll());
+        shapeModeScroll = Mth.clamp(shapeModeScroll, 0, maxShapeModeScroll());
         int rows = Math.min(SHAPE_MODE_VISIBLE_ROWS, modes.length);
         for (int row = 0; row < rows; row++) {
             int index = shapeModeScroll + row;
@@ -1065,17 +1065,17 @@ public class PaintEditorScreen extends Screen {
     }
 
     private void scrollShapeModeList(int direction) {
-        shapeModeScroll = MathHelper.clamp(shapeModeScroll + direction, 0, maxShapeModeScroll());
+        shapeModeScroll = Mth.clamp(shapeModeScroll + direction, 0, maxShapeModeScroll());
     }
 
     private boolean handleHistoryContextMenuClick(double mouseX, double mouseY, int button) {
         if (historyMenuIndex < 0) {
             return false;
         }
-        int x = MathHelper.clamp(historyMenuX, 2, Math.max(2, width - HISTORY_MENU_WIDTH - 2));
-        int y = MathHelper.clamp(historyMenuY, 2, Math.max(2, height - HISTORY_MENU_HEIGHT - 2));
+        int x = Mth.clamp(historyMenuX, 2, Math.max(2, width - HISTORY_MENU_WIDTH - 2));
+        int y = Mth.clamp(historyMenuY, 2, Math.max(2, height - HISTORY_MENU_HEIGHT - 2));
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && isInside(x, y, HISTORY_MENU_WIDTH, HISTORY_MENU_HEIGHT, mouseX, mouseY)) {
-            PaintOverlayClient.jumpEditorHistory(client, historyMenuIndex);
+            PaintOverlayClient.jumpEditorHistory(minecraft, historyMenuIndex);
             closeHistoryContextMenu();
             return true;
         }
@@ -1094,8 +1094,8 @@ public class PaintEditorScreen extends Screen {
             return false;
         }
         historyMenuIndex = index;
-        historyMenuX = MathHelper.clamp((int) mouseX + 8, 2, Math.max(2, width - HISTORY_MENU_WIDTH - 2));
-        historyMenuY = MathHelper.clamp((int) mouseY - 2, 2, Math.max(2, height - HISTORY_MENU_HEIGHT - 2));
+        historyMenuX = Mth.clamp((int) mouseX + 8, 2, Math.max(2, width - HISTORY_MENU_WIDTH - 2));
+        historyMenuY = Mth.clamp((int) mouseY - 2, 2, Math.max(2, height - HISTORY_MENU_HEIGHT - 2));
         return true;
     }
 
@@ -1125,7 +1125,7 @@ public class PaintEditorScreen extends Screen {
             return 0;
         }
         int focus = currentIndex >= 0 ? currentIndex : size - 1;
-        return MathHelper.clamp(focus - maxRows / 2, 0, size - maxRows);
+        return Mth.clamp(focus - maxRows / 2, 0, size - maxRows);
     }
 
     private int historyRowY(int index, int start) {
@@ -1133,35 +1133,35 @@ public class PaintEditorScreen extends Screen {
     }
 
     private String trimToWidth(String text, int maxWidth) {
-        if (textRenderer.getWidth(text) <= maxWidth) {
+        if (font.width(text) <= maxWidth) {
             return text;
         }
         String suffix = "...";
-        int suffixWidth = textRenderer.getWidth(suffix);
+        int suffixWidth = font.width(suffix);
         StringBuilder builder = new StringBuilder(text);
-        while (!builder.isEmpty() && textRenderer.getWidth(builder.toString()) + suffixWidth > maxWidth) {
+        while (!builder.isEmpty() && font.width(builder.toString()) + suffixWidth > maxWidth) {
             builder.deleteCharAt(builder.length() - 1);
         }
         return builder + suffix;
     }
 
-    private void drawPaperPanel(DrawContext context, int x) {
+    private void drawPaperPanel(GuiGraphics context, int x) {
         drawSection(context, x - 8, 48, 166, 124);
         drawSectionTitle(context, x, 56, "纸张");
         int paperY = PAPER_SIZE_Y;
         drawSmallButton(context, x, paperY, 22, 18, "-");
-        context.drawText(textRenderer, Text.literal("纸 " + PaintOverlayClient.selectedPaperSize()), x + 30, paperY + 5, TEXT_PRIMARY, false);
+        context.drawString(font, Component.literal("纸 " + PaintOverlayClient.selectedPaperSize()), x + 30, paperY + 5, TEXT_PRIMARY, false);
         drawSmallButton(context, x + 66, paperY, 22, 18, "+");
         drawSmallButton(context, x, paperY + 34, 88, 18, "导入");
     }
 
-    private void drawViewPanel(DrawContext context, int x) {
+    private void drawViewPanel(GuiGraphics context, int x) {
         drawSection(context, x - 8, 48, 166, 80);
         drawSectionTitle(context, x, 56, "视角");
-        context.drawText(textRenderer, Text.literal("自由视角"), x, 82, TEXT_SECONDARY, false);
+        context.drawString(font, Component.literal("自由视角"), x, 82, TEXT_SECONDARY, false);
     }
 
-    private void drawPresetEditorPanel(DrawContext context, int x, int mouseX, int mouseY) {
+    private void drawPresetEditorPanel(GuiGraphics context, int x, int mouseX, int mouseY) {
         drawSection(context, x - 8, 48, 166, 184);
         drawSectionTitle(context, x, 56, "预设");
         int hoverSlot = presetEditorSlotAt(mouseX, mouseY, x);
@@ -1176,18 +1176,18 @@ public class PaintEditorScreen extends Screen {
         drawColorCursor(context, x, PRESET_EDITOR_PICKER_Y);
         int color = currentPresetDraftColor();
         drawSwatch(context, x + 134, PRESET_EDITOR_PICKER_Y, 24, color, true);
-        context.drawText(textRenderer, Text.literal("容量槽"), x + 134, PRESET_EDITOR_PICKER_Y + 30, TEXT_SECONDARY, false);
-        context.drawText(textRenderer, Text.literal(toHex(color)), x, PRESET_EDITOR_PICKER_Y + MAP_SIZE + 10, TEXT_PRIMARY, false);
+        context.drawString(font, Component.literal("容量槽"), x + 134, PRESET_EDITOR_PICKER_Y + 30, TEXT_SECONDARY, false);
+        context.drawString(font, Component.literal(toHex(color)), x, PRESET_EDITOR_PICKER_Y + MAP_SIZE + 10, TEXT_PRIMARY, false);
         drawSmallButton(context, x, PRESET_SAVE_Y, 118, 20, "保存");
     }
 
-    private void drawColorMap(DrawContext context, int x, int y) {
+    private void drawColorMap(GuiGraphics context, int x, int y) {
         context.fill(x - 2, y - 2, x + MAP_SIZE + 2, y + MAP_SIZE + 2, 0x66000000);
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, COLOR_MAP_TEXTURE_ID, x, y, 0.0F, 0.0F, MAP_SIZE, MAP_SIZE, MAP_SIZE, MAP_SIZE);
+        context.blit(RenderPipelines.GUI_TEXTURED, COLOR_MAP_TEXTURE_ID, x, y, 0.0F, 0.0F, MAP_SIZE, MAP_SIZE, MAP_SIZE, MAP_SIZE);
         drawBorder(context, x, y, MAP_SIZE, MAP_SIZE);
     }
 
-    private void drawHueBar(DrawContext context, int x, int y) {
+    private void drawHueBar(GuiGraphics context, int x, int y) {
         context.fill(x - 2, y - 2, x + HUE_WIDTH + 2, y + MAP_SIZE + 2, 0x66000000);
         for (int row = 0; row < MAP_SIZE; row++) {
             int color = 0xFF000000 | hsvToRgb((float) row / (MAP_SIZE - 1), 1.0F, 1.0F);
@@ -1196,7 +1196,7 @@ public class PaintEditorScreen extends Screen {
         drawBorder(context, x, y, HUE_WIDTH, MAP_SIZE);
     }
 
-    private void drawColorCursor(DrawContext context, int x, int y) {
+    private void drawColorCursor(GuiGraphics context, int x, int y) {
         int sx = x + Math.round(saturation * (MAP_SIZE - 1));
         int sy = y + Math.round((1.0F - value) * (MAP_SIZE - 1));
         context.fill(sx - 5, sy, sx + 6, sy + 1, 0xFF000000);
@@ -1210,8 +1210,8 @@ public class PaintEditorScreen extends Screen {
         context.fill(hueX - 2, hy - 1, hueX + HUE_WIDTH + 2, hy + 2, 0xFFFFFFFF);
     }
 
-    private void drawRecent(DrawContext context, int x, int y) {
-        context.drawText(textRenderer, Text.literal("最近"), x, y - 12, TEXT_PRIMARY, false);
+    private void drawRecent(GuiGraphics context, int x, int y) {
+        context.drawString(font, Component.literal("最近"), x, y - 12, TEXT_PRIMARY, false);
         List<Integer> recent = PaintOverlayClient.recentColors();
         for (int i = 0; i < 3; i++) {
             int slotX = x + i * 24;
@@ -1223,8 +1223,8 @@ public class PaintEditorScreen extends Screen {
         }
     }
 
-    private void drawFavorites(DrawContext context, int x, int y) {
-        context.drawText(textRenderer, Text.literal("收藏"), x, y - 12, TEXT_PRIMARY, false);
+    private void drawFavorites(GuiGraphics context, int x, int y) {
+        context.drawString(font, Component.literal("收藏"), x, y - 12, TEXT_PRIMARY, false);
         List<Integer> favorites = PaintOverlayClient.favoriteColors();
         int max = Math.min(9, favorites.size());
         for (int i = 0; i < 9; i++) {
@@ -1238,9 +1238,9 @@ public class PaintEditorScreen extends Screen {
         }
     }
 
-    private void drawAlphaSlider(DrawContext context, int x, int y) {
+    private void drawAlphaSlider(GuiGraphics context, int x, int y) {
         int alpha = PaintOverlayClient.selectedAlpha();
-        context.drawText(textRenderer, Text.literal("不透明度 " + Math.round(alpha * 100.0F / 255.0F) + "%"), x, y - 10, TEXT_SECONDARY, false);
+        context.drawString(font, Component.literal("不透明度 " + Math.round(alpha * 100.0F / 255.0F) + "%"), x, y - 10, TEXT_SECONDARY, false);
         drawChecker(context, x, y, 118, 10, 5);
         context.fill(x, y, x + 118, y + 10, PaintOverlayClient.selectedColor());
         drawBorder(context, x, y, 118, 10);
@@ -1249,7 +1249,7 @@ public class PaintEditorScreen extends Screen {
         context.fill(knobX - 1, y - 2, knobX + 2, y + 12, 0xFFFFFFFF);
     }
 
-    private void drawPresetStoreContextMenu(DrawContext context, int mouseX, int mouseY) {
+    private void drawPresetStoreContextMenu(GuiGraphics context, int mouseX, int mouseY) {
         if (!presetStoreMenuOpen) {
             return;
         }
@@ -1264,11 +1264,11 @@ public class PaintEditorScreen extends Screen {
             if (hover) {
                 context.fill(x + 1, rowY + 1, x + PRESET_MENU_WIDTH - 1, rowY + PRESET_MENU_ROW_HEIGHT - 1, SURFACE_HOVER);
             }
-            context.drawText(textRenderer, Text.literal("存入容量槽"), x + 8, rowY + 5, TEXT_PRIMARY, false);
+            context.drawString(font, Component.literal("存入容量槽"), x + 8, rowY + 5, TEXT_PRIMARY, false);
         }
     }
 
-    private void drawPresetDraftSlot(DrawContext context, int x, int y, int slot, boolean hover) {
+    private void drawPresetDraftSlot(GuiGraphics context, int x, int y, int slot, boolean hover) {
         boolean filled = presetDraftFilled[slot];
         int color = filled ? presetDraftColors[slot] : 0;
         int border = slot == selectedPresetSlot ? 0xFFFFFFFF : (hover ? 0xAA8DDAFF : 0x66000000);
@@ -1278,20 +1278,20 @@ public class PaintEditorScreen extends Screen {
             fillChamfered(context, x, y, PRESET_SLOT_SIZE, PRESET_SLOT_SIZE, Math.min(4, CHAMFER), color);
             String hex = toHex(color);
             context.fill(x + 2, y + PRESET_SLOT_SIZE - 12, x + PRESET_SLOT_SIZE - 2, y + PRESET_SLOT_SIZE - 2, 0x99000000);
-            context.drawText(textRenderer, Text.literal(hex), x + Math.max(2, (PRESET_SLOT_SIZE - textRenderer.getWidth(hex)) / 2), y + PRESET_SLOT_SIZE - 10, 0xFFFFFFFF, false);
+            context.drawString(font, Component.literal(hex), x + Math.max(2, (PRESET_SLOT_SIZE - font.width(hex)) / 2), y + PRESET_SLOT_SIZE - 10, 0xFFFFFFFF, false);
         } else {
             context.fill(x, y, x + PRESET_SLOT_SIZE, y + PRESET_SLOT_SIZE, 0x665A6068);
             drawDashedBorder(context, x, y, PRESET_SLOT_SIZE, PRESET_SLOT_SIZE, 0xFFD4D9DF);
         }
         drawBorder(context, x, y, PRESET_SLOT_SIZE, PRESET_SLOT_SIZE);
-        context.drawText(textRenderer, Text.literal(String.valueOf(slot + 1)), x + 3, y + 3, filled ? 0xDDFFFFFF : 0xFF30343A, false);
+        context.drawString(font, Component.literal(String.valueOf(slot + 1)), x + 3, y + 3, filled ? 0xDDFFFFFF : 0xFF30343A, false);
     }
 
-    private void drawRadiusControls(DrawContext context, int x, int y, PaintOverlayClient.EditorTool tool) {
+    private void drawRadiusControls(GuiGraphics context, int x, int y, PaintOverlayClient.EditorTool tool) {
         int radius = PaintOverlayClient.selectedRadius(tool);
         int trackX = x + RADIUS_TRACK_X_OFFSET;
         int trackY = y + 8;
-        int sliderRadius = MathHelper.clamp(radius, PaintOverlayFeature.MIN_RADIUS, PaintOverlayFeature.MAX_RADIUS);
+        int sliderRadius = Mth.clamp(radius, PaintOverlayFeature.MIN_RADIUS, PaintOverlayFeature.MAX_RADIUS);
         float t = (sliderRadius - PaintOverlayFeature.MIN_RADIUS)
                 / (float) (PaintOverlayFeature.MAX_RADIUS - PaintOverlayFeature.MIN_RADIUS);
         int knobX = trackX + Math.round(t * RADIUS_TRACK_WIDTH);
@@ -1299,7 +1299,7 @@ public class PaintEditorScreen extends Screen {
         drawSmallButton(context, x, y, 22, 18, "-");
         context.fill(trackX, trackY, trackX + RADIUS_TRACK_WIDTH, trackY + 2, 0x664C5968);
         context.fill(trackX, trackY, knobX, trackY + 2, ACCENT);
-        context.drawText(textRenderer, Text.literal("尺寸"), trackX, y - 8, TEXT_SECONDARY, false);
+        context.drawString(font, Component.literal("尺寸"), trackX, y - 8, TEXT_SECONDARY, false);
         syncRadiusField(tool, trackX + 34, y - 13);
         if (hoverTrack || draggingRadius && draggingRadiusTool == tool) {
             drawFilledCircle(context, knobX, trackY + 1, 5, 0xFFFFFFFF);
@@ -1310,7 +1310,7 @@ public class PaintEditorScreen extends Screen {
         drawSmallButton(context, x + 130, y, 22, 18, "+");
     }
 
-    private void drawShapeStrokeControls(DrawContext context, int x, int y) {
+    private void drawShapeStrokeControls(GuiGraphics context, int x, int y) {
         int trackX = x + RADIUS_TRACK_X_OFFSET;
         int trackY = y + 8;
         float t = (shapeStrokeWidth - MIN_SHAPE_STROKE) / (float) (MAX_SHAPE_STROKE - MIN_SHAPE_STROKE);
@@ -1319,7 +1319,7 @@ public class PaintEditorScreen extends Screen {
         drawSmallButton(context, x, y, 22, 18, "-");
         context.fill(trackX, trackY, trackX + RADIUS_TRACK_WIDTH, trackY + 2, 0x664C5968);
         context.fill(trackX, trackY, knobX, trackY + 2, ACCENT);
-        context.drawText(textRenderer, Text.literal("粗细 " + shapeStrokeWidth), trackX, y - 8, TEXT_SECONDARY, false);
+        context.drawString(font, Component.literal("粗细 " + shapeStrokeWidth), trackX, y - 8, TEXT_SECONDARY, false);
         if (hoverTrack || draggingShapeStroke) {
             drawFilledCircle(context, knobX, trackY + 1, 5, 0xFFFFFFFF);
             drawFilledCircle(context, knobX, trackY + 1, 3, ACCENT);
@@ -1385,7 +1385,7 @@ public class PaintEditorScreen extends Screen {
                     return true;
                 }
                 if (isInside(x, PAPER_SIZE_Y + 34, 88, 18, mouseX, mouseY)) {
-                    client.setScreen(new PaintPaperImportScreen());
+                    minecraft.setScreen(new PaintPaperImportScreen());
                     return true;
                 }
                 return true;
@@ -1501,8 +1501,8 @@ public class PaintEditorScreen extends Screen {
 
     private void updateRadiusFromMouse(double mouseX, PaintOverlayClient.EditorTool tool) {
         int x = rightX() + 16 + RADIUS_TRACK_X_OFFSET;
-        float t = MathHelper.clamp((float) ((mouseX - x) / RADIUS_TRACK_WIDTH), 0.0F, 1.0F);
-        int radius = Math.round(MathHelper.lerp(t, PaintOverlayFeature.MIN_RADIUS, PaintOverlayFeature.MAX_RADIUS));
+        float t = Mth.clamp((float) ((mouseX - x) / RADIUS_TRACK_WIDTH), 0.0F, 1.0F);
+        int radius = Math.round(Mth.lerpInt(t, PaintOverlayFeature.MIN_RADIUS, PaintOverlayFeature.MAX_RADIUS));
         PaintOverlayClient.setSelectedRadius(tool, radius);
         radiusFieldTool = tool;
         updateRadiusField();
@@ -1510,17 +1510,17 @@ public class PaintEditorScreen extends Screen {
 
     private void updateShapeStrokeFromMouse(double mouseX) {
         int x = rightX() + 16 + RADIUS_TRACK_X_OFFSET;
-        float t = MathHelper.clamp((float) ((mouseX - x) / RADIUS_TRACK_WIDTH), 0.0F, 1.0F);
-        setShapeStrokeWidth(Math.round(MathHelper.lerp(t, MIN_SHAPE_STROKE, MAX_SHAPE_STROKE)));
+        float t = Mth.clamp((float) ((mouseX - x) / RADIUS_TRACK_WIDTH), 0.0F, 1.0F);
+        setShapeStrokeWidth(Math.round(Mth.lerpInt(t, MIN_SHAPE_STROKE, MAX_SHAPE_STROKE)));
     }
 
     private void setShapeStrokeWidth(int width) {
-        shapeStrokeWidth = MathHelper.clamp(width, MIN_SHAPE_STROKE, MAX_SHAPE_STROKE);
+        shapeStrokeWidth = Mth.clamp(width, MIN_SHAPE_STROKE, MAX_SHAPE_STROKE);
     }
 
     private void updateAlphaFromMouse(double mouseX) {
         int x = rightX() + 16;
-        int alpha = Math.round(MathHelper.clamp((float) ((mouseX - x) / 118.0F), 0.0F, 1.0F) * 255.0F);
+        int alpha = Math.round(Mth.clamp((float) ((mouseX - x) / 118.0F), 0.0F, 1.0F) * 255.0F);
         PaintOverlayClient.setSelectedAlpha(alpha);
     }
 
@@ -1532,7 +1532,7 @@ public class PaintEditorScreen extends Screen {
         int y = clampedPresetMenuY();
         int h = PaintBrushItem.COLOR_SLOTS * PRESET_MENU_ROW_HEIGHT;
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && isInside(x, y, PRESET_MENU_WIDTH, h, mouseX, mouseY)) {
-            int slot = MathHelper.clamp((int) ((mouseY - y) / PRESET_MENU_ROW_HEIGHT), 0, PaintBrushItem.COLOR_SLOTS - 1);
+            int slot = Mth.clamp((int) ((mouseY - y) / PRESET_MENU_ROW_HEIGHT), 0, PaintBrushItem.COLOR_SLOTS - 1);
             PaintOverlayClient.storeSelectedColorInPresetSlot(slot);
             closePresetStoreContextMenu();
             return true;
@@ -1562,12 +1562,12 @@ public class PaintEditorScreen extends Screen {
     }
 
     private int clampedPresetMenuX() {
-        return MathHelper.clamp(presetStoreMenuX, 2, Math.max(2, width - PRESET_MENU_WIDTH - 2));
+        return Mth.clamp(presetStoreMenuX, 2, Math.max(2, width - PRESET_MENU_WIDTH - 2));
     }
 
     private int clampedPresetMenuY() {
         int h = PaintBrushItem.COLOR_SLOTS * PRESET_MENU_ROW_HEIGHT;
-        return MathHelper.clamp(presetStoreMenuY, 2, Math.max(2, height - h - 2));
+        return Mth.clamp(presetStoreMenuY, 2, Math.max(2, height - h - 2));
     }
 
     private boolean handleValueScroll(double mouseX, double mouseY, double verticalAmount) {
@@ -1675,14 +1675,14 @@ public class PaintEditorScreen extends Screen {
 
     private boolean pickColorAt(double mouseX, double mouseY, int x, int y, boolean dragging) {
         if (mouseX >= x && mouseX < x + MAP_SIZE && mouseY >= y && mouseY < y + MAP_SIZE) {
-            saturation = MathHelper.clamp((float) ((mouseX - x) / (MAP_SIZE - 1)), 0.0F, 1.0F);
-            value = MathHelper.clamp(1.0F - (float) ((mouseY - y) / (MAP_SIZE - 1)), 0.0F, 1.0F);
+            saturation = Mth.clamp((float) ((mouseX - x) / (MAP_SIZE - 1)), 0.0F, 1.0F);
+            value = Mth.clamp(1.0F - (float) ((mouseY - y) / (MAP_SIZE - 1)), 0.0F, 1.0F);
             syncSelectedColor();
             return true;
         }
         int hueX = x + MAP_SIZE + 8;
         if (mouseX >= hueX && mouseX < hueX + HUE_WIDTH && mouseY >= y && mouseY < y + MAP_SIZE) {
-            hue = MathHelper.clamp((float) ((mouseY - y) / (MAP_SIZE - 1)), 0.0F, 1.0F);
+            hue = Mth.clamp((float) ((mouseY - y) / (MAP_SIZE - 1)), 0.0F, 1.0F);
             uploadedHue = -1.0F;
             syncSelectedColor();
             return true;
@@ -1703,7 +1703,7 @@ public class PaintEditorScreen extends Screen {
                 presetDraftFilled[slot] = false;
             }
         }
-        selectedPresetSlot = MathHelper.clamp(PaintOverlayClient.selectedBrushSlot(), 0, PaintBrushItem.COLOR_SLOTS - 1);
+        selectedPresetSlot = Mth.clamp(PaintOverlayClient.selectedBrushSlot(), 0, PaintBrushItem.COLOR_SLOTS - 1);
         if (presetDraftFilled[selectedPresetSlot]) {
             selectColor(presetDraftColors[selectedPresetSlot], false, true);
         }
@@ -1729,7 +1729,7 @@ public class PaintEditorScreen extends Screen {
 
     private void selectPresetDraftSlot(int slot) {
         int seedColor = PaintOverlayClient.selectedColor();
-        selectedPresetSlot = MathHelper.clamp(slot, 0, PaintBrushItem.COLOR_SLOTS - 1);
+        selectedPresetSlot = Mth.clamp(slot, 0, PaintBrushItem.COLOR_SLOTS - 1);
         PaintOverlayClient.selectBrushSlot(selectedPresetSlot);
         if (!presetDraftFilled[selectedPresetSlot]) {
             presetDraftColors[selectedPresetSlot] = seedColor;
@@ -1816,7 +1816,7 @@ public class PaintEditorScreen extends Screen {
             return;
         }
         updatingHexField = true;
-        hexField.setText(toHex(PaintOverlayClient.selectedColor()));
+        hexField.setValue(toHex(PaintOverlayClient.selectedColor()));
         updatingHexField = false;
     }
 
@@ -1853,7 +1853,7 @@ public class PaintEditorScreen extends Screen {
             return;
         }
         updatingRadiusField = true;
-        radiusField.setText(PaintOverlayClient.formatDisplayRadius(PaintOverlayClient.selectedRadius(radiusFieldTool)));
+        radiusField.setValue(PaintOverlayClient.formatDisplayRadius(PaintOverlayClient.selectedRadius(radiusFieldTool)));
         updatingRadiusField = false;
     }
 
@@ -1866,14 +1866,14 @@ public class PaintEditorScreen extends Screen {
             float v = 1.0F - (float) y / (MAP_SIZE - 1);
             for (int x = 0; x < MAP_SIZE; x++) {
                 float s = (float) x / (MAP_SIZE - 1);
-                image.setColorArgb(x, y, 0xFF000000 | hsvToRgb(hue, s, v));
+                image.setPixel(x, y, 0xFF000000 | hsvToRgb(hue, s, v));
             }
         }
         if (colorMapTexture == null) {
-            colorMapTexture = new NativeImageBackedTexture(() -> "monvhua paint editor color map", image);
-            MinecraftClient.getInstance().getTextureManager().registerTexture(COLOR_MAP_TEXTURE_ID, colorMapTexture);
+            colorMapTexture = new DynamicTexture(() -> "monvhua paint editor color map", image);
+            Minecraft.getInstance().getTextureManager().register(COLOR_MAP_TEXTURE_ID, colorMapTexture);
         } else {
-            colorMapTexture.setImage(image);
+            colorMapTexture.setPixels(image);
             colorMapTexture.upload();
         }
         uploadedHue = hue;
@@ -1906,7 +1906,7 @@ public class PaintEditorScreen extends Screen {
         }
     }
 
-    private void drawSwatch(DrawContext context, int x, int y, int size, int color, boolean filled) {
+    private void drawSwatch(GuiGraphics context, int x, int y, int size, int color, boolean filled) {
         context.fill(x - 1, y - 1, x + size + 1, y + size + 1, 0x66000000);
         if (filled) {
             drawChecker(context, x, y, size, size, Math.max(4, size / 3));
@@ -1915,14 +1915,14 @@ public class PaintEditorScreen extends Screen {
         drawBorder(context, x, y, size, size);
     }
 
-    private void drawFilledCircle(DrawContext context, int cx, int cy, int radius, int color) {
+    private void drawFilledCircle(GuiGraphics context, int cx, int cy, int radius, int color) {
         for (int dy = -radius; dy <= radius; dy++) {
             int span = (int) Math.floor(Math.sqrt(radius * radius - dy * dy));
             context.fill(cx - span, cy + dy, cx + span + 1, cy + dy + 1, color);
         }
     }
 
-    private void drawChecker(DrawContext context, int x, int y, int w, int h, int cell) {
+    private void drawChecker(GuiGraphics context, int x, int y, int w, int h, int cell) {
         int step = Math.max(2, cell);
         for (int yy = 0; yy < h; yy += step) {
             for (int xx = 0; xx < w; xx += step) {
@@ -1932,7 +1932,7 @@ public class PaintEditorScreen extends Screen {
         }
     }
 
-    private void drawDashedBorder(DrawContext context, int x, int y, int w, int h, int color) {
+    private void drawDashedBorder(GuiGraphics context, int x, int y, int w, int h, int color) {
         for (int xx = x; xx < x + w; xx += 6) {
             context.fill(xx, y, Math.min(xx + 4, x + w), y + 1, color);
             context.fill(xx, y + h - 1, Math.min(xx + 4, x + w), y + h, color);
@@ -1943,19 +1943,19 @@ public class PaintEditorScreen extends Screen {
         }
     }
 
-    private void drawPaintToolOverlay(DrawContext context, int mouseX, int mouseY) {
+    private void drawPaintToolOverlay(GuiGraphics context, int mouseX, int mouseY) {
         int x = LEFT_WIDTH + 8;
         int y = height - 70;
         if (selection != null) {
             int color = selection.solid ? 0xFFE9F4FF : 0xFF79C8FF;
-        context.drawText(textRenderer, Text.literal("选区 " + selection.width() + "x" + selection.height()), x, y, color, false);
+        context.drawString(font, Component.literal("选区 " + selection.width() + "x" + selection.height()), x, y, color, false);
         }
         if (dragMode == DragMode.SELECT_CREATE || dragMode == DragMode.SHAPE_CREATE) {
             int minX = Math.min(dragStartX, dragCurrentX);
             int minY = Math.min(dragStartY, dragCurrentY);
             int maxX = Math.max(dragStartX, dragCurrentX);
             int maxY = Math.max(dragStartY, dragCurrentY);
-            context.drawText(textRenderer, Text.literal((dragMode == DragMode.SHAPE_CREATE ? shapeMode.label : "选区")
+            context.drawString(font, Component.literal((dragMode == DragMode.SHAPE_CREATE ? shapeMode.label : "选区")
                     + " " + (maxX - minX + 1) + "x" + (maxY - minY + 1)), x, y + 16, TEXT_PRIMARY, false);
         }
     }
@@ -2008,7 +2008,7 @@ public class PaintEditorScreen extends Screen {
         PaintOverlayClient.clearEditorPreview();
     }
 
-    private void drawMiniSelection(DrawContext context, int x, int y, int minX, int minY, int maxX, int maxY, boolean solid) {
+    private void drawMiniSelection(GuiGraphics context, int x, int y, int minX, int minY, int maxX, int maxY, boolean solid) {
         int scale = 4;
         int w = Math.max(1, maxX - minX + 1) * scale;
         int h = Math.max(1, maxY - minY + 1) * scale;
@@ -2022,7 +2022,7 @@ public class PaintEditorScreen extends Screen {
         }
     }
 
-    private void drawSelectionHandles(DrawContext context, int x, int y) {
+    private void drawSelectionHandles(GuiGraphics context, int x, int y) {
         if (selection == null || !selection.showHandles) {
             return;
         }
@@ -2034,16 +2034,16 @@ public class PaintEditorScreen extends Screen {
         drawHandle(context, x + w, y + h);
     }
 
-    private void drawHandle(DrawContext context, int x, int y) {
+    private void drawHandle(GuiGraphics context, int x, int y) {
         context.fill(x - HANDLE_SIZE / 2, y - HANDLE_SIZE / 2, x + HANDLE_SIZE / 2 + 1, y + HANDLE_SIZE / 2 + 1, 0xFFFFFFFF);
     }
 
-    private void drawSelectionContextMenu(DrawContext context, int mouseX, int mouseY) {
+    private void drawSelectionContextMenu(GuiGraphics context, int mouseX, int mouseY) {
         if (!selectMenuOpen || selection == null && clipboardSelection == null) {
             return;
         }
-        int x = MathHelper.clamp(selectMenuX, 2, Math.max(2, width - SELECT_MENU_WIDTH - 88));
-        int y = MathHelper.clamp(selectMenuY, 2, Math.max(2, height - SELECT_MENU_ROW_HEIGHT * 6 - 2));
+        int x = Mth.clamp(selectMenuX, 2, Math.max(2, width - SELECT_MENU_WIDTH - 88));
+        int y = Mth.clamp(selectMenuY, 2, Math.max(2, height - SELECT_MENU_ROW_HEIGHT * 6 - 2));
         String[] items = {"复制", "粘贴", "左旋转", "镜像", "对称"};
         fillChamfered(context, x, y, SELECT_MENU_WIDTH, items.length * SELECT_MENU_ROW_HEIGHT, CHAMFER, 0xEE111820);
         drawBorder(context, x, y, SELECT_MENU_WIDTH, items.length * SELECT_MENU_ROW_HEIGHT);
@@ -2053,7 +2053,7 @@ public class PaintEditorScreen extends Screen {
             if (hover) {
                 context.fill(x + 1, rowY + 1, x + SELECT_MENU_WIDTH - 1, rowY + SELECT_MENU_ROW_HEIGHT - 1, SURFACE_HOVER);
             }
-            context.drawText(textRenderer, Text.literal(items[i]), x + 7, rowY + 5, hover ? TEXT_PRIMARY : TEXT_SECONDARY, false);
+            context.drawString(font, Component.literal(items[i]), x + 7, rowY + 5, hover ? TEXT_PRIMARY : TEXT_SECONDARY, false);
         }
         if (isInside(x, y + 4 * SELECT_MENU_ROW_HEIGHT, SELECT_MENU_WIDTH, SELECT_MENU_ROW_HEIGHT, mouseX, mouseY)) {
             String[] dirs = {"上", "下", "左", "右"};
@@ -2067,7 +2067,7 @@ public class PaintEditorScreen extends Screen {
                 if (hover) {
                     context.fill(sx + 1, rowY + 1, sx + 51, rowY + SELECT_MENU_ROW_HEIGHT - 1, SURFACE_HOVER);
                 }
-                context.drawText(textRenderer, Text.literal(dirs[i]), sx + 7, rowY + 5, hover ? TEXT_PRIMARY : TEXT_SECONDARY, false);
+                context.drawString(font, Component.literal(dirs[i]), sx + 7, rowY + 5, hover ? TEXT_PRIMARY : TEXT_SECONDARY, false);
             }
         }
     }
@@ -2080,10 +2080,10 @@ public class PaintEditorScreen extends Screen {
             selectMenuOpen = false;
             return true;
         }
-        int x = MathHelper.clamp(selectMenuX, 2, Math.max(2, width - SELECT_MENU_WIDTH - 88));
-        int y = MathHelper.clamp(selectMenuY, 2, Math.max(2, height - SELECT_MENU_ROW_HEIGHT * 5 - 2));
+        int x = Mth.clamp(selectMenuX, 2, Math.max(2, width - SELECT_MENU_WIDTH - 88));
+        int y = Mth.clamp(selectMenuY, 2, Math.max(2, height - SELECT_MENU_ROW_HEIGHT * 5 - 2));
         if (selection != null && isInside(x + SELECT_MENU_WIDTH + 3, y + 4 * SELECT_MENU_ROW_HEIGHT, 52, 4 * SELECT_MENU_ROW_HEIGHT, mouseX, mouseY)) {
-            int dir = MathHelper.clamp((int) ((mouseY - (y + 4 * SELECT_MENU_ROW_HEIGHT)) / SELECT_MENU_ROW_HEIGHT), 0, 3);
+            int dir = Mth.clamp((int) ((mouseY - (y + 4 * SELECT_MENU_ROW_HEIGHT)) / SELECT_MENU_ROW_HEIGHT), 0, 3);
             symmetrySelection(dir);
             selectMenuOpen = false;
             return true;
@@ -2093,7 +2093,7 @@ public class PaintEditorScreen extends Screen {
             selectMenuOpen = false;
             return true;
         }
-        int row = MathHelper.clamp((int) ((mouseY - y) / SELECT_MENU_ROW_HEIGHT), 0, 5);
+        int row = Mth.clamp((int) ((mouseY - y) / SELECT_MENU_ROW_HEIGHT), 0, 5);
         if (row == 0) copySelection();
         if (row == 1) pasteSelection();
         if (row == 2) rotateSelectionLeft();
@@ -2109,7 +2109,7 @@ public class PaintEditorScreen extends Screen {
                 || isInside(menuX + SELECT_MENU_WIDTH + 3, rowY, 52, 4 * SELECT_MENU_ROW_HEIGHT, mouseX, mouseY);
     }
 
-    private void drawSelectionMenu(DrawContext context, int mouseX, int mouseY) {
+    private void drawSelectionMenu(GuiGraphics context, int mouseX, int mouseY) {
         if (!selectMenuOpen || selection == null && clipboardSelection == null) {
             return;
         }
@@ -2125,7 +2125,7 @@ public class PaintEditorScreen extends Screen {
             if (hover) {
                 context.fill(x + 1, rowY + 1, x + SELECT_MENU_WIDTH - 1, rowY + SELECT_MENU_ROW_HEIGHT - 1, SURFACE_HOVER);
             }
-            context.drawText(textRenderer, Text.literal(items[i]), x + 7, rowY + 5,
+            context.drawString(font, Component.literal(items[i]), x + 7, rowY + 5,
                     hover ? TEXT_PRIMARY : TEXT_SECONDARY, false);
         }
         if (selectionSymmetrySubmenuOpen(x, y, mouseX, mouseY)) {
@@ -2140,7 +2140,7 @@ public class PaintEditorScreen extends Screen {
                 if (hover) {
                     context.fill(sx + 1, rowY + 1, sx + 51, rowY + SELECT_MENU_ROW_HEIGHT - 1, SURFACE_HOVER);
                 }
-                context.drawText(textRenderer, Text.literal(dirs[i]), sx + 7, rowY + 5,
+                context.drawString(font, Component.literal(dirs[i]), sx + 7, rowY + 5,
                         hover ? TEXT_PRIMARY : TEXT_SECONDARY, false);
             }
         }
@@ -2159,7 +2159,7 @@ public class PaintEditorScreen extends Screen {
         int subX = x + SELECT_MENU_WIDTH + 3;
         int subY = y + 4 * SELECT_MENU_ROW_HEIGHT;
         if (selection != null && isInside(subX, subY, 52, 4 * SELECT_MENU_ROW_HEIGHT, mouseX, mouseY)) {
-            int dir = MathHelper.clamp((int) ((mouseY - subY) / SELECT_MENU_ROW_HEIGHT), 0, 3);
+            int dir = Mth.clamp((int) ((mouseY - subY) / SELECT_MENU_ROW_HEIGHT), 0, 3);
             symmetrySelection(dir);
             selectMenuOpen = false;
             return true;
@@ -2169,7 +2169,7 @@ public class PaintEditorScreen extends Screen {
             selectMenuOpen = false;
             return true;
         }
-        int row = MathHelper.clamp((int) ((mouseY - y) / SELECT_MENU_ROW_HEIGHT), 0, 5);
+        int row = Mth.clamp((int) ((mouseY - y) / SELECT_MENU_ROW_HEIGHT), 0, 5);
         if (row == 0) copySelection();
         if (row == 1) pasteSelection();
         if (row == 2) rotateSelectionLeft();
@@ -2180,11 +2180,11 @@ public class PaintEditorScreen extends Screen {
     }
 
     private int selectionMenuX() {
-        return MathHelper.clamp(selectMenuX, 2, Math.max(2, width - SELECT_MENU_WIDTH - 88));
+        return Mth.clamp(selectMenuX, 2, Math.max(2, width - SELECT_MENU_WIDTH - 88));
     }
 
     private int selectionMenuY() {
-        return MathHelper.clamp(selectMenuY, 2, Math.max(2, height - SELECT_MENU_ROW_HEIGHT * 6 - 2));
+        return Mth.clamp(selectMenuY, 2, Math.max(2, height - SELECT_MENU_ROW_HEIGHT * 6 - 2));
     }
 
     private boolean handleSelectionLeftClick(double mouseX, double mouseY) {
@@ -2408,7 +2408,7 @@ public class PaintEditorScreen extends Screen {
     }
 
     private void rasterShape(int[] pixels, int w, int h, int color) {
-        int stroke = MathHelper.clamp(shapeStrokeWidth, MIN_SHAPE_STROKE, Math.max(w, h));
+        int stroke = Mth.clamp(shapeStrokeWidth, MIN_SHAPE_STROKE, Math.max(w, h));
         switch (shapeMode) {
             case LINE -> {
                 int x0 = dragStartX < dragCurrentX ? 0 : w - 1;
@@ -2531,7 +2531,7 @@ public class PaintEditorScreen extends Screen {
         if (lenSq <= 0.0001D) {
             return Math.hypot(px - ax, py - ay);
         }
-        double t = MathHelper.clamp((float) (((px - ax) * dx + (py - ay) * dy) / lenSq), 0.0F, 1.0F);
+        double t = Mth.clamp((float) (((px - ax) * dx + (py - ay) * dy) / lenSq), 0.0F, 1.0F);
         double sx = ax + t * dx;
         double sy = ay + t * dy;
         return Math.hypot(px - sx, py - sy);
@@ -2625,7 +2625,7 @@ public class PaintEditorScreen extends Screen {
         double bestDistance = Double.MAX_VALUE;
         DragMode bestMode = DragMode.NONE;
         for (int i = 0; i < modes.length; i++) {
-            PaintOverlayClient.ScreenPoint screenPoint = PaintOverlayClient.projectEditorPlanePoint(client, selection.key, xs[i], ys[i], width, height);
+            PaintOverlayClient.ScreenPoint screenPoint = PaintOverlayClient.projectEditorPlanePoint(minecraft, selection.key, xs[i], ys[i], width, height);
             if (screenPoint == null) {
                 continue;
             }
@@ -3327,9 +3327,9 @@ public class PaintEditorScreen extends Screen {
             return scaled;
         }
         for (int y = 0; y < newH; y++) {
-            int sy = MathHelper.clamp(y * oldH / newH, 0, oldH - 1);
+            int sy = Mth.clamp(y * oldH / newH, 0, oldH - 1);
             for (int x = 0; x < newW; x++) {
-                int sx = MathHelper.clamp(x * oldW / newW, 0, oldW - 1);
+                int sx = Mth.clamp(x * oldW / newW, 0, oldW - 1);
                 int sourceIndex = sy * oldW + sx;
                 if (sourceIndex >= 0 && sourceIndex < source.length) {
                     scaled[y * newW + x] = source[sourceIndex];
@@ -3339,7 +3339,7 @@ public class PaintEditorScreen extends Screen {
         return scaled;
     }
 
-    private void drawBorder(DrawContext context, int x, int y, int w, int h) {
+    private void drawBorder(GuiGraphics context, int x, int y, int w, int h) {
         int c = Math.min(CHAMFER, Math.max(1, Math.min(w, h) / 3));
         context.fill(x + c, y, x + w - c, y + 1, OUTLINE);
         context.fill(x + c, y + h - 1, x + w - c, y + h, OUTLINE_SOFT);
@@ -3353,40 +3353,40 @@ public class PaintEditorScreen extends Screen {
         }
     }
 
-    private void drawStar(DrawContext context, int x, int y, int size, boolean favorite) {
+    private void drawStar(GuiGraphics context, int x, int y, int size, boolean favorite) {
         int sx = x + size - 8;
         int sy = y + 1;
-        context.drawText(textRenderer, Text.literal("*"), sx, sy, favorite ? 0xFFFFD75E : TEXT_SECONDARY, true);
+        context.drawString(font, Component.literal("*"), sx, sy, favorite ? 0xFFFFD75E : TEXT_SECONDARY, true);
     }
 
-    private void drawSmallButton(DrawContext context, int x, int y, int w, int h, String text) {
+    private void drawSmallButton(GuiGraphics context, int x, int y, int w, int h, String text) {
         drawControlSurface(context, x, y, w, h, false, false);
-        int textX = x + Math.max(4, (w - textRenderer.getWidth(text)) / 2);
-        context.drawText(textRenderer, Text.literal(text), textX, y + 5, TEXT_PRIMARY, false);
+        int textX = x + Math.max(4, (w - font.width(text)) / 2);
+        context.drawString(font, Component.literal(text), textX, y + 5, TEXT_PRIMARY, false);
     }
 
-    private void drawToggle(DrawContext context, int x, int y, int w, int h, String text, boolean active) {
+    private void drawToggle(GuiGraphics context, int x, int y, int w, int h, String text, boolean active) {
         drawControlSurface(context, x, y, w, h, active, false);
-        context.drawText(textRenderer, Text.literal(text), x + 6, y + 5, active ? TEXT_PRIMARY : TEXT_SECONDARY, false);
+        context.drawString(font, Component.literal(text), x + 6, y + 5, active ? TEXT_PRIMARY : TEXT_SECONDARY, false);
     }
 
-    private void drawSection(DrawContext context, int x, int y, int w, int h) {
+    private void drawSection(GuiGraphics context, int x, int y, int w, int h) {
         fillChamfered(context, x, y, w, h, CHAMFER, SURFACE_SOFT);
         drawBorder(context, x, y, w, h);
     }
 
-    private void drawSectionTitle(DrawContext context, int x, int y, String text) {
+    private void drawSectionTitle(GuiGraphics context, int x, int y, String text) {
         context.fill(x, y + 10, x + 12, y + 11, ACCENT);
-        context.drawText(textRenderer, Text.literal(text), x + 16, y + 5, TEXT_PRIMARY, false);
+        context.drawString(font, Component.literal(text), x + 16, y + 5, TEXT_PRIMARY, false);
     }
 
-    private void drawControlSurface(DrawContext context, int x, int y, int w, int h, boolean active, boolean hover) {
+    private void drawControlSurface(GuiGraphics context, int x, int y, int w, int h, boolean active, boolean hover) {
         int fill = active ? ACCENT_DARK : (hover ? SURFACE_HOVER : SURFACE_SOFT);
         fillChamfered(context, x, y, w, h, CHAMFER, fill);
         drawBorder(context, x, y, w, h);
     }
 
-    private static void fillChamfered(DrawContext context, int x, int y, int w, int h, int cut, int color) {
+    private static void fillChamfered(GuiGraphics context, int x, int y, int w, int h, int cut, int color) {
         int c = Math.min(cut, Math.max(0, Math.min(w, h) / 3));
         context.fill(x + c, y, x + w - c, y + h, color);
         context.fill(x, y + c, x + w, y + h - c, color);
@@ -3710,8 +3710,8 @@ public class PaintEditorScreen extends Screen {
         }
 
         private void resizeBounds(int newWidth, int newHeight) {
-            newWidth = MathHelper.clamp(newWidth, 1, MAX_EDITOR_PIXEL_SPAN);
-            newHeight = MathHelper.clamp(newHeight, 1, MAX_EDITOR_PIXEL_SPAN);
+            newWidth = Mth.clamp(newWidth, 1, MAX_EDITOR_PIXEL_SPAN);
+            newHeight = Mth.clamp(newHeight, 1, MAX_EDITOR_PIXEL_SPAN);
             maxX = minX + newWidth - 1;
             maxY = minY + newHeight - 1;
         }

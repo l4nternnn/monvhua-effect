@@ -1,42 +1,48 @@
 package com.kuilunfuzhe.monvhua.model.arm;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.model.*;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.block.entity.SkullBlockEntityModel;
-import net.minecraft.client.render.entity.model.EntityModelPartNames;
-import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.geom.PartNames;
+import net.minecraft.client.model.geom.PartPose;
+import net.minecraft.client.model.geom.builders.CubeDeformation;
+import net.minecraft.client.model.geom.builders.CubeListBuilder;
+import net.minecraft.client.model.geom.builders.LayerDefinition;
+import net.minecraft.client.model.geom.builders.MeshDefinition;
+import net.minecraft.client.model.geom.builders.PartDefinition;
 
 /**
  * 左臂模型（默认体型，手臂4像素宽）。
  *
- * <p>继承{@link SkullBlockEntityModel}是为了复用头颅方碑的渲染管线——
+ * <p>继承{@link SkullModelBase}是为了复用头颅方碑的渲染管线——
  * 通过方块实体渲染器将各部分模型分别渲染到不同颜色通道上。</p>
  */
-public class LeftArmModel extends SkullBlockEntityModel {
+public class LeftArmModel extends SkullModelBase {
     private final ModelPart left_arm;
 
     public LeftArmModel(ModelPart root) {
         super(root);
-        this.left_arm = root.getChild(EntityModelPartNames.LEFT_ARM);
+        this.left_arm = root.getChild(PartNames.LEFT_ARM);
     }
 
     /** @return 默认体型左臂（4像素宽）的TexturedModelData */
-    public static TexturedModelData getTexturedModelData() {
-        ModelData modelData = new ModelData();
-        ModelPartData root = modelData.getRoot();
+    public static LayerDefinition getTexturedModelData() {
+        MeshDefinition modelData = new MeshDefinition();
+        PartDefinition root = modelData.getRoot();
 
         // 左臂主体：4x12x4立方体，UV偏移(32,48)
-        ModelPartData arm = root.addChild(EntityModelPartNames.LEFT_ARM,
-                ModelPartBuilder.create().uv(32, 48).cuboid(-4.0F, -12.0F, -4.0f, 4.0F, 12.0F, 4.0F),
-                ModelTransform.origin(0.0f, 0.0f, 0.0f));
+        PartDefinition arm = root.addOrReplaceChild(PartNames.LEFT_ARM,
+                CubeListBuilder.create().texOffs(32, 48).addBox(-4.0F, -12.0F, -4.0f, 4.0F, 12.0F, 4.0F),
+                PartPose.offset(0.0f, 0.0f, 0.0f));
 
         // 左臂衣袖（Dilation=0.25外层）
-        ModelPartData sleeve = arm.addChild("left_sleeve",
-                ModelPartBuilder.create().uv(48, 48).cuboid(-4.0F, -12.0F, -4.0F, 4.0F, 12.0F, 4.0F, new Dilation(0.25F)),
-                ModelTransform.origin(0.0f, 0.0f, 0.0f));
+        PartDefinition sleeve = arm.addOrReplaceChild("left_sleeve",
+                CubeListBuilder.create().texOffs(48, 48).addBox(-4.0F, -12.0F, -4.0F, 4.0F, 12.0F, 4.0F, new CubeDeformation(0.25F)),
+                PartPose.offset(0.0f, 0.0f, 0.0f));
 
 
-        return TexturedModelData.of(modelData, 64, 64);
+        return LayerDefinition.create(modelData, 64, 64);
     }
 
     /**
@@ -47,13 +53,13 @@ public class LeftArmModel extends SkullBlockEntityModel {
      * @param pitch X轴旋转角度（度）
      */
     @Override
-    public void setHeadRotation(float animationProgress, float yaw, float pitch) {
+    public void setupAnim(float animationProgress, float yaw, float pitch) {
         // 角度转弧度：Math.PI / 180.0
-        this.left_arm.yaw = yaw * (float)(Math.PI / 180.0);
-        this.left_arm.pitch = pitch * (float)(Math.PI / 180.0);
+        this.left_arm.yRot = yaw * (float)(Math.PI / 180.0);
+        this.left_arm.xRot = pitch * (float)(Math.PI / 180.0);
     }
 
-    public void render(MatrixStack matrices, VertexConsumer vertices, int light, int overlay, float red, float green, float blue, float alpha) {
+    public void render(PoseStack matrices, VertexConsumer vertices, int light, int overlay, float red, float green, float blue, float alpha) {
         this.left_arm.render(matrices, vertices, light, overlay);
     }
 }

@@ -1,20 +1,19 @@
 package com.kuilunfuzhe.monvhua.network.imitate;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.codec.PacketCodecs;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
-
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 import java.util.UUID;
 
-public record SilenceEffectS2CPacket(UUID targetUUID, int durationSeconds) implements CustomPayload {
-    public static final Id<SilenceEffectS2CPacket> ID = new Id<>(Identifier.of("monvhua", "silence_effect"));
+public record SilenceEffectS2CPacket(UUID targetUUID, int durationSeconds) implements CustomPacketPayload {
+    public static final Type<SilenceEffectS2CPacket> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "silence_effect"));
 
-    public static final PacketCodec<RegistryByteBuf, SilenceEffectS2CPacket> CODEC = PacketCodec.tuple(
-            PacketCodecs.STRING.xmap(UUID::fromString, UUID::toString), SilenceEffectS2CPacket::targetUUID,
-            PacketCodecs.VAR_INT, SilenceEffectS2CPacket::durationSeconds,
+    public static final StreamCodec<RegistryFriendlyByteBuf, SilenceEffectS2CPacket> CODEC = StreamCodec.composite(
+            ByteBufCodecs.STRING_UTF8.map(UUID::fromString, UUID::toString), SilenceEffectS2CPacket::targetUUID,
+            ByteBufCodecs.VAR_INT, SilenceEffectS2CPacket::durationSeconds,
             SilenceEffectS2CPacket::new
     );
 
@@ -28,7 +27,7 @@ public record SilenceEffectS2CPacket(UUID targetUUID, int durationSeconds) imple
     }
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 }

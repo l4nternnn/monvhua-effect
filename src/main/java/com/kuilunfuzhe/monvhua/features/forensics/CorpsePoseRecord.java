@@ -2,10 +2,10 @@ package com.kuilunfuzhe.monvhua.features.forensics;
 
 import com.kuilunfuzhe.monvhua.features.physics_preview.PhysicsPoseDocument;
 import com.kuilunfuzhe.monvhua.features.physics_preview.StandardBodyPhysicsAdapter;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.*;
-import net.minecraft.item.ItemStack;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.NbtComponent;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
 import org.joml.Matrix4f;
 import java.util.*;
 
@@ -48,45 +48,45 @@ public record CorpsePoseRecord(long revision, String source, String armModel,
     }
     private static org.joml.Vector3f anchor(PhysicsPoseDocument.Pose p,org.joml.Vector3f local){return p.rotation().transform(local).add(p.x(),p.y(),p.z());}
     public static boolean present(ItemStack stack) {return data(stack).contains(KEY);}
-    public static NbtCompound data(ItemStack stack) {return stack.getOrDefault(DataComponentTypes.CUSTOM_DATA,NbtComponent.DEFAULT).copyNbt();}
-    public NbtCompound encode() {
-        NbtCompound n=new NbtCompound();n.putInt("version",parts.size()!=6||source.equals("separated")?5:scale!=1?4:source.equals("frozen_static")?3:definition.equals("standard_six_v1")?1:2);n.putString("definition",definition);
+    public static CompoundTag data(ItemStack stack) {return stack.getOrDefault(DataComponents.CUSTOM_DATA,CustomData.EMPTY).copyTag();}
+    public CompoundTag encode() {
+        CompoundTag n=new CompoundTag();n.putInt("version",parts.size()!=6||source.equals("separated")?5:scale!=1?4:source.equals("frozen_static")?3:definition.equals("standard_six_v1")?1:2);n.putString("definition",definition);
         n.putString("coordinate_space","corpse_local");n.putString("state",(source.equals("frozen_static")||source.equals("separated"))?"STATIC":"SETTLED");
         if(scale!=1||parts.size()!=6||source.equals("separated"))n.putFloat("scale",scale);
         n.putString("source",source);n.putLong("revision",revision);n.putString("arm_model",armModel);
-        NbtList list=new NbtList();
+        ListTag list=new ListTag();
         for(String id:PhysicsPoseDocument.IDS) {
             if(!parts.containsKey(id))continue;
-            var p=parts.get(id);NbtCompound t=new NbtCompound();t.putString("id",id);
+            var p=parts.get(id);CompoundTag t=new CompoundTag();t.putString("id",id);
             t.putFloat("x",p.x());t.putFloat("y",p.y());t.putFloat("z",p.z());
             t.putFloat("qx",p.qx());t.putFloat("qy",p.qy());t.putFloat("qz",p.qz());t.putFloat("qw",p.qw());list.add(t);
         }
         n.put("parts",list);return n;
     }
-    public static Optional<CorpsePoseRecord> read(NbtCompound root) {
+    public static Optional<CorpsePoseRecord> read(CompoundTag root) {
         if(root==null||!root.contains(KEY))return Optional.empty();
         try{return Optional.of(decode(root.getCompoundOrEmpty(KEY)));}catch(IllegalArgumentException e){return Optional.empty();}
     }
-    public static CorpsePoseRecord decode(NbtCompound n) {
-        boolean frozen=Set.of("frozen_static","separated").contains(n.getString("source",""));
-        boolean subset=n.getInt("version",0)==5;
-        boolean scaled=subset||n.getInt("version",0)==4;
-        boolean version=scaled|| (frozen?n.getInt("version",0)==3:
-                (n.getInt("version",0)==1&&n.getString("definition","").equals("standard_six_v1"))
-                ||(n.getInt("version",0)==2&&n.getString("definition","").equals("slim_six_v1")));
-        if(!version||n.getString("source","").equals("separated")&&!subset||!n.getString("coordinate_space","").equals("corpse_local")
-                ||!n.getString("state","").equals(frozen?"STATIC":"SETTLED"))
+    public static CorpsePoseRecord decode(CompoundTag n) {
+        boolean frozen=Set.of("frozen_static","separated").contains(n.getStringOr("source",""));
+        boolean subset=n.getIntOr("version",0)==5;
+        boolean scaled=subset||n.getIntOr("version",0)==4;
+        boolean version=scaled|| (frozen?n.getIntOr("version",0)==3:
+                (n.getIntOr("version",0)==1&&n.getStringOr("definition","").equals("standard_six_v1"))
+                ||(n.getIntOr("version",0)==2&&n.getStringOr("definition","").equals("slim_six_v1")));
+        if(!version||n.getStringOr("source","").equals("separated")&&!subset||!n.getStringOr("coordinate_space","").equals("corpse_local")
+                ||!n.getStringOr("state","").equals(frozen?"STATIC":"SETTLED"))
             throw new IllegalArgumentException("Unsupported corpse pose");
         var list=n.getListOrEmpty("parts");if(list.isEmpty()||list.size()>6||!subset&&list.size()!=6)throw new IllegalArgumentException("Invalid part count");
         Map<String,PhysicsPoseDocument.Pose> parts=new LinkedHashMap<>();
         for(var e:list) {
-            if(!(e instanceof NbtCompound t))throw new IllegalArgumentException("Invalid part");
+            if(!(e instanceof CompoundTag t))throw new IllegalArgumentException("Invalid part");
             var p=new PhysicsPoseDocument.Pose(f(t,"x"),f(t,"y"),f(t,"z"),f(t,"qx"),f(t,"qy"),f(t,"qz"),f(t,"qw"));
-            if(parts.put(t.getString("id",""),p)!=null)throw new IllegalArgumentException("Duplicate part");
+            if(parts.put(t.getStringOr("id",""),p)!=null)throw new IllegalArgumentException("Duplicate part");
         }
-        return new CorpsePoseRecord(n.getLong("revision",0),n.getString("source",""),n.getString("arm_model",""),parts,n.getString("definition",""),scaled?f(n,"scale"):1);
+        return new CorpsePoseRecord(n.getLongOr("revision",0),n.getStringOr("source",""),n.getStringOr("arm_model",""),parts,n.getStringOr("definition",""),scaled?f(n,"scale"):1);
     }
-    private static float f(NbtCompound n,String key){return n.getFloat(key,Float.NaN);}
+    private static float f(CompoundTag n,String key){return n.getFloatOr(key,Float.NaN);}
     public static CorpsePoseRecord imported(PhysicsPoseDocument document,long revision,String armModel) {
         if(!document.outcome().equals("SETTLED"))throw new IllegalArgumentException("Only SETTLED can be applied");
         return new CorpsePoseRecord(revision,"imported_debug",armModel,document.poses(),document.definition(),document.scale());

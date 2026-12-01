@@ -1,14 +1,15 @@
 package com.kuilunfuzhe.monvhua.features.forensics;
 
 import com.kuilunfuzhe.monvhua.features.forensics.blood.*;
-import com.kuilunfuzhe.monvhua.network.forensics.BloodTracePackets;
+import com.kuilunfuzhe.monvhua.features.forensics.network.BloodTracePackets;
 import io.netty.buffer.Unpooled;
-import net.minecraft.Bootstrap;
 import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.*;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.registry.DynamicRegistryManager;
-import net.minecraft.util.math.*;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.server.Bootstrap;
 import org.junit.jupiter.api.Test;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -97,30 +98,30 @@ public class BloodTransferRegressionTest {
         assertEquals(20, store.available("pool", 0)); assertEquals(0, store.available("pool", 120));
     }
     @Test public void footprintGeometryHasToeHeelAndRotation() {
-        var p = new BloodPatch("foot", BlockPos.ORIGIN, Direction.UP, .5f, .5f, .2f, 3, 32768L, 1);
+        var p = new BloodPatch("foot", BlockPos.ZERO, Direction.UP, .5f, .5f, .2f, 3, 32768L, 1);
         assertFalse(p.covers(.5, .5)); assertTrue(p.covers(.6, .5)); assertTrue(p.covers(.4, .5));
         assertFalse(p.covers(.5, .65)); assertEquals(p, BloodPatch.read(p.write()));
     }
     @Test public void newGeometryRoundTripsWithoutPrivateSource() {
-        SharedConstants.createGameVersion(); Bootstrap.initialize();
-        var p = new BloodPatch(UUID.randomUUID().toString(), BlockPos.ORIGIN, Direction.UP, .5f, .5f, .16f, 3, 12345, 1);
-        var buffer = new RegistryByteBuf(Unpooled.buffer(), DynamicRegistryManager.EMPTY);
+        SharedConstants.tryDetectVersion(); Bootstrap.bootStrap();
+        var p = new BloodPatch(UUID.randomUUID().toString(), BlockPos.ZERO, Direction.UP, .5f, .5f, .16f, 3, 12345, 1);
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
         try {
             var packet = new BloodTracePackets.Sync("minecraft:overworld", 1, true, List.of(p), List.of());
             BloodTracePackets.Sync.CODEC.encode(buffer, packet); assertEquals(packet, BloodTracePackets.Sync.CODEC.decode(buffer));
         } finally { buffer.release(); }
     }
     @Test public void legacyTracesRemainReadableWithoutInventingWetRecords() {
-        var root = new NbtCompound(); root.putInt("version", 1); root.put("patches", new NbtList());
+        var root = new CompoundTag(); root.putInt("version", 1); root.put("patches", new ListTag());
         assertEquals(0, BloodTraceStore.CODEC.parse(NbtOps.INSTANCE, root).getOrThrow().size());
         assertEquals(0, new BloodTransferStore().available("legacy-event", 0));
     }
     @Test public void configRejectsUnsafeTimingAndProcessingMixinApplies() {
         var c = new ForensicConfig.Transfer(); assertTrue(c.valid()); c.sampleTicks = 0; assertFalse(c.valid());
         c = new ForensicConfig.Transfer(); c.stepDistance = Double.NaN; assertFalse(c.valid());
-        SharedConstants.createGameVersion(); Bootstrap.initialize();
-        assertTrue(Arrays.stream(net.minecraft.screen.ScreenHandler.class.getDeclaredMethods()).anyMatch(m -> m.getName().contains("protectEvidence")));
-        assertTrue(Arrays.stream(net.minecraft.block.entity.AbstractFurnaceBlockEntity.class.getDeclaredMethods()).anyMatch(m -> m.getName().contains("preserveResidue")));
-        assertTrue(Arrays.stream(net.minecraft.block.CrafterBlock.class.getDeclaredMethods()).anyMatch(m -> m.getName().contains("preserveResidue")));
+        SharedConstants.tryDetectVersion(); Bootstrap.bootStrap();
+        assertTrue(Arrays.stream(net.minecraft.world.inventory.AbstractContainerMenu.class.getDeclaredMethods()).anyMatch(m -> m.getName().contains("protectEvidence")));
+        assertTrue(Arrays.stream(net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity.class.getDeclaredMethods()).anyMatch(m -> m.getName().contains("preserveResidue")));
+        assertTrue(Arrays.stream(net.minecraft.world.level.block.CrafterBlock.class.getDeclaredMethods()).anyMatch(m -> m.getName().contains("preserveResidue")));
     }
 }

@@ -1,13 +1,16 @@
 package com.kuilunfuzhe.monvhua.renderer.picturerender;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.*;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.UUID;
@@ -22,7 +25,7 @@ public class AnchorButtonRenderer {
     /** 锚点信息，记录锚点实体的世界坐标和最后可见时间 */
     public static class AnchorInfo {
         /** 锚点实体的世界坐标 */
-        public Vec3d pos;
+        public Vec3 pos;
         /** 最后被观察到的时间戳，用于超时清理 */
         public long lastSeenTime;
     }
@@ -40,19 +43,19 @@ public class AnchorButtonRenderer {
      * @param matrices  矩阵栈，用于累积变换
      * @param consumers 顶点消费者提供者，用于获取渲染缓冲区
      */
-    public static void render(MatrixStack matrices, VertexConsumerProvider consumers) {
+    public static void render(PoseStack matrices, MultiBufferSource consumers) {
         if (anchors.isEmpty()) return;
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.world == null || client.player == null) return;
-        Camera camera = client.gameRenderer.getCamera();
-        Vec3d targetPos = camera.getPos();
-        Identifier buttonTexture = Identifier.of("monvhua", "textures/gui/yj5.png");
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null || client.player == null) return;
+        Camera camera = client.gameRenderer.getMainCamera();
+        Vec3 targetPos = camera.getPosition();
+        ResourceLocation buttonTexture = ResourceLocation.fromNamespaceAndPath("monvhua", "textures/gui/yj5.png");
         float size = 1.0f;
         float half = size / 2;
-        int overlay = OverlayTexture.DEFAULT_UV;
+        int overlay = OverlayTexture.NO_OVERLAY;
 
         // 获取玩家视线位置作为球面定位的参考点
-        Vec3d playerChest = client.player.getEyePos();
+        Vec3 playerChest = client.player.getEyePosition();
         // 按钮相对于盔甲架底座的中心偏移：XZ居中，Y向下0.4格
         double offsetX = 0.0, offsetY = -0.4, offsetZ = 0.0;
         Iterator<Map.Entry<UUID, AnchorInfo>> it = anchors.entrySet().iterator();
@@ -63,17 +66,17 @@ public class AnchorButtonRenderer {
                 it.remove();
                 continue;
             }
-            Vec3d armorStandPos = info.pos;
+            Vec3 armorStandPos = info.pos;
 
             // 球面定位：计算玩家到锚点中心的方向，将按钮沿该方向推出SPHERE_RADIUS距离
-            Vec3d center = armorStandPos.add(offsetX, offsetY, offsetZ);
-            Vec3d dir = playerChest.subtract(center).normalize();
-            Vec3d worldPos = center.add(dir.multiply(SPHERE_RADIUS));
+            Vec3 center = armorStandPos.add(offsetX, offsetY, offsetZ);
+            Vec3 dir = playerChest.subtract(center).normalize();
+            Vec3 worldPos = center.add(dir.scale(SPHERE_RADIUS));
 
             // 全亮度光照（blockLight=15, skyLight=15），使按钮在任何环境下都清晰可见
             int light = 0xF000F0;
 
-            matrices.push();
+            matrices.pushPose();
             // 平移到按钮的世界坐标（相对于相机）
             matrices.translate(worldPos.x - targetPos.x, worldPos.y - targetPos.y, worldPos.z - targetPos.z);
 
@@ -81,20 +84,20 @@ public class AnchorButtonRenderer {
             float yaw = (float) Math.toDegrees(Math.atan2(targetPos.z - worldPos.z, targetPos.x - worldPos.x)) + 90;
             float pitch = (float) Math.toDegrees(Math.atan2(targetPos.y - worldPos.y,
                     Math.hypot(targetPos.x - worldPos.x, targetPos.z - worldPos.z)));
-            matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-yaw));
-            matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(pitch));
+            matrices.mulPose(Axis.YP.rotationDegrees(-yaw));
+            matrices.mulPose(Axis.XP.rotationDegrees(pitch));
 
             // 使用实体半透明图层渲染按钮贴图
-            RenderLayer layer = RenderLayer.getEntityTranslucent(buttonTexture);
+            RenderType layer = RenderType.entityTranslucent(buttonTexture);
             VertexConsumer vertex = consumers.getBuffer(layer);
-            Matrix4f posMat = matrices.peek().getPositionMatrix();
+            Matrix4f posMat = matrices.last().pose();
 
             // 绘制四边形：按逆时针顺序（右上→右下→左下→左上）
-            vertex.vertex(posMat, half, half, 0).color(255,255,255,255).texture(0,0).overlay(overlay).light(light).normal(0,0,1);
-            vertex.vertex(posMat, half, -half, 0).color(255,255,255,255).texture(0,1).overlay(overlay).light(light).normal(0,0,1);
-            vertex.vertex(posMat, -half, -half, 0).color(255,255,255,255).texture(1,1).overlay(overlay).light(light).normal(0,0,1);
-            vertex.vertex(posMat, -half, half, 0).color(255,255,255,255).texture(1,0).overlay(overlay).light(light).normal(0,0,1);
-            matrices.pop();
+            vertex.addVertex(posMat, half, half, 0).setColor(255,255,255,255).setUv(0,0).setOverlay(overlay).setLight(light).setNormal(0,0,1);
+            vertex.addVertex(posMat, half, -half, 0).setColor(255,255,255,255).setUv(0,1).setOverlay(overlay).setLight(light).setNormal(0,0,1);
+            vertex.addVertex(posMat, -half, -half, 0).setColor(255,255,255,255).setUv(1,1).setOverlay(overlay).setLight(light).setNormal(0,0,1);
+            vertex.addVertex(posMat, -half, half, 0).setColor(255,255,255,255).setUv(1,0).setOverlay(overlay).setLight(light).setNormal(0,0,1);
+            matrices.popPose();
         }
     }
 }

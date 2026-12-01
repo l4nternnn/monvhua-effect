@@ -1,16 +1,15 @@
 package com.kuilunfuzhe.monvhua.renderer.worlddisplay;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.model.ModelPart;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.TexturedRenderLayers;
-import net.minecraft.client.render.block.entity.model.ChestBlockModel;
-import net.minecraft.client.render.entity.model.EntityModelLayers;
-import net.minecraft.client.util.SpriteIdentifier;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.RotationAxis;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
+import net.minecraft.client.model.ChestModel;
+import net.minecraft.client.model.geom.ModelLayers;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.renderer.Sheets;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.resources.model.Material;
+import net.minecraft.util.Mth;
 
 public final class ChestWorldDisplay implements WorldDisplay {
     private static final float MODEL_UNIT = 1.0F / 16.0F;
@@ -20,34 +19,34 @@ public final class ChestWorldDisplay implements WorldDisplay {
     private static final float MODEL_DEPTH = 14.0F * MODEL_UNIT;
     private static final float MODEL_CENTER_Y = 11.5F * MODEL_UNIT;
     private static final float YAW_DEGREES = -45.0F;
-    private static ChestBlockModel model;
-    private static SpriteIdentifier sprite;
+    private static ChestModel model;
+    private static Material sprite;
 
     @Override
     public void render(WorldDisplayContext context) {
         if (model == null) {
-            ModelPart root = context.client().getLoadedEntityModels().getModelPart(EntityModelLayers.CHEST);
-            model = new ChestBlockModel(root);
-            sprite = TexturedRenderLayers.CHEST;
+            ModelPart root = context.client().getEntityModels().bakeLayer(ModelLayers.CHEST);
+            model = new ChestModel(root);
+            sprite = Sheets.CHEST_LOCATION;
         }
         // ChestBlockModel already converts vanilla lid progress to its negative X rotation.
-        model.setLockAndLidPitch(context.openProgress());
+        model.setupAnim(context.openProgress());
 
-        MatrixStack matrices = context.matrices();
-        matrices.push();
+        PoseStack matrices = context.matrices();
+        matrices.pushPose();
         matrices.translate(
                 context.origin().x - context.cameraPos().x,
                 context.origin().y - context.cameraPos().y,
                 context.origin().z - context.cameraPos().z
         );
-        matrices.multiply(context.billboardRotation());
+        matrices.mulPose(context.billboardRotation());
         // The billboard supplies the camera-facing basis. Keep the chest pose
         // level in that basis; only the fixed yaw gives the requested 3/4 view.
         matrices.translate(0.0F, context.contentCenterY(), 0.0F);
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(YAW_DEGREES));
+        matrices.mulPose(Axis.YP.rotationDegrees(YAW_DEGREES));
 
         float yaw = (float) Math.toRadians(Math.abs(YAW_DEGREES));
-        float projectedWidth = MODEL_WIDTH * MathHelper.cos(yaw) + MODEL_DEPTH * MathHelper.sin(yaw);
+        float projectedWidth = MODEL_WIDTH * Mth.cos(yaw) + MODEL_DEPTH * Mth.sin(yaw);
         float widthScale = context.contentWidth() * 0.88F / projectedWidth;
         // The normal bubble is intentionally shallow. Size from its horizontal
         // content span so the fixed three-quarter view remains readable; the
@@ -57,9 +56,9 @@ public final class ChestWorldDisplay implements WorldDisplay {
         // ModelPart writes cuboid coordinates in sixteenths. Center its real
         // normalized full-open bounds (x/z=1..15, y=0..23), rather than pixels.
         matrices.translate(-0.5F, -MODEL_CENTER_Y, -0.5F);
-        VertexConsumer vertices = sprite.getVertexConsumer(
+        VertexConsumer vertices = sprite.buffer(
                 context.consumers(), WorldDisplayRenderLayers::chest);
-        model.render(matrices, vertices, context.light(), OverlayTexture.DEFAULT_UV);
-        matrices.pop();
+        model.renderToBuffer(matrices, vertices, context.light(), OverlayTexture.NO_OVERLAY);
+        matrices.popPose();
     }
 }

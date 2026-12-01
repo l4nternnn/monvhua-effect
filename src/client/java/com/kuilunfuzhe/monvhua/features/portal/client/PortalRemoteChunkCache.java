@@ -2,24 +2,23 @@ package com.kuilunfuzhe.monvhua.features.portal.client;
 
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.kuilunfuzhe.monvhua.features.portal.PortalViewConfig;
-import com.kuilunfuzhe.monvhua.network.portal.PortalPackets;
+import com.kuilunfuzhe.monvhua.features.portal.network.PortalPackets;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.network.PacketByteBuf;
-import net.minecraft.network.packet.s2c.play.ChunkData;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.util.math.ChunkSectionPos;
-import net.minecraft.world.Heightmap;
-import net.minecraft.world.chunk.ChunkSection;
-import net.minecraft.world.chunk.WorldChunk;
-
 import java.util.Map;
 import java.util.HashMap;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.protocol.game.ClientboundLevelChunkPacketData;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.levelgen.Heightmap;
 
 public final class PortalRemoteChunkCache {
     private static final Map<BlockPos, CacheSlot> SLOTS = new HashMap<>();
@@ -33,10 +32,10 @@ public final class PortalRemoteChunkCache {
 
     public static void updateView(boolean active, BlockPos sourcePos, BlockPos newTargetPos, BlockPos newViewCenter,
                                   int radius, long newGeneration) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        BlockPos immutableSource = sourcePos.toImmutable();
+        Minecraft client = Minecraft.getInstance();
+        BlockPos immutableSource = sourcePos.immutable();
         CacheSlot slot = SLOTS.get(immutableSource);
-        if (client.world == null) {
+        if (client.level == null) {
             boolean wasActiveSource = immutableSource.equals(activeSourcePos);
             if (slot != null && newGeneration >= slot.generation) {
                 slot.generation = newGeneration;
@@ -91,11 +90,11 @@ public final class PortalRemoteChunkCache {
             SLOTS.put(immutableSource, slot);
         }
 
-        ClientWorld clientWorld = client.world;
-        BlockPos immutableTarget = newTargetPos.toImmutable();
-        BlockPos immutableViewCenter = newViewCenter.toImmutable();
+        ClientLevel clientWorld = client.level;
+        BlockPos immutableTarget = newTargetPos.immutable();
+        BlockPos immutableViewCenter = newViewCenter.immutable();
         int safeRadius = PortalViewConfig.clampRemoteRadius(radius);
-        ClientWorld oldWorld = slot.world;
+        ClientLevel oldWorld = slot.world;
         BlockPos oldTarget = slot.targetPos;
         BlockPos oldViewCenter = slot.viewCenter;
         long oldGeneration = slot.generation;
@@ -153,7 +152,7 @@ public final class PortalRemoteChunkCache {
         }
     }
 
-    public static boolean accepts(ClientWorld clientWorld, int chunkX, int chunkZ) {
+    public static boolean accepts(ClientLevel clientWorld, int chunkX, int chunkZ) {
         CacheSlot slot = activeSlot();
         return accepts(slot, clientWorld, chunkX, chunkZ);
     }
@@ -183,7 +182,7 @@ public final class PortalRemoteChunkCache {
         return slot == null ? 0 : slot.acceptedChunks.size();
     }
 
-    public static String debugSummary(ClientWorld clientWorld) {
+    public static String debugSummary(ClientLevel clientWorld) {
         CacheSlot slot = activeSlot();
         if (slot == null) {
             return "source=" + activeSourcePos + " slot=false worldMatch=false gen=0 target=null targetChunk=null center=null centerChunk=null radius=0 accepted=0 loaded=0 fresh=0";
@@ -201,38 +200,38 @@ public final class PortalRemoteChunkCache {
                 + " fresh=" + freshChunkCount(slot);
     }
 
-    public static String debugSummary(BlockPos sourcePos, ClientWorld clientWorld) {
+    public static String debugSummary(BlockPos sourcePos, ClientLevel clientWorld) {
         return debugSummary(sourcePos, slotForSource(sourcePos), clientWorld);
     }
 
-    public static WorldChunk get(ClientWorld clientWorld, int chunkX, int chunkZ) {
+    public static LevelChunk get(ClientLevel clientWorld, int chunkX, int chunkZ) {
         CacheSlot slot = activeSlot();
         if (slot == null || slot.world != clientWorld) {
             return null;
         }
-        return slot.chunks.get(ChunkPos.toLong(chunkX, chunkZ));
+        return slot.chunks.get(ChunkPos.asLong(chunkX, chunkZ));
     }
 
-    public static WorldChunk get(BlockPos sourcePos, ClientWorld clientWorld, int chunkX, int chunkZ) {
+    public static LevelChunk get(BlockPos sourcePos, ClientLevel clientWorld, int chunkX, int chunkZ) {
         CacheSlot slot = slotForSource(sourcePos);
         if (slot == null || slot.world != clientWorld) {
             return null;
         }
-        return slot.chunks.get(ChunkPos.toLong(chunkX, chunkZ));
+        return slot.chunks.get(ChunkPos.asLong(chunkX, chunkZ));
     }
 
-    public static boolean isFresh(ClientWorld clientWorld, int chunkX, int chunkZ) {
+    public static boolean isFresh(ClientLevel clientWorld, int chunkX, int chunkZ) {
         CacheSlot slot = activeSlot();
         return accepts(slot, clientWorld, chunkX, chunkZ)
-                && slot.chunks.containsKey(ChunkPos.toLong(chunkX, chunkZ));
+                && slot.chunks.containsKey(ChunkPos.asLong(chunkX, chunkZ));
     }
 
-    public static boolean isRenderable(ClientWorld clientWorld, int chunkX, int chunkZ) {
+    public static boolean isRenderable(ClientLevel clientWorld, int chunkX, int chunkZ) {
         CacheSlot slot = activeSlot();
-        return slot != null && slot.world == clientWorld && slot.chunks.containsKey(ChunkPos.toLong(chunkX, chunkZ));
+        return slot != null && slot.world == clientWorld && slot.chunks.containsKey(ChunkPos.asLong(chunkX, chunkZ));
     }
 
-    public static void adopt(ClientWorld clientWorld, WorldChunk chunk) {
+    public static void adopt(ClientLevel clientWorld, LevelChunk chunk) {
         CacheSlot slot = activeSlot();
         if (chunk == null || !accepts(slot, clientWorld, chunk.getPos().x, chunk.getPos().z)) {
             return;
@@ -241,17 +240,17 @@ public final class PortalRemoteChunkCache {
         PortalFramebufferRenderer.onRemoteChunkLoaded(chunk.getPos().x, chunk.getPos().z);
     }
 
-    public static WorldChunk load(ClientWorld clientWorld, int chunkX, int chunkZ,
-                                  PacketByteBuf sectionsData,
-                                  Map<Heightmap.Type, long[]> heightmaps,
-                                  Consumer<ChunkData.BlockEntityVisitor> blockEntityVisitor) {
+    public static LevelChunk load(ClientLevel clientWorld, int chunkX, int chunkZ,
+                                  FriendlyByteBuf sectionsData,
+                                  Map<Heightmap.Types, long[]> heightmaps,
+                                  Consumer<ClientboundLevelChunkPacketData.BlockEntityTagOutput> blockEntityVisitor) {
         if (!accepts(clientWorld, chunkX, chunkZ)) {
             return null;
         }
         return loadAccepted(clientWorld, chunkX, chunkZ, sectionsData, heightmaps, blockEntityVisitor);
     }
 
-    public static WorldChunk loadRemoteChunkPacket(ClientWorld clientWorld, PortalPackets.RemoteChunkS2C packet) {
+    public static LevelChunk loadRemoteChunkPacket(ClientLevel clientWorld, PortalPackets.RemoteChunkS2C packet) {
         if (packet == null || clientWorld == null) {
             return null;
         }
@@ -272,23 +271,23 @@ public final class PortalRemoteChunkCache {
                     packet.generation(), "outside_remote_accept_set");
             return null;
         }
-        ChunkData chunkData = packet.chunkData();
+        ClientboundLevelChunkPacketData chunkData = packet.chunkData();
         return loadAccepted(
                 sourcePos,
                 slot,
                 clientWorld,
                 packet.chunkX(),
                 packet.chunkZ(),
-                chunkData.getSectionsDataBuf(),
-                chunkData.getHeightmap(),
-                chunkData.getBlockEntities(packet.chunkX(), packet.chunkZ())
+                chunkData.getReadBuffer(),
+                chunkData.getHeightmaps(),
+                chunkData.getBlockEntitiesTagsConsumer(packet.chunkX(), packet.chunkZ())
         );
     }
 
-    private static WorldChunk loadAccepted(ClientWorld clientWorld, int chunkX, int chunkZ,
-                                            PacketByteBuf sectionsData,
-                                            Map<Heightmap.Type, long[]> heightmaps,
-                                            Consumer<ChunkData.BlockEntityVisitor> blockEntityVisitor) {
+    private static LevelChunk loadAccepted(ClientLevel clientWorld, int chunkX, int chunkZ,
+                                            FriendlyByteBuf sectionsData,
+                                            Map<Heightmap.Types, long[]> heightmaps,
+                                            Consumer<ClientboundLevelChunkPacketData.BlockEntityTagOutput> blockEntityVisitor) {
         CacheSlot slot = activeSlot();
         if (slot == null) {
             return null;
@@ -297,19 +296,19 @@ public final class PortalRemoteChunkCache {
                 sectionsData, heightmaps, blockEntityVisitor);
     }
 
-    private static WorldChunk loadAccepted(BlockPos sourcePos, CacheSlot slot,
-                                           ClientWorld clientWorld, int chunkX, int chunkZ,
-                                           PacketByteBuf sectionsData,
-                                           Map<Heightmap.Type, long[]> heightmaps,
-                                           Consumer<ChunkData.BlockEntityVisitor> blockEntityVisitor) {
-        long key = ChunkPos.toLong(chunkX, chunkZ);
-        WorldChunk chunk = slot.chunks.get(key);
+    private static LevelChunk loadAccepted(BlockPos sourcePos, CacheSlot slot,
+                                           ClientLevel clientWorld, int chunkX, int chunkZ,
+                                           FriendlyByteBuf sectionsData,
+                                           Map<Heightmap.Types, long[]> heightmaps,
+                                           Consumer<ClientboundLevelChunkPacketData.BlockEntityTagOutput> blockEntityVisitor) {
+        long key = ChunkPos.asLong(chunkX, chunkZ);
+        LevelChunk chunk = slot.chunks.get(key);
         boolean createdChunk = chunk == null;
         if (createdChunk) {
-            chunk = new WorldChunk(clientWorld, new ChunkPos(chunkX, chunkZ));
+            chunk = new LevelChunk(clientWorld, new ChunkPos(chunkX, chunkZ));
             slot.chunks.put(key, chunk);
         }
-        chunk.loadFromPacket(sectionsData, heightmaps, blockEntityVisitor);
+        chunk.replaceWithPacketData(sectionsData, heightmaps, blockEntityVisitor);
         if (sourcePos.equals(activeSourcePos)) {
             PortalFramebufferRenderer.onRemoteChunkLoaded(chunkX, chunkZ);
         }
@@ -318,7 +317,7 @@ public final class PortalRemoteChunkCache {
     }
 
     private static void logRemotePacketDropped(BlockPos sourcePos, CacheSlot slot,
-                                               ClientWorld clientWorld, int chunkX, int chunkZ,
+                                               ClientLevel clientWorld, int chunkX, int chunkZ,
                                                long packetGeneration, String reason) {
         if (slot != null && (slot.targetPos == null || slot.world != clientWorld)) {
             return;
@@ -339,7 +338,7 @@ public final class PortalRemoteChunkCache {
         );
     }
 
-    public static void appendActiveSections(ClientWorld clientWorld, LongOpenHashSet sections) {
+    public static void appendActiveSections(ClientLevel clientWorld, LongOpenHashSet sections) {
         CacheSlot slot = activeSlot();
         if (slot == null || slot.world != clientWorld) {
             return;
@@ -347,7 +346,7 @@ public final class PortalRemoteChunkCache {
         appendSections(slot, clientWorld, sections);
     }
 
-    public static void appendSections(BlockPos sourcePos, ClientWorld clientWorld, LongOpenHashSet sections) {
+    public static void appendSections(BlockPos sourcePos, ClientLevel clientWorld, LongOpenHashSet sections) {
         CacheSlot slot = slotForSource(sourcePos);
         if (slot == null || slot.world != clientWorld) {
             return;
@@ -355,15 +354,15 @@ public final class PortalRemoteChunkCache {
         appendSections(slot, clientWorld, sections);
     }
 
-    private static void appendSections(CacheSlot slot, ClientWorld clientWorld, LongOpenHashSet sections) {
-        for (WorldChunk chunk : slot.chunks.values()) {
-            ChunkSection[] chunkSections = chunk.getSectionArray();
+    private static void appendSections(CacheSlot slot, ClientLevel clientWorld, LongOpenHashSet sections) {
+        for (LevelChunk chunk : slot.chunks.values()) {
+            LevelChunkSection[] chunkSections = chunk.getSections();
             ChunkPos pos = chunk.getPos();
             for (int index = 0; index < chunkSections.length; index++) {
-                if (!chunkSections[index].isEmpty()) {
-                    sections.add(ChunkSectionPos.asLong(
+                if (!chunkSections[index].hasOnlyAir()) {
+                    sections.add(SectionPos.asLong(
                             pos.x,
-                            clientWorld.sectionIndexToCoord(index),
+                            clientWorld.getSectionYFromSectionIndex(index),
                             pos.z
                     ));
                 }
@@ -371,12 +370,12 @@ public final class PortalRemoteChunkCache {
         }
     }
 
-    public static int size(ClientWorld clientWorld) {
+    public static int size(ClientLevel clientWorld) {
         CacheSlot slot = activeSlot();
         return slot != null && slot.world == clientWorld ? slot.chunks.size() : 0;
     }
 
-    public static int size(BlockPos sourcePos, ClientWorld clientWorld) {
+    public static int size(BlockPos sourcePos, ClientLevel clientWorld) {
         CacheSlot slot = slotForSource(sourcePos);
         return slot != null && slot.world == clientWorld ? slot.chunks.size() : 0;
     }
@@ -390,9 +389,9 @@ public final class PortalRemoteChunkCache {
         return freshChunkCount(activeSlot());
     }
 
-    public static WorldChunk getLoadedChunk(int chunkX, int chunkZ) {
+    public static LevelChunk getLoadedChunk(int chunkX, int chunkZ) {
         CacheSlot slot = activeSlot();
-        return slot == null ? null : slot.chunks.get(ChunkPos.toLong(chunkX, chunkZ));
+        return slot == null ? null : slot.chunks.get(ChunkPos.asLong(chunkX, chunkZ));
     }
 
     public static int getViewRadius() {
@@ -405,17 +404,17 @@ public final class PortalRemoteChunkCache {
         if (slot == null) {
             return;
         }
-        for (WorldChunk chunk : slot.chunks.values()) {
+        for (LevelChunk chunk : slot.chunks.values()) {
             consumer.accept(chunk.getPos().x, chunk.getPos().z);
         }
     }
 
-    public static void forEachLoadedWorldChunk(Consumer<WorldChunk> consumer) {
+    public static void forEachLoadedWorldChunk(Consumer<LevelChunk> consumer) {
         CacheSlot slot = activeSlot();
         if (slot == null) {
             return;
         }
-        for (WorldChunk chunk : slot.chunks.values()) {
+        for (LevelChunk chunk : slot.chunks.values()) {
             consumer.accept(chunk);
         }
     }
@@ -431,7 +430,7 @@ public final class PortalRemoteChunkCache {
     }
 
     public static void activate(BlockPos sourcePos) {
-        BlockPos immutableSource = sourcePos == null ? null : sourcePos.toImmutable();
+        BlockPos immutableSource = sourcePos == null ? null : sourcePos.immutable();
         if (java.util.Objects.equals(activeSourcePos, immutableSource)) {
             return;
         }
@@ -457,7 +456,7 @@ public final class PortalRemoteChunkCache {
         ChunkPos center = new ChunkPos(centerPos);
         for (int z = center.z - radius; z <= center.z + radius; z++) {
             for (int x = center.x - radius; x <= center.x + radius; x++) {
-                accepted.add(ChunkPos.toLong(x, z));
+                accepted.add(ChunkPos.asLong(x, z));
             }
         }
         accepted.add(new ChunkPos(target).toLong());
@@ -478,8 +477,8 @@ public final class PortalRemoteChunkCache {
             if (nextAccepted.contains(chunkKey)) {
                 return false;
             }
-            int chunkX = ChunkPos.getPackedX(chunkKey);
-            int chunkZ = ChunkPos.getPackedZ(chunkKey);
+            int chunkX = ChunkPos.getX(chunkKey);
+            int chunkZ = ChunkPos.getZ(chunkKey);
             boolean keepNearCenter = Math.max(Math.abs(chunkX - center.x), Math.abs(chunkZ - center.z)) <= retainRadius;
             boolean keepNearTarget = Math.max(Math.abs(chunkX - targetChunk.x), Math.abs(chunkZ - targetChunk.z)) <= retainRadius;
             if (keepNearCenter || keepNearTarget) {
@@ -503,7 +502,7 @@ public final class PortalRemoteChunkCache {
         }
     }
 
-    private static void logAcceptedPacket(BlockPos sourcePos, CacheSlot slot, ClientWorld clientWorld,
+    private static void logAcceptedPacket(BlockPos sourcePos, CacheSlot slot, ClientLevel clientWorld,
                                           int chunkX, int chunkZ, boolean createdChunk) {
         int tick = clientTick();
         if (!isProbeChunk(slot, chunkX, chunkZ) && !shouldLog(tick, lastAcceptedPacketLogTick)) {
@@ -535,8 +534,8 @@ public final class PortalRemoteChunkCache {
     }
 
     private static int clientTick() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        return client.player == null ? 0 : client.player.age;
+        Minecraft client = Minecraft.getInstance();
+        return client.player == null ? 0 : client.player.tickCount;
     }
 
     private static boolean shouldLog(int tick, int lastTick) {
@@ -592,11 +591,11 @@ public final class PortalRemoteChunkCache {
         return slot != null && slot.active ? slot : null;
     }
 
-    private static boolean accepts(CacheSlot slot, ClientWorld clientWorld, int chunkX, int chunkZ) {
+    private static boolean accepts(CacheSlot slot, ClientLevel clientWorld, int chunkX, int chunkZ) {
         return slot != null
                 && slot.active
                 && slot.world == clientWorld
-                && slot.acceptedChunks.contains(ChunkPos.toLong(chunkX, chunkZ));
+                && slot.acceptedChunks.contains(ChunkPos.asLong(chunkX, chunkZ));
     }
 
     private static int freshChunkCount(CacheSlot slot) {
@@ -612,7 +611,7 @@ public final class PortalRemoteChunkCache {
         return count;
     }
 
-    private static String debugSummary(BlockPos sourcePos, CacheSlot slot, ClientWorld clientWorld) {
+    private static String debugSummary(BlockPos sourcePos, CacheSlot slot, ClientLevel clientWorld) {
         if (slot == null) {
             return "source=" + sourcePos + " slot=false worldMatch=false gen=0 target=null targetChunk=null center=null centerChunk=null radius=0 accepted=0 loaded=0 fresh=0";
         }
@@ -647,9 +646,9 @@ public final class PortalRemoteChunkCache {
     }
 
     private static final class CacheSlot {
-        private final Long2ObjectOpenHashMap<WorldChunk> chunks = new Long2ObjectOpenHashMap<>();
+        private final Long2ObjectOpenHashMap<LevelChunk> chunks = new Long2ObjectOpenHashMap<>();
         private final LongOpenHashSet acceptedChunks = new LongOpenHashSet();
-        private ClientWorld world;
+        private ClientLevel world;
         private BlockPos targetPos;
         private BlockPos viewCenter;
         private long generation;

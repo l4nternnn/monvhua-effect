@@ -9,30 +9,11 @@ import com.kuilunfuzhe.monvhua.features.portal.client.PortalRemoteChunkCache;
 import com.kuilunfuzhe.monvhua.features.portal.client.PortalRenderPipelines;
 import com.kuilunfuzhe.monvhua.mixin.SpriteContentsAccessor;
 import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
-import net.minecraft.block.BlockRenderType;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.MapColor;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.SimpleFramebuffer;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.BlockModelPart;
-import net.minecraft.client.texture.AbstractTexture;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.texture.SpriteAtlasTexture;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.util.math.ChunkSectionPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.Heightmap;
-import net.minecraft.world.chunk.WorldChunk;
-
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -40,6 +21,24 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.renderer.block.model.BlockModelPart;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
+import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.phys.Vec3;
 
 public final class IndependentPortalRenderer {
     private static GpuBuffer backgroundBuffer;
@@ -57,13 +56,13 @@ public final class IndependentPortalRenderer {
     private IndependentPortalRenderer() {
     }
 
-    public static boolean render(SimpleFramebuffer targetFramebuffer, Vec3d cameraPos,
+    public static boolean render(TextureTarget targetFramebuffer, Vec3 cameraPos,
                                  float yaw, float pitch, float aspect,
                                  PortalBlockEntity aperturePortal) {
-        if (targetFramebuffer == null || targetFramebuffer.getColorAttachmentView() == null) {
+        if (targetFramebuffer == null || targetFramebuffer.getColorTextureView() == null) {
             return false;
         }
-        activeAspect = MathHelper.clamp(aspect, 0.25F, 4.0F);
+        activeAspect = Mth.clamp(aspect, 0.25F, 4.0F);
         activeAperture = ApertureProjection.from(aperturePortal);
 
         PortalHorizonCache.HorizonData data = PortalHorizonCache.current();
@@ -73,9 +72,9 @@ public final class IndependentPortalRenderer {
         float horizonY = horizonY(data, cameraPos.y, pitch);
 
         RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(
-                targetFramebuffer.getColorAttachment(),
+                targetFramebuffer.getColorTexture(),
                 fogColor,
-                targetFramebuffer.getDepthAttachment(),
+                targetFramebuffer.getDepthTexture(),
                 1.0
         );
 
@@ -88,9 +87,9 @@ public final class IndependentPortalRenderer {
                 .createCommandEncoder()
                 .createRenderPass(
                         () -> "Monvhua independent portal background",
-                        targetFramebuffer.getColorAttachmentView(),
+                        targetFramebuffer.getColorTextureView(),
                         OptionalInt.empty(),
-                        targetFramebuffer.getDepthAttachmentView(),
+                        targetFramebuffer.getDepthTextureView(),
                         OptionalDouble.empty()
                 )) {
             pass.setPipeline(PortalRenderPipelines.horizon());
@@ -101,7 +100,7 @@ public final class IndependentPortalRenderer {
         return true;
     }
 
-    private static void renderChunkMesh(SimpleFramebuffer targetFramebuffer, Vec3d cameraPos,
+    private static void renderChunkMesh(TextureTarget targetFramebuffer, Vec3 cameraPos,
                                         float yaw, float pitch, int fogColor) {
         if (!PortalViewConfig.INDEPENDENT_PORTAL_CHUNK_MESH) {
             return;
@@ -118,9 +117,9 @@ public final class IndependentPortalRenderer {
                 .createCommandEncoder()
                 .createRenderPass(
                         () -> "Monvhua independent portal chunk mesh",
-                        targetFramebuffer.getColorAttachmentView(),
+                        targetFramebuffer.getColorTextureView(),
                         OptionalInt.empty(),
-                        targetFramebuffer.getDepthAttachmentView(),
+                        targetFramebuffer.getDepthTextureView(),
                         OptionalDouble.empty()
                 )) {
             pass.setPipeline(PortalRenderPipelines.blockAtlas());
@@ -130,9 +129,9 @@ public final class IndependentPortalRenderer {
         }
     }
 
-    private static GpuBuffer chunkMeshBuffer(Vec3d cameraPos, float yaw, float pitch, int fogColor) {
+    private static GpuBuffer chunkMeshBuffer(Vec3 cameraPos, float yaw, float pitch, int fogColor) {
         int radius = Math.max(32, PortalViewConfig.INDEPENDENT_PORTAL_CHUNK_MESH_RADIUS_BLOCKS);
-        int detailRadius = MathHelper.clamp(
+        int detailRadius = Mth.clamp(
                 PortalViewConfig.INDEPENDENT_PORTAL_CHUNK_MESH_DETAIL_RADIUS_BLOCKS,
                 8,
                 radius
@@ -141,9 +140,9 @@ public final class IndependentPortalRenderer {
         int farStep = Math.max(nearStep, PortalViewConfig.INDEPENDENT_PORTAL_CHUNK_MESH_FAR_STEP_BLOCKS);
         int maxFaces = Math.max(128, PortalViewConfig.INDEPENDENT_PORTAL_CHUNK_MESH_MAX_FACES);
         int key = Long.hashCode(PortalHorizonCache.current() == null ? 0L : PortalHorizonCache.current().generation());
-        key = 31 * key + MathHelper.floor(cameraPos.x / nearStep);
-        key = 31 * key + MathHelper.floor(cameraPos.y / nearStep);
-        key = 31 * key + MathHelper.floor(cameraPos.z / nearStep);
+        key = 31 * key + Mth.floor(cameraPos.x / nearStep);
+        key = 31 * key + Mth.floor(cameraPos.y / nearStep);
+        key = 31 * key + Mth.floor(cameraPos.z / nearStep);
         key = 31 * key + Math.round(yaw * 8.0F);
         key = 31 * key + Math.round(pitch * 8.0F);
         key = 31 * key + fogColor;
@@ -187,12 +186,12 @@ public final class IndependentPortalRenderer {
         return chunkMeshBuffer;
     }
 
-    private static void appendChunkMesh(List<Face> faces, int maxFaces, WorldChunk chunk,
-                                        Vec3d cameraPos, float yaw, float pitch, int fogColor,
+    private static void appendChunkMesh(List<Face> faces, int maxFaces, LevelChunk chunk,
+                                        Vec3 cameraPos, float yaw, float pitch, int fogColor,
                                         int radius, int detailRadius, int nearStep, int farStep) {
         ChunkPos chunkPos = chunk.getPos();
-        int minX = chunkPos.getStartX();
-        int minZ = chunkPos.getStartZ();
+        int minX = chunkPos.getMinBlockX();
+        int minZ = chunkPos.getMinBlockZ();
         for (int localZ = 0; localZ < 16 && faces.size() < maxFaces; localZ++) {
             for (int localX = 0; localX < 16 && faces.size() < maxFaces; localX++) {
                 int worldX = minX + localX;
@@ -211,9 +210,9 @@ public final class IndependentPortalRenderer {
         }
     }
 
-    private static void appendTerrainCell(List<Face> faces, int maxFaces, WorldChunk chunk,
+    private static void appendTerrainCell(List<Face> faces, int maxFaces, LevelChunk chunk,
                                           int worldX, int worldZ, int localX, int localZ,
-                                          Vec3d cameraPos, float yaw, float pitch, int fogColor,
+                                          Vec3 cameraPos, float yaw, float pitch, int fogColor,
                                           int step, int radius) {
         if (step <= 1) {
             appendDetailedBlock(faces, maxFaces, chunk, worldX, worldZ, localX, localZ,
@@ -229,7 +228,7 @@ public final class IndependentPortalRenderer {
         if (a.air || b.air || c.air || d.air) {
             return;
         }
-        Sprite sprite = topSprite(chunk, a.state, a.pos);
+        TextureAtlasSprite sprite = topSprite(chunk, a.state, a.pos);
         if (sprite == null) {
             return;
         }
@@ -238,26 +237,26 @@ public final class IndependentPortalRenderer {
                 a, b, c, d, 0xFFFFFFFF, 1.0F);
     }
 
-    private static void appendDetailedBlock(List<Face> faces, int maxFaces, WorldChunk chunk,
+    private static void appendDetailedBlock(List<Face> faces, int maxFaces, LevelChunk chunk,
                                             int worldX, int worldZ, int localX, int localZ,
-                                            Vec3d cameraPos, float yaw, float pitch, int fogColor,
+                                            Vec3 cameraPos, float yaw, float pitch, int fogColor,
                                             int radius) {
-        int heightY = chunk.sampleHeightmap(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, localX, localZ) - 1;
-        int cameraY = MathHelper.floor(cameraPos.y);
-        int verticalRadius = MathHelper.clamp(
+        int heightY = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, localX, localZ) - 1;
+        int cameraY = Mth.floor(cameraPos.y);
+        int verticalRadius = Mth.clamp(
                 PortalViewConfig.INDEPENDENT_PORTAL_CHUNK_MESH_DETAIL_RADIUS_BLOCKS,
                 16,
                 64
         );
-        int minY = MathHelper.clamp(
+        int minY = Mth.clamp(
                 Math.min(cameraY - verticalRadius, heightY - PortalViewConfig.INDEPENDENT_PORTAL_CHUNK_MESH_SIDE_DEPTH_BLOCKS),
-                chunk.getBottomY(),
-                chunk.getTopYInclusive()
+                chunk.getMinY(),
+                chunk.getMaxY()
         );
-        int maxY = MathHelper.clamp(
+        int maxY = Mth.clamp(
                 Math.max(cameraY + verticalRadius, heightY + 2),
-                chunk.getBottomY(),
-                chunk.getTopYInclusive()
+                chunk.getMinY(),
+                chunk.getMaxY()
         );
 
         for (int y = maxY; y >= minY && faces.size() < maxFaces; y--) {
@@ -275,22 +274,22 @@ public final class IndependentPortalRenderer {
         }
     }
 
-    private static boolean appendBakedModelBlock(List<Face> faces, int maxFaces, WorldChunk chunk,
-                                                 BlockState state, BlockPos pos, Vec3d cameraPos,
+    private static boolean appendBakedModelBlock(List<Face> faces, int maxFaces, LevelChunk chunk,
+                                                 BlockState state, BlockPos pos, Vec3 cameraPos,
                                                  float yaw, float pitch, int radius, int fogColor,
                                                  int worldX, int worldZ, int localX, int localZ,
                                                  int fallbackColor) {
         if (shouldSkipState(state)) {
             return false;
         }
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null) {
             return false;
         }
         int before = faces.size();
         try {
-            Random random = Random.create(state.getRenderingSeed(pos));
-            for (BlockModelPart part : client.getBlockRenderManager().getModel(state).getParts(random)) {
+            RandomSource random = RandomSource.create(state.getSeed(pos));
+            for (BlockModelPart part : client.getBlockRenderer().getBlockModel(state).collectParts(random)) {
                 for (Direction direction : Direction.values()) {
                     if (isFaceVisible(chunk, pos, direction)) {
                         appendModelQuads(faces, maxFaces, chunk, state, pos, part.getQuads(direction),
@@ -306,14 +305,14 @@ public final class IndependentPortalRenderer {
         return faces.size() > before;
     }
 
-    private static void appendVisibleSideQuads(List<Face> faces, int maxFaces, WorldChunk chunk,
+    private static void appendVisibleSideQuads(List<Face> faces, int maxFaces, LevelChunk chunk,
                                                BlockState state, BlockPos pos, BlockModelPart part,
-                                               Vec3d cameraPos, float yaw, float pitch,
+                                               Vec3 cameraPos, float yaw, float pitch,
                                                int radius, int fogColor, int fallbackColor,
                                                int worldX, int worldZ, int localX, int localZ) {
-        for (Direction direction : Direction.Type.HORIZONTAL) {
-            int offsetX = direction.getOffsetX();
-            int offsetZ = direction.getOffsetZ();
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            int offsetX = direction.getStepX();
+            int offsetZ = direction.getStepZ();
             float neighborTop = sampleNeighborTop(chunk, worldX + offsetX, worldZ + offsetZ,
                     localX + offsetX, localZ + offsetZ);
             if (!Float.isNaN(neighborTop) && neighborTop >= pos.getY() + 0.92F) {
@@ -331,9 +330,9 @@ public final class IndependentPortalRenderer {
         }
     }
 
-    private static void appendModelQuads(List<Face> faces, int maxFaces, WorldChunk chunk,
+    private static void appendModelQuads(List<Face> faces, int maxFaces, LevelChunk chunk,
                                          BlockState state, BlockPos pos, List<BakedQuad> quads,
-                                         Vec3d cameraPos, float yaw, float pitch, int radius,
+                                         Vec3 cameraPos, float yaw, float pitch, int radius,
                                          int fogColor, int fallbackColor, float shade) {
         for (BakedQuad quad : quads) {
             if (faces.size() >= maxFaces) {
@@ -344,11 +343,11 @@ public final class IndependentPortalRenderer {
         }
     }
 
-    private static void appendModelQuad(List<Face> faces, int maxFaces, WorldChunk chunk,
+    private static void appendModelQuad(List<Face> faces, int maxFaces, LevelChunk chunk,
                                         BlockState state, BlockPos pos, BakedQuad quad,
-                                        Vec3d cameraPos, float yaw, float pitch, int radius,
+                                        Vec3 cameraPos, float yaw, float pitch, int radius,
                                         int fogColor, int fallbackColor, float shade) {
-        int[] data = quad.vertexData();
+        int[] data = quad.vertices();
         if (data.length < 32) {
             return;
         }
@@ -356,7 +355,7 @@ public final class IndependentPortalRenderer {
         QuadVertex b = quadVertex(data, 1, pos);
         QuadVertex c = quadVertex(data, 2, pos);
         QuadVertex d = quadVertex(data, 3, pos);
-        int color = quadVertexColor(MinecraftClient.getInstance(), chunk, state, pos, quad.tintIndex());
+        int color = quadVertexColor(Minecraft.getInstance(), chunk, state, pos, quad.tintIndex());
         addWorldFace(faces, maxFaces, cameraPos, yaw, pitch, radius, fogColor,
                 new Sample(a.x, a.y, a.z, color, false, state, pos, a.u, a.v),
                 new Sample(b.x, b.y, b.z, color, false, state, pos, b.u, b.v),
@@ -367,8 +366,8 @@ public final class IndependentPortalRenderer {
         );
     }
 
-    private static void appendFallbackCubeBlock(List<Face> faces, int maxFaces, WorldChunk chunk,
-                                                BlockState state, BlockPos pos, Vec3d cameraPos,
+    private static void appendFallbackCubeBlock(List<Face> faces, int maxFaces, LevelChunk chunk,
+                                                BlockState state, BlockPos pos, Vec3 cameraPos,
                                                 float yaw, float pitch, int radius, int fogColor) {
         for (Direction direction : Direction.values()) {
             if (faces.size() >= maxFaces) {
@@ -377,7 +376,7 @@ public final class IndependentPortalRenderer {
             if (!isFaceVisible(chunk, pos, direction)) {
                 continue;
             }
-            Sprite sprite = faceSprite(chunk, state, pos, direction);
+            TextureAtlasSprite sprite = faceSprite(chunk, state, pos, direction);
             if (sprite == null) {
                 continue;
             }
@@ -386,9 +385,9 @@ public final class IndependentPortalRenderer {
         }
     }
 
-    private static void addCubeFace(List<Face> faces, int maxFaces, Vec3d cameraPos,
+    private static void addCubeFace(List<Face> faces, int maxFaces, Vec3 cameraPos,
                                     float yaw, float pitch, int radius, int fogColor,
-                                    BlockState state, BlockPos pos, Direction direction, Sprite sprite) {
+                                    BlockState state, BlockPos pos, Direction direction, TextureAtlasSprite sprite) {
         float x0 = pos.getX();
         float x1 = pos.getX() + 1.0F;
         float y0 = pos.getY();
@@ -457,8 +456,8 @@ public final class IndependentPortalRenderer {
         );
     }
 
-    private static void addDetailedSide(List<Face> faces, int maxFaces, WorldChunk chunk,
-                                        Vec3d cameraPos, float yaw, float pitch, int radius, int fogColor,
+    private static void addDetailedSide(List<Face> faces, int maxFaces, LevelChunk chunk,
+                                        Vec3 cameraPos, float yaw, float pitch, int radius, int fogColor,
                                         int worldX, int worldZ, int localX, int localZ,
                                         int offsetX, int offsetZ, float ax, float az, float bx, float bz,
                                         float top, int color, float shade, Direction direction) {
@@ -481,8 +480,8 @@ public final class IndependentPortalRenderer {
         for (int layer = 0; layer < maxDepth && segmentTop > bottom + 0.08F && faces.size() < maxFaces; layer++) {
             float segmentBottom = Math.max(bottom, segmentTop - 1.0F);
             BlockSample sideSample = blockSampleAtY(chunk, worldX, worldZ, localX, localZ,
-                    MathHelper.floor(segmentBottom), direction, color);
-            Sprite sprite = sideSample.sprite;
+                    Mth.floor(segmentBottom), direction, color);
+            TextureAtlasSprite sprite = sideSample.sprite;
             if (sprite == null) {
                 continue;
             }
@@ -491,7 +490,7 @@ public final class IndependentPortalRenderer {
             Sample b = new Sample(bx, segmentTop, bz, shaded, false, sideSample.state, sideSample.pos, 1.0F, 0.0F);
             Sample c = new Sample(bx, segmentBottom, bz, shaded, false, sideSample.state, sideSample.pos, 1.0F, 1.0F);
             Sample d = new Sample(ax, segmentBottom, az, shaded, false, sideSample.state, sideSample.pos, 0.0F, 1.0F);
-            applyTileUv(sprite, a, b, c, d, worldX, MathHelper.floor(segmentBottom), 1, 1);
+            applyTileUv(sprite, a, b, c, d, worldX, Mth.floor(segmentBottom), 1, 1);
             addWorldFace(faces, maxFaces, cameraPos, yaw, pitch, radius, fogColor,
                     a,
                     b,
@@ -504,11 +503,11 @@ public final class IndependentPortalRenderer {
         }
     }
 
-    private static void addTexturedTop(List<Face> faces, int maxFaces, WorldChunk chunk, BlockState state,
-                                       BlockPos pos, Vec3d cameraPos, float yaw, float pitch,
+    private static void addTexturedTop(List<Face> faces, int maxFaces, LevelChunk chunk, BlockState state,
+                                       BlockPos pos, Vec3 cameraPos, float yaw, float pitch,
                                        int radius, int fogColor, float left, float right,
                                        float near, float far, float top, int fallbackColor) {
-        int tiles = MathHelper.clamp(PortalViewConfig.INDEPENDENT_PORTAL_CHUNK_MESH_TEXTURE_TILES, 1, 4);
+        int tiles = Mth.clamp(PortalViewConfig.INDEPENDENT_PORTAL_CHUNK_MESH_TEXTURE_TILES, 1, 4);
         float width = (right - left) / tiles;
         float depth = (far - near) / tiles;
         for (int z = 0; z < tiles && faces.size() < maxFaces; z++) {
@@ -519,7 +518,7 @@ public final class IndependentPortalRenderer {
                 float z1 = z0 + depth;
                 float u = (x + 0.5F) / tiles;
                 float v = (z + 0.5F) / tiles;
-                Sprite sprite = topSprite(chunk, state, pos);
+                TextureAtlasSprite sprite = topSprite(chunk, state, pos);
                 if (sprite == null) {
                     continue;
                 }
@@ -541,7 +540,7 @@ public final class IndependentPortalRenderer {
         }
     }
 
-    private static void addHeightFace(List<Face> faces, int maxFaces, Vec3d cameraPos,
+    private static void addHeightFace(List<Face> faces, int maxFaces, Vec3 cameraPos,
                                       float yaw, float pitch, int radius, int fogColor,
                                       Sample left, Sample right, int color, float shade) {
         float bottom = Math.min(left.y, right.y) - Math.max(2.0F, Math.abs(left.y - right.y));
@@ -557,7 +556,7 @@ public final class IndependentPortalRenderer {
                 shadeColor(color, shade), 1.0F);
     }
 
-    private static void addWorldFace(List<Face> faces, int maxFaces, Vec3d cameraPos,
+    private static void addWorldFace(List<Face> faces, int maxFaces, Vec3 cameraPos,
                                      float yaw, float pitch, int radius, int fogColor,
                                      Sample a, Sample b, Sample c, Sample d, int color, float shade) {
         if (faces.size() >= maxFaces) {
@@ -574,7 +573,7 @@ public final class IndependentPortalRenderer {
             return;
         }
         float depth = (pa.depth + pb.depth + pc.depth + pd.depth) * 0.25F;
-        float fog = MathHelper.clamp(depth / radius, 0.0F, 1.0F);
+        float fog = Mth.clamp(depth / radius, 0.0F, 1.0F);
         int shaded = shadeColor(color, shade);
         int faded = mixColor(shaded, fogColor, fog * 0.68F);
         faces.add(new Face(
@@ -587,11 +586,11 @@ public final class IndependentPortalRenderer {
         ));
     }
 
-    private static Sample sampleTop(WorldChunk chunk, int worldX, int worldZ, int localX, int localZ, int fallbackColor) {
-        int y = chunk.sampleHeightmap(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, localX, localZ) - 1;
+    private static Sample sampleTop(LevelChunk chunk, int worldX, int worldZ, int localX, int localZ, int fallbackColor) {
+        int y = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, localX, localZ) - 1;
         BlockPos pos = new BlockPos(worldX, y, worldZ);
         BlockState state = chunk.getBlockState(pos);
-        while (y > chunk.getBottomY() && shouldSkipState(state)) {
+        while (y > chunk.getMinY() && shouldSkipState(state)) {
             y--;
             pos = new BlockPos(worldX, y, worldZ);
             state = chunk.getBlockState(pos);
@@ -604,22 +603,22 @@ public final class IndependentPortalRenderer {
                 shouldSkipState(state), state, pos, 0.5F, 0.5F);
     }
 
-    private static float sampleNeighborTop(WorldChunk chunk, int worldX, int worldZ, int localX, int localZ) {
-        WorldChunk sampleChunk = chunk;
+    private static float sampleNeighborTop(LevelChunk chunk, int worldX, int worldZ, int localX, int localZ) {
+        LevelChunk sampleChunk = chunk;
         int sampleLocalX = localX;
         int sampleLocalZ = localZ;
         if (localX < 0 || localX > 15 || localZ < 0 || localZ > 15) {
-            sampleChunk = PortalRemoteChunkCache.getLoadedChunk(ChunkSectionPos.getSectionCoord(worldX), ChunkSectionPos.getSectionCoord(worldZ));
+            sampleChunk = PortalRemoteChunkCache.getLoadedChunk(SectionPos.blockToSectionCoord(worldX), SectionPos.blockToSectionCoord(worldZ));
             if (sampleChunk == null) {
                 return Float.NaN;
             }
             sampleLocalX = Math.floorMod(worldX, 16);
             sampleLocalZ = Math.floorMod(worldZ, 16);
         }
-        int y = sampleChunk.sampleHeightmap(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, sampleLocalX, sampleLocalZ) - 1;
+        int y = sampleChunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, sampleLocalX, sampleLocalZ) - 1;
         BlockPos pos = new BlockPos(worldX, y, worldZ);
         BlockState state = sampleChunk.getBlockState(pos);
-        while (y > sampleChunk.getBottomY() && shouldSkipState(state)) {
+        while (y > sampleChunk.getMinY() && shouldSkipState(state)) {
             y--;
             pos = new BlockPos(worldX, y, worldZ);
             state = sampleChunk.getBlockState(pos);
@@ -627,12 +626,12 @@ public final class IndependentPortalRenderer {
         return shouldSkipState(state) ? Float.NaN : y + 1.0F;
     }
 
-    private static int colorAtY(WorldChunk chunk, int worldX, int worldZ, int localX, int localZ,
+    private static int colorAtY(LevelChunk chunk, int worldX, int worldZ, int localX, int localZ,
                                 int y, int fallbackColor, Direction direction) {
         if (localX < 0 || localX > 15 || localZ < 0 || localZ > 15) {
             return fallbackColor;
         }
-        BlockPos pos = new BlockPos(worldX, MathHelper.clamp(y, chunk.getBottomY(), chunk.getTopYInclusive()), worldZ);
+        BlockPos pos = new BlockPos(worldX, Mth.clamp(y, chunk.getMinY(), chunk.getMaxY()), worldZ);
         BlockState state = chunk.getBlockState(pos);
         if (shouldSkipState(state)) {
             return fallbackColor;
@@ -640,18 +639,18 @@ public final class IndependentPortalRenderer {
         return blockFaceColor(chunk, state, pos, direction, mapColor(state, chunk, pos), 0.5F, 0.5F);
     }
 
-    private static int blockFaceColor(WorldChunk chunk, BlockState state, BlockPos pos, Direction direction,
+    private static int blockFaceColor(LevelChunk chunk, BlockState state, BlockPos pos, Direction direction,
                                       int fallbackColor, float u, float v) {
         if (shouldSkipState(state)) {
             return fallbackColor;
         }
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null) {
             return fallbackColor;
         }
         try {
-            Random random = Random.create(state.getRenderingSeed(pos));
-            for (BlockModelPart part : client.getBlockRenderManager().getModel(state).getParts(random)) {
+            RandomSource random = RandomSource.create(state.getSeed(pos));
+            for (BlockModelPart part : client.getBlockRenderer().getBlockModel(state).collectParts(random)) {
                 List<BakedQuad> quads = part.getQuads(direction);
                 if (!quads.isEmpty()) {
                     BakedQuad quad = quads.get(Math.floorMod(pos.hashCode(), quads.size()));
@@ -665,38 +664,38 @@ public final class IndependentPortalRenderer {
         return blockTextureColor(chunk, state, pos, fallbackColor, u, v);
     }
 
-    private static Sprite topSprite(WorldChunk chunk, BlockState state, BlockPos pos) {
+    private static TextureAtlasSprite topSprite(LevelChunk chunk, BlockState state, BlockPos pos) {
         return faceSprite(chunk, state, pos, Direction.UP);
     }
 
-    private static Sprite faceSprite(WorldChunk chunk, BlockState state, BlockPos pos, Direction direction) {
+    private static TextureAtlasSprite faceSprite(LevelChunk chunk, BlockState state, BlockPos pos, Direction direction) {
         if (shouldSkipState(state)) {
             return null;
         }
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null) {
             return null;
         }
         try {
-            Random random = Random.create(state.getRenderingSeed(pos));
-            for (BlockModelPart part : client.getBlockRenderManager().getModel(state).getParts(random)) {
+            RandomSource random = RandomSource.create(state.getSeed(pos));
+            for (BlockModelPart part : client.getBlockRenderer().getBlockModel(state).collectParts(random)) {
                 List<BakedQuad> quads = part.getQuads(direction);
                 if (!quads.isEmpty()) {
                     return quads.get(Math.floorMod(pos.hashCode(), quads.size())).sprite();
                 }
             }
-            return client.getBlockRenderManager().getModel(state).particleSprite();
+            return client.getBlockRenderer().getBlockModel(state).particleIcon();
         } catch (RuntimeException ignored) {
             return null;
         }
     }
 
-    private static BlockSample blockSampleAtY(WorldChunk chunk, int worldX, int worldZ, int localX, int localZ,
+    private static BlockSample blockSampleAtY(LevelChunk chunk, int worldX, int worldZ, int localX, int localZ,
                                               int y, Direction direction, int fallbackColor) {
         if (localX < 0 || localX > 15 || localZ < 0 || localZ > 15) {
             return new BlockSample(null, null, null, fallbackColor);
         }
-        BlockPos pos = new BlockPos(worldX, MathHelper.clamp(y, chunk.getBottomY(), chunk.getTopYInclusive()), worldZ);
+        BlockPos pos = new BlockPos(worldX, Mth.clamp(y, chunk.getMinY(), chunk.getMaxY()), worldZ);
         BlockState state = chunk.getBlockState(pos);
         if (shouldSkipState(state)) {
             return new BlockSample(null, null, null, fallbackColor);
@@ -705,29 +704,29 @@ public final class IndependentPortalRenderer {
         return new BlockSample(state, pos, faceSprite(chunk, state, pos, direction), color);
     }
 
-    private static int blockTextureColor(WorldChunk chunk, BlockState state, BlockPos pos,
+    private static int blockTextureColor(LevelChunk chunk, BlockState state, BlockPos pos,
                                          int fallbackColor, float u, float v) {
         if (shouldSkipState(state)) {
             return fallbackColor;
         }
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null) {
             return fallbackColor;
         }
         try {
-            Sprite sprite = client.getBlockRenderManager().getModel(state).particleSprite();
-            if (sprite == null || sprite.getContents() == null) {
+            TextureAtlasSprite sprite = client.getBlockRenderer().getBlockModel(state).particleIcon();
+            if (sprite == null || sprite.contents() == null) {
                 return fallbackColor;
             }
-            NativeImage image = ((SpriteContentsAccessor) sprite.getContents()).monvhua$getImage();
+            NativeImage image = ((SpriteContentsAccessor) sprite.contents()).monvhua$getImage();
             if (image == null || image.getWidth() <= 0 || image.getHeight() <= 0) {
                 return fallbackColor;
             }
-            float atlasU = sprite.getMinU() + (sprite.getMaxU() - sprite.getMinU()) * MathHelper.clamp(u, 0.0F, 1.0F);
-            float atlasV = sprite.getMinV() + (sprite.getMaxV() - sprite.getMinV()) * MathHelper.clamp(v, 0.0F, 1.0F);
-            int x = MathHelper.clamp((int) sprite.getFrameFromU(atlasU), 0, image.getWidth() - 1);
-            int y = MathHelper.clamp((int) sprite.getFrameFromV(atlasV), 0, image.getHeight() - 1);
-            int color = image.getColorArgb(x, y);
+            float atlasU = sprite.getU0() + (sprite.getU1() - sprite.getU0()) * Mth.clamp(u, 0.0F, 1.0F);
+            float atlasV = sprite.getV0() + (sprite.getV1() - sprite.getV0()) * Mth.clamp(v, 0.0F, 1.0F);
+            int x = Mth.clamp((int) sprite.getUOffset(atlasU), 0, image.getWidth() - 1);
+            int y = Mth.clamp((int) sprite.getVOffset(atlasV), 0, image.getHeight() - 1);
+            int color = image.getPixel(x, y);
             if (((color >>> 24) & 0xFF) == 0) {
                 return fallbackColor;
             }
@@ -737,52 +736,52 @@ public final class IndependentPortalRenderer {
         }
     }
 
-    private static int sampleSpriteColor(MinecraftClient client, WorldChunk chunk, BlockState state, BlockPos pos,
-                                         Sprite sprite, int tintIndex, int fallbackColor, float u, float v) {
-        if (sprite == null || sprite.getContents() == null) {
+    private static int sampleSpriteColor(Minecraft client, LevelChunk chunk, BlockState state, BlockPos pos,
+                                         TextureAtlasSprite sprite, int tintIndex, int fallbackColor, float u, float v) {
+        if (sprite == null || sprite.contents() == null) {
             return fallbackColor;
         }
-        NativeImage image = ((SpriteContentsAccessor) sprite.getContents()).monvhua$getImage();
+        NativeImage image = ((SpriteContentsAccessor) sprite.contents()).monvhua$getImage();
         if (image == null || image.getWidth() <= 0 || image.getHeight() <= 0) {
             return fallbackColor;
         }
-        float atlasU = sprite.getMinU() + (sprite.getMaxU() - sprite.getMinU()) * MathHelper.clamp(u, 0.0F, 1.0F);
-        float atlasV = sprite.getMinV() + (sprite.getMaxV() - sprite.getMinV()) * MathHelper.clamp(v, 0.0F, 1.0F);
-        int x = MathHelper.clamp((int) sprite.getFrameFromU(atlasU), 0, image.getWidth() - 1);
-        int y = MathHelper.clamp((int) sprite.getFrameFromV(atlasV), 0, image.getHeight() - 1);
-        int color = image.getColorArgb(x, y);
+        float atlasU = sprite.getU0() + (sprite.getU1() - sprite.getU0()) * Mth.clamp(u, 0.0F, 1.0F);
+        float atlasV = sprite.getV0() + (sprite.getV1() - sprite.getV0()) * Mth.clamp(v, 0.0F, 1.0F);
+        int x = Mth.clamp((int) sprite.getUOffset(atlasU), 0, image.getWidth() - 1);
+        int y = Mth.clamp((int) sprite.getVOffset(atlasV), 0, image.getHeight() - 1);
+        int color = image.getPixel(x, y);
         if (((color >>> 24) & 0xFF) == 0) {
             return fallbackColor;
         }
         if (tintIndex >= 0) {
-            color = multiplyRgb(color, client.getBlockColors().getColor(state, chunk.getWorld(), pos, tintIndex));
+            color = multiplyRgb(color, client.getBlockColors().getColor(state, chunk.getLevel(), pos, tintIndex));
         }
         return 0xFF000000 | (color & 0x00FFFFFF);
     }
 
     private static GpuTextureView blockAtlasTexture() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null) {
             return null;
         }
-        AbstractTexture texture = client.getTextureManager().getTexture(SpriteAtlasTexture.BLOCK_ATLAS_TEXTURE);
-        return texture == null ? null : texture.getGlTextureView();
+        AbstractTexture texture = client.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS);
+        return texture == null ? null : texture.getTextureView();
     }
 
-    private static void applyTileUv(Sprite sprite, Sample a, Sample b, Sample c, Sample d,
+    private static void applyTileUv(TextureAtlasSprite sprite, Sample a, Sample b, Sample c, Sample d,
                                     int seedX, int seedZ, int tilesX, int tilesZ) {
         if (sprite == null) {
             applyFallbackUv(a, b, c, d);
             return;
         }
-        float minU = sprite.getMinU();
-        float maxU = sprite.getMaxU();
-        float minV = sprite.getMinV();
-        float maxV = sprite.getMaxV();
-        float u0 = MathHelper.lerp(Math.floorMod(seedX, Math.max(1, tilesX)) / (float) Math.max(1, tilesX), minU, maxU);
-        float u1 = MathHelper.lerp((Math.floorMod(seedX, Math.max(1, tilesX)) + 1) / (float) Math.max(1, tilesX), minU, maxU);
-        float v0 = MathHelper.lerp(Math.floorMod(seedZ, Math.max(1, tilesZ)) / (float) Math.max(1, tilesZ), minV, maxV);
-        float v1 = MathHelper.lerp((Math.floorMod(seedZ, Math.max(1, tilesZ)) + 1) / (float) Math.max(1, tilesZ), minV, maxV);
+        float minU = sprite.getU0();
+        float maxU = sprite.getU1();
+        float minV = sprite.getV0();
+        float maxV = sprite.getV1();
+        float u0 = Mth.lerp(Math.floorMod(seedX, Math.max(1, tilesX)) / (float) Math.max(1, tilesX), minU, maxU);
+        float u1 = Mth.lerp((Math.floorMod(seedX, Math.max(1, tilesX)) + 1) / (float) Math.max(1, tilesX), minU, maxU);
+        float v0 = Mth.lerp(Math.floorMod(seedZ, Math.max(1, tilesZ)) / (float) Math.max(1, tilesZ), minV, maxV);
+        float v1 = Mth.lerp((Math.floorMod(seedZ, Math.max(1, tilesZ)) + 1) / (float) Math.max(1, tilesZ), minV, maxV);
         a.setUv(u0, v0);
         b.setUv(u1, v0);
         c.setUv(u1, v1);
@@ -797,38 +796,38 @@ public final class IndependentPortalRenderer {
     }
 
     private static int worldXFromFloat(float value) {
-        return MathHelper.floor(value);
+        return Mth.floor(value);
     }
 
     private static int worldZFromFloat(float value) {
-        return MathHelper.floor(value);
+        return Mth.floor(value);
     }
 
-    private static int mapColor(BlockState state, WorldChunk chunk, BlockPos pos) {
-        MapColor mapColor = state.getMapColor(chunk.getWorld(), pos);
-        return 0xFF000000 | (mapColor.getRenderColor(MapColor.Brightness.NORMAL) & 0x00FFFFFF);
+    private static int mapColor(BlockState state, LevelChunk chunk, BlockPos pos) {
+        MapColor mapColor = state.getMapColor(chunk.getLevel(), pos);
+        return 0xFF000000 | (mapColor.calculateARGBColor(MapColor.Brightness.NORMAL) & 0x00FFFFFF);
     }
 
     private static boolean shouldSkipState(BlockState state) {
         return state == null
                 || state.isAir()
-                || state.isOf(PortalItems.PORTAL_BLOCK)
+                || state.is(PortalItems.PORTAL_BLOCK)
                 || !state.getFluidState().isEmpty()
-                || state.getRenderType() == BlockRenderType.INVISIBLE;
+                || state.getRenderShape() == RenderShape.INVISIBLE;
     }
 
-    private static boolean isFaceVisible(WorldChunk chunk, BlockPos pos, Direction direction) {
-        BlockState neighbor = blockStateAt(chunk, pos.offset(direction));
+    private static boolean isFaceVisible(LevelChunk chunk, BlockPos pos, Direction direction) {
+        BlockState neighbor = blockStateAt(chunk, pos.relative(direction));
         if (shouldSkipState(neighbor)) {
             return true;
         }
-        return neighbor.getRenderType() != BlockRenderType.MODEL;
+        return neighbor.getRenderShape() != RenderShape.MODEL;
     }
 
-    private static BlockState blockStateAt(WorldChunk chunk, BlockPos pos) {
-        int chunkX = ChunkSectionPos.getSectionCoord(pos.getX());
-        int chunkZ = ChunkSectionPos.getSectionCoord(pos.getZ());
-        WorldChunk sampleChunk = chunk.getPos().equals(new ChunkPos(chunkX, chunkZ))
+    private static BlockState blockStateAt(LevelChunk chunk, BlockPos pos) {
+        int chunkX = SectionPos.blockToSectionCoord(pos.getX());
+        int chunkZ = SectionPos.blockToSectionCoord(pos.getZ());
+        LevelChunk sampleChunk = chunk.getPos().equals(new ChunkPos(chunkX, chunkZ))
                 ? chunk
                 : PortalRemoteChunkCache.getLoadedChunk(chunkX, chunkZ);
         return sampleChunk == null ? null : sampleChunk.getBlockState(pos);
@@ -845,7 +844,7 @@ public final class IndependentPortalRenderer {
         };
     }
 
-    private static ProjectedVertex project(float x, float y, float z, Vec3d cameraPos,
+    private static ProjectedVertex project(float x, float y, float z, Vec3 cameraPos,
                                            float yaw, float pitch, int radius) {
         if (activeAperture != null) {
             ProjectedVertex apertureProjected = projectThroughAperture(x, y, z, cameraPos, radius);
@@ -883,22 +882,22 @@ public final class IndependentPortalRenderer {
     }
 
     private static ProjectedVertex projectThroughAperture(float x, float y, float z,
-                                                          Vec3d cameraPos, int radius) {
+                                                          Vec3 cameraPos, int radius) {
         ApertureProjection aperture = activeAperture;
-        Vec3d point = new Vec3d(x, y, z);
-        Vec3d ray = point.subtract(cameraPos);
-        double denominator = ray.dotProduct(aperture.normal);
+        Vec3 point = new Vec3(x, y, z);
+        Vec3 ray = point.subtract(cameraPos);
+        double denominator = ray.dot(aperture.normal);
         if (Math.abs(denominator) < 1.0E-5D) {
             return null;
         }
-        double t = aperture.center.subtract(cameraPos).dotProduct(aperture.normal) / denominator;
+        double t = aperture.center.subtract(cameraPos).dot(aperture.normal) / denominator;
         if (t <= 0.0D || t >= 1.0D) {
             return null;
         }
-        Vec3d hit = cameraPos.add(ray.multiply(t));
-        Vec3d local = hit.subtract(aperture.center);
-        float screenX = (float) (0.5D + local.dotProduct(aperture.horizontal) / aperture.width);
-        float screenY = (float) (0.5D + local.dotProduct(aperture.vertical) / aperture.height);
+        Vec3 hit = cameraPos.add(ray.scale(t));
+        Vec3 local = hit.subtract(aperture.center);
+        float screenX = (float) (0.5D + local.dot(aperture.horizontal) / aperture.width);
+        float screenY = (float) (0.5D + local.dot(aperture.vertical) / aperture.height);
         if (screenX < -0.35F || screenX > 1.35F || screenY < -0.35F || screenY > 1.35F) {
             return null;
         }
@@ -927,7 +926,7 @@ public final class IndependentPortalRenderer {
         ) * 0.5F;
     }
 
-    private static void renderTerrainBand(SimpleFramebuffer targetFramebuffer, PortalHorizonCache.HorizonData data,
+    private static void renderTerrainBand(TextureTarget targetFramebuffer, PortalHorizonCache.HorizonData data,
                                           int fogColor, int groundColor, float horizonY) {
         if (!PortalViewConfig.INDEPENDENT_PORTAL_TERRAIN_BAND || data == null || data.sampleCount() <= 0) {
             return;
@@ -940,9 +939,9 @@ public final class IndependentPortalRenderer {
                 .createCommandEncoder()
                 .createRenderPass(
                         () -> "Monvhua independent portal terrain",
-                        targetFramebuffer.getColorAttachmentView(),
+                        targetFramebuffer.getColorTextureView(),
                         OptionalInt.empty(),
-                        targetFramebuffer.getDepthAttachmentView(),
+                        targetFramebuffer.getDepthTextureView(),
                         OptionalDouble.empty()
                 )) {
             pass.setPipeline(PortalRenderPipelines.horizon());
@@ -975,19 +974,19 @@ public final class IndependentPortalRenderer {
 
         int drawColumns = Math.min(columns, side);
         ByteBuffer vertices = ByteBuffer.allocateDirect(drawColumns * 6 * 16).order(ByteOrder.nativeOrder());
-        int centerZ = MathHelper.clamp(side / 2, 0, side - 1);
-        float minTop = MathHelper.clamp(horizonY - 0.10F, 0.06F, 0.92F);
-        float maxTop = MathHelper.clamp(horizonY + 0.12F, minTop + 0.01F, 0.96F);
+        int centerZ = Mth.clamp(side / 2, 0, side - 1);
+        float minTop = Mth.clamp(horizonY - 0.10F, 0.06F, 0.92F);
+        float maxTop = Mth.clamp(horizonY + 0.12F, minTop + 0.01F, 0.96F);
         int nearGround = mixColor(groundColor, fogColor, 0.35F);
         int farGround = mixColor(groundColor, fogColor, 0.70F);
 
         terrainVertexCount = 0;
         for (int column = 0; column < drawColumns; column++) {
-            int sampleX = MathHelper.clamp(Math.round(column * (side - 1) / (float) Math.max(1, drawColumns - 1)), 0, side - 1);
+            int sampleX = Mth.clamp(Math.round(column * (side - 1) / (float) Math.max(1, drawColumns - 1)), 0, side - 1);
             float left = column / (float) drawColumns;
             float right = (column + 1) / (float) drawColumns;
             float height = normalizedHeight(data, sampleX, centerZ);
-            float top = MathHelper.clamp(horizonY + (height - 0.5F) * 0.16F, minTop, maxTop);
+            float top = Mth.clamp(horizonY + (height - 0.5F) * 0.16F, minTop, maxTop);
             int columnColor = mixColor(data.colorAt(sampleX, centerZ), nearGround, 0.45F);
             putQuad(vertices, left, 0.0F, right, top, columnColor, farGround);
             terrainVertexCount += 6;
@@ -1001,14 +1000,14 @@ public final class IndependentPortalRenderer {
 
     private static float normalizedHeight(PortalHorizonCache.HorizonData data, int x, int z) {
         int span = Math.max(1, data.maxY() - data.minY());
-        return MathHelper.clamp((data.heightAt(x, z) - data.minY()) / (float) span, 0.0F, 1.0F);
+        return Mth.clamp((data.heightAt(x, z) - data.minY()) / (float) span, 0.0F, 1.0F);
     }
 
     private static float horizonY(PortalHorizonCache.HorizonData data, double cameraY, float pitch) {
         float cameraHeight = data == null ? 0.55F : data.normalizedCameraHeight(cameraY);
-        float pitchOffset = MathHelper.clamp(pitch / 90.0F, -1.0F, 1.0F) * 0.38F;
-        float heightOffset = MathHelper.clamp((cameraHeight - 0.55F) * 0.22F, -0.16F, 0.16F);
-        return MathHelper.clamp(0.50F + pitchOffset + heightOffset, 0.16F, 0.84F);
+        float pitchOffset = Mth.clamp(pitch / 90.0F, -1.0F, 1.0F) * 0.38F;
+        float heightOffset = Mth.clamp((cameraHeight - 0.55F) * 0.22F, -0.16F, 0.16F);
+        return Mth.clamp(0.50F + pitchOffset + heightOffset, 0.16F, 0.84F);
     }
 
     private static int softenGroundColor(int groundColor, int fogColor) {
@@ -1026,7 +1025,7 @@ public final class IndependentPortalRenderer {
     }
 
     private static int mix(int from, int to, float amount) {
-        return MathHelper.clamp(Math.round(from + (to - from) * amount), 0, 255);
+        return Mth.clamp(Math.round(from + (to - from) * amount), 0, 255);
     }
 
     private static int multiplyRgb(int color, int tint) {
@@ -1038,14 +1037,14 @@ public final class IndependentPortalRenderer {
     }
 
     private static int shadeColor(int color, float shade) {
-        int r = MathHelper.clamp(Math.round(((color >> 16) & 0xFF) * shade), 0, 255);
-        int g = MathHelper.clamp(Math.round(((color >> 8) & 0xFF) * shade), 0, 255);
-        int b = MathHelper.clamp(Math.round((color & 0xFF) * shade), 0, 255);
+        int r = Mth.clamp(Math.round(((color >> 16) & 0xFF) * shade), 0, 255);
+        int g = Mth.clamp(Math.round(((color >> 8) & 0xFF) * shade), 0, 255);
+        int b = Mth.clamp(Math.round((color & 0xFF) * shade), 0, 255);
         return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
     private static float textureNoise(float x, float z) {
-        long hash = MathHelper.hashCode(MathHelper.floor(x), 0, MathHelper.floor(z));
+        long hash = Mth.getSeed(Mth.floor(x), 0, Mth.floor(z));
         return 0.88F + ((hash & 15L) / 15.0F) * 0.20F;
     }
 
@@ -1068,8 +1067,8 @@ public final class IndependentPortalRenderer {
         }
 
         float horizon = quantizedHorizon / 4096.0F;
-        float blendTop = MathHelper.clamp(horizon - 0.08F, 0.0F, 1.0F);
-        float blendBottom = MathHelper.clamp(horizon + 0.12F, 0.0F, 1.0F);
+        float blendTop = Mth.clamp(horizon - 0.08F, 0.0F, 1.0F);
+        float blendBottom = Mth.clamp(horizon + 0.12F, 0.0F, 1.0F);
 
         if (data == null || data.sampleCount() <= 0 || data.side() <= 1
                 || PortalViewConfig.INDEPENDENT_PORTAL_CHUNK_MESH) {
@@ -1086,7 +1085,7 @@ public final class IndependentPortalRenderer {
         }
 
         int side = data.side();
-        int columns = MathHelper.clamp(Math.min(side, PortalViewConfig.INDEPENDENT_PORTAL_TERRAIN_COLUMNS), 8, 64);
+        int columns = Mth.clamp(Math.min(side, PortalViewConfig.INDEPENDENT_PORTAL_TERRAIN_COLUMNS), 8, 64);
         int rows = 24;
         ByteBuffer vertices = ByteBuffer.allocateDirect(columns * rows * 6 * 16).order(ByteOrder.nativeOrder());
         for (int row = 0; row < rows; row++) {
@@ -1116,7 +1115,7 @@ public final class IndependentPortalRenderer {
                                              float screenY, float horizonY, float yaw,
                                              int skyColor, int fogColor, int groundColor) {
         int side = data.side();
-        int center = MathHelper.clamp(side / 2, 0, side - 1);
+        int center = Mth.clamp(side / 2, 0, side - 1);
         float horizontalAngle = (columnT - 0.5F) * 70.0F / activeAspect;
         double radians = Math.toRadians(yaw + horizontalAngle);
         double forwardX = -Math.sin(radians);
@@ -1124,36 +1123,36 @@ public final class IndependentPortalRenderer {
         int sampleX;
         int sampleZ;
         if (screenY <= horizonY) {
-            float groundT = MathHelper.clamp(screenY / Math.max(0.01F, horizonY), 0.0F, 1.0F);
-            float distance = MathHelper.lerp(groundT, 1.0F, Math.max(1.0F, data.gridRadius()));
-            sampleX = MathHelper.clamp(center + Math.round((float) (forwardX * distance)), 0, side - 1);
-            sampleZ = MathHelper.clamp(center + Math.round((float) (forwardZ * distance)), 0, side - 1);
+            float groundT = Mth.clamp(screenY / Math.max(0.01F, horizonY), 0.0F, 1.0F);
+            float distance = Mth.lerp(groundT, 1.0F, Math.max(1.0F, data.gridRadius()));
+            sampleX = Mth.clamp(center + Math.round((float) (forwardX * distance)), 0, side - 1);
+            sampleZ = Mth.clamp(center + Math.round((float) (forwardZ * distance)), 0, side - 1);
         } else {
             float distance = Math.max(1.0F, data.gridRadius());
-            sampleX = MathHelper.clamp(center + Math.round((float) (forwardX * distance)), 0, side - 1);
-            sampleZ = MathHelper.clamp(center + Math.round((float) (forwardZ * distance)), 0, side - 1);
+            sampleX = Mth.clamp(center + Math.round((float) (forwardX * distance)), 0, side - 1);
+            sampleZ = Mth.clamp(center + Math.round((float) (forwardZ * distance)), 0, side - 1);
         }
 
         int mappedColor = data.colorAt(sampleX, sampleZ);
         if (screenY <= horizonY) {
-            float groundT = MathHelper.clamp(screenY / Math.max(0.01F, horizonY), 0.0F, 1.0F);
+            float groundT = Mth.clamp(screenY / Math.max(0.01F, horizonY), 0.0F, 1.0F);
             int grounded = mixColor(mappedColor, groundColor, 0.10F);
             return mixColor(grounded, fogColor, (1.0F - groundT) * 0.18F + groundT * 0.42F);
         }
 
-        float skyT = MathHelper.clamp((screenY - horizonY) / Math.max(0.01F, 1.0F - horizonY), 0.0F, 1.0F);
+        float skyT = Mth.clamp((screenY - horizonY) / Math.max(0.01F, 1.0F - horizonY), 0.0F, 1.0F);
         int horizonColor = mixColor(mappedColor, fogColor, 0.55F + skyT * 0.20F);
         return mixColor(horizonColor, skyColor, 0.20F + skyT * 0.45F);
     }
 
-    private static int quadVertexColor(MinecraftClient client, WorldChunk chunk, BlockState state,
+    private static int quadVertexColor(Minecraft client, LevelChunk chunk, BlockState state,
                                        BlockPos pos, int tintIndex) {
         if (client == null || tintIndex < 0) {
             return 0xFFFFFFFF;
         }
         try {
             return 0xFF000000 | (client.getBlockColors()
-                    .getColor(state, chunk.getWorld(), pos, tintIndex) & 0x00FFFFFF);
+                    .getColor(state, chunk.getLevel(), pos, tintIndex) & 0x00FFFFFF);
         } catch (RuntimeException ignored) {
             return 0xFFFFFFFF;
         }
@@ -1258,7 +1257,7 @@ public final class IndependentPortalRenderer {
     private record QuadVertex(float x, float y, float z, float u, float v) {
     }
 
-    private record BlockSample(BlockState state, BlockPos pos, Sprite sprite, int color) {
+    private record BlockSample(BlockState state, BlockPos pos, TextureAtlasSprite sprite, int color) {
     }
 
     private record TexturedVertex(ProjectedVertex projected, float u, float v) {
@@ -1268,8 +1267,8 @@ public final class IndependentPortalRenderer {
                         TexturedVertex d, int color, float depth) {
     }
 
-    private record ApertureProjection(Vec3d center, Vec3d horizontal, Vec3d vertical,
-                                      Vec3d normal, double width, double height) {
+    private record ApertureProjection(Vec3 center, Vec3 horizontal, Vec3 vertical,
+                                      Vec3 normal, double width, double height) {
         private static ApertureProjection from(PortalBlockEntity portal) {
             if (portal == null) {
                 return null;

@@ -1,16 +1,16 @@
 package com.kuilunfuzhe.monvhua.mixin;
 
-import net.minecraft.client.render.entity.PlayerEntityRenderer;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.util.math.MatrixStack;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.renderer.entity.player.PlayerRenderer;
+import net.minecraft.client.renderer.entity.state.PlayerRenderState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
-@Mixin(PlayerEntityRenderer.class)
+@Mixin(PlayerRenderer.class)
 public interface PlayerEntityRendererInvoker {
-    @Invoker("setupTransforms")
-    void monvhua$setupTransforms(PlayerEntityRenderState state, MatrixStack matrices, float bodyYaw, float baseHeight);
+    @Invoker("setupRotations")
+    void monvhua$setupTransforms(PlayerRenderState state, PoseStack matrices, float bodyYaw, float baseHeight);
 
     @Invoker("scale")
-    void monvhua$scale(PlayerEntityRenderState state, MatrixStack matrices);
+    void monvhua$scale(PlayerRenderState state, PoseStack matrices);
 }

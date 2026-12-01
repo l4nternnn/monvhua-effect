@@ -1,8 +1,8 @@
 package com.kuilunfuzhe.monvhua.features.forensics.cards;
 
 import net.fabricmc.fabric.api.client.networking.v1.*;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.text.Text;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import java.util.*;
 
 public final class ClueCardClient {
@@ -28,12 +28,12 @@ public final class ClueCardClient {
                 else if("craft".equals(packet.responseOp()))client.setScreen(new ClueCardWorkshopScreen(new ClueCardPersonalScreen(""),"",false));
                 else client.setScreen(new ClueCardPersonalScreen(packet.selected()));
             }
-            else if(client.currentScreen instanceof ClueCardScreen screen)screen.receive(packet);
-            else if(client.currentScreen instanceof ClueCardPersonalScreen screen)screen.receive(packet);
-            else if(client.currentScreen instanceof ClueCardWorkshopScreen screen)screen.receive(packet);
-            else if(client.currentScreen instanceof ClueCardItemWorkshopScreen screen)screen.receive(packet);
-            else if(client.currentScreen instanceof ClueCardEditorScreen editor)editor.receive(packet);
-            if(!packet.notice().isEmpty()&&client.player!=null)client.player.sendMessage(Text.literal(packet.notice()),false);
+            else if(client.screen instanceof ClueCardScreen screen)screen.receive(packet);
+            else if(client.screen instanceof ClueCardPersonalScreen screen)screen.receive(packet);
+            else if(client.screen instanceof ClueCardWorkshopScreen screen)screen.receive(packet);
+            else if(client.screen instanceof ClueCardItemWorkshopScreen screen)screen.receive(packet);
+            else if(client.screen instanceof ClueCardEditorScreen editor)editor.receive(packet);
+            if(!packet.notice().isEmpty()&&client.player!=null)client.player.displayClientMessage(Component.literal(packet.notice()),false);
         }));
     }
     static String eventText(ClueCardStore.Summary card){return (card.preciseTime()==null||card.preciseTime().isEmpty()?"":card.preciseTime()+"\n")+card.fields().event();}
@@ -42,7 +42,7 @@ public final class ClueCardClient {
         if(ClientPlayNetworking.canSend(ClueCardPackets.Request.ID))ClientPlayNetworking.send(new ClueCardPackets.Request(op,id,other,revision,fields));
     }
     static void request(String op,String id){request(op,id,"",0,null);}
-    static void open(){request("list","");MinecraftClient.getInstance().setScreen(new ClueCardPersonalScreen(""));}
-    static void openBoard(){request("list","");MinecraftClient.getInstance().setScreen(new ClueCardScreen());}
-    static void openBoard(String selected){request("list","");MinecraftClient.getInstance().setScreen(new ClueCardScreen(selected));}
+    static void open(){request("list","");Minecraft.getInstance().setScreen(new ClueCardPersonalScreen(""));}
+    static void openBoard(){request("list","");Minecraft.getInstance().setScreen(new ClueCardScreen());}
+    static void openBoard(String selected){request("list","");Minecraft.getInstance().setScreen(new ClueCardScreen(selected));}
 }

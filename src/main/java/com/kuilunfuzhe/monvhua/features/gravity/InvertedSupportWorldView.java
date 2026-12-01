@@ -1,40 +1,39 @@
 package com.kuilunfuzhe.monvhua.features.gravity;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.registry.DynamicRegistryManager;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.resource.featuretoggle.FeatureSet;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.Heightmap;
-import net.minecraft.world.WorldView;
-import net.minecraft.world.biome.Biome;
-import net.minecraft.world.biome.ColorResolver;
-import net.minecraft.world.biome.source.BiomeAccess;
-import net.minecraft.world.border.WorldBorder;
-import net.minecraft.world.chunk.Chunk;
-import net.minecraft.world.chunk.ChunkStatus;
-import net.minecraft.world.chunk.light.LightingProvider;
-import net.minecraft.world.dimension.DimensionType;
-
 import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.flag.FeatureFlagSet;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ColorResolver;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.BiomeManager;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.border.WorldBorder;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.lighting.LevelLightEngine;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
-public final class InvertedSupportWorldView implements WorldView {
-    private final WorldView delegate;
+public final class InvertedSupportWorldView implements LevelReader {
+    private final LevelReader delegate;
     private final BlockPos anchor;
 
-    public InvertedSupportWorldView(WorldView delegate, BlockPos anchor) {
+    public InvertedSupportWorldView(LevelReader delegate, BlockPos anchor) {
         this.delegate = delegate;
-        this.anchor = anchor.toImmutable();
+        this.anchor = anchor.immutable();
     }
 
-    public static Direction flipDirection(BlockView world, Direction direction) {
+    public static Direction flipDirection(BlockGetter world, Direction direction) {
         if (world instanceof InvertedSupportWorldView && direction.getAxis() == Direction.Axis.Y) {
             return direction.getOpposite();
         }
@@ -46,7 +45,7 @@ public final class InvertedSupportWorldView implements WorldView {
     }
 
     public static BlockPos offsetFromFlippedSurface(BlockPos pos, Direction direction) {
-        return pos.offset(flipVertical(direction));
+        return pos.relative(flipVertical(direction));
     }
 
     private BlockPos mirror(BlockPos pos) {
@@ -75,23 +74,23 @@ public final class InvertedSupportWorldView implements WorldView {
     }
 
     @Override
-    public int getBottomY() {
-        return delegate.getBottomY();
+    public int getMinY() {
+        return delegate.getMinY();
     }
 
     @Override
-    public float getBrightness(Direction direction, boolean shaded) {
-        return delegate.getBrightness(flipDirection(this, direction), shaded);
+    public float getShade(Direction direction, boolean shaded) {
+        return delegate.getShade(flipDirection(this, direction), shaded);
     }
 
     @Override
-    public LightingProvider getLightingProvider() {
-        return delegate.getLightingProvider();
+    public LevelLightEngine getLightEngine() {
+        return delegate.getLightEngine();
     }
 
     @Override
-    public int getColor(BlockPos pos, ColorResolver colorResolver) {
-        return delegate.getColor(mirror(pos), colorResolver);
+    public int getBlockTint(BlockPos pos, ColorResolver colorResolver) {
+        return delegate.getBlockTint(mirror(pos), colorResolver);
     }
 
     @Override
@@ -100,48 +99,48 @@ public final class InvertedSupportWorldView implements WorldView {
     }
 
     @Override
-    public BlockView getChunkAsView(int chunkX, int chunkZ) {
-        return delegate.getChunkAsView(chunkX, chunkZ);
+    public BlockGetter getChunkForCollisions(int chunkX, int chunkZ) {
+        return delegate.getChunkForCollisions(chunkX, chunkZ);
     }
 
     @Override
-    public List<VoxelShape> getEntityCollisions(Entity entity, Box box) {
+    public List<VoxelShape> getEntityCollisions(Entity entity, AABB box) {
         return delegate.getEntityCollisions(entity, box);
     }
 
     @Override
-    public Chunk getChunk(int chunkX, int chunkZ, ChunkStatus leastStatus, boolean create) {
+    public ChunkAccess getChunk(int chunkX, int chunkZ, ChunkStatus leastStatus, boolean create) {
         return delegate.getChunk(chunkX, chunkZ, leastStatus, create);
     }
 
     @Override
-    public boolean isChunkLoaded(int chunkX, int chunkZ) {
-        return delegate.isChunkLoaded(chunkX, chunkZ);
+    public boolean hasChunk(int chunkX, int chunkZ) {
+        return delegate.hasChunk(chunkX, chunkZ);
     }
 
     @Override
-    public int getTopY(Heightmap.Type heightmap, int x, int z) {
-        return delegate.getTopY(heightmap, x, z);
+    public int getHeight(Heightmap.Types heightmap, int x, int z) {
+        return delegate.getHeight(heightmap, x, z);
     }
 
     @Override
-    public int getAmbientDarkness() {
-        return delegate.getAmbientDarkness();
+    public int getSkyDarken() {
+        return delegate.getSkyDarken();
     }
 
     @Override
-    public BiomeAccess getBiomeAccess() {
-        return delegate.getBiomeAccess();
+    public BiomeManager getBiomeManager() {
+        return delegate.getBiomeManager();
     }
 
     @Override
-    public RegistryEntry<Biome> getGeneratorStoredBiome(int biomeX, int biomeY, int biomeZ) {
-        return delegate.getGeneratorStoredBiome(biomeX, biomeY, biomeZ);
+    public Holder<Biome> getUncachedNoiseBiome(int biomeX, int biomeY, int biomeZ) {
+        return delegate.getUncachedNoiseBiome(biomeX, biomeY, biomeZ);
     }
 
     @Override
-    public boolean isClient() {
-        return delegate.isClient();
+    public boolean isClientSide() {
+        return delegate.isClientSide();
     }
 
     @Override
@@ -150,17 +149,17 @@ public final class InvertedSupportWorldView implements WorldView {
     }
 
     @Override
-    public DimensionType getDimension() {
-        return delegate.getDimension();
+    public DimensionType dimensionType() {
+        return delegate.dimensionType();
     }
 
     @Override
-    public DynamicRegistryManager getRegistryManager() {
-        return delegate.getRegistryManager();
+    public RegistryAccess registryAccess() {
+        return delegate.registryAccess();
     }
 
     @Override
-    public FeatureSet getEnabledFeatures() {
-        return delegate.getEnabledFeatures();
+    public FeatureFlagSet enabledFeatures() {
+        return delegate.enabledFeatures();
     }
 }

@@ -26,9 +26,9 @@ import com.kuilunfuzhe.monvhua.renderer.body.torso.TorsoBlockEntityRenderer;
 import com.kuilunfuzhe.monvhua.renderer.body.torso.TorsoSpecialModelRenderer;
 import com.kuilunfuzhe.monvhua.renderer.body_skeletal.SkeletalBodyPartGeoRenderer;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityModelLayerRegistry;
-import net.minecraft.client.render.block.entity.BlockEntityRendererFactories;
-import net.minecraft.client.render.item.model.special.SpecialModelTypes;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
+import net.minecraft.client.renderer.special.SpecialModelRenderers;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 身体部件方块模型注册中心。
@@ -44,21 +44,21 @@ public class BodyBlockModelRegister {
         EntityModelLayerRegistry.registerModelLayer(ModModelLayers.COMBINED_BODY_SLIM, CombinedBodyModelData::getSlimTexturedModelData);
 
         EntityModelLayerRegistry.registerModelLayer(ModModelLayers.TORSO, TorsoModel::getTexturedModelData);
-        BlockEntityRendererFactories.register(
+        BlockEntityRenderers.register(
                 ModBlockEntities.TORSO_BLOCK_ENTITY,
                 TorsoBlockEntityRenderer::new
         );
 
         // Left arm
         EntityModelLayerRegistry.registerModelLayer(ModModelLayers.LEFT_ARM, LeftArmModel::getTexturedModelData);
-        BlockEntityRendererFactories.register(
+        BlockEntityRenderers.register(
                 ModBlockEntities.LEFT_ARM_BLOCK_ENTITY,
                 LeftArmBlockEntityRenderer::new
         );
 
         // Right arm
         EntityModelLayerRegistry.registerModelLayer(ModModelLayers.RIGHT_ARM, RightArmModel::getTexturedModelData);
-        BlockEntityRendererFactories.register(
+        BlockEntityRenderers.register(
                 ModBlockEntities.RIGHT_ARM_BLOCK_ENTITY,
                 RightArmBlockEntityRenderer::new
         );
@@ -69,57 +69,57 @@ public class BodyBlockModelRegister {
 
         // Left leg
         EntityModelLayerRegistry.registerModelLayer(ModModelLayers.LEFT_LEG, LeftLegModel::getTexturedModelData);
-        BlockEntityRendererFactories.register(
+        BlockEntityRenderers.register(
                 ModBlockEntities.LEFT_LEG_BLOCK_ENTITY,
                 LeftLegBlockEntityRenderer::new
         );
 
         // Right leg
         EntityModelLayerRegistry.registerModelLayer(ModModelLayers.RIGHT_LEG, RightLegModel::getTexturedModelData);
-        BlockEntityRendererFactories.register(
+        BlockEntityRenderers.register(
                 ModBlockEntities.RIGHT_LEG_BLOCK_ENTITY,
                 RightLegBlockEntityRenderer::new
         );
 
         // Head
         EntityModelLayerRegistry.registerModelLayer(ModModelLayers.HEAD, HeadModel::getTexturedModelData);
-        BlockEntityRendererFactories.register(
+        BlockEntityRenderers.register(
                 ModBlockEntities.HEAD_BLOCK_ENTITY,
                 HeadBlockEntityRenderer::new
         );
 
-        BlockEntityRendererFactories.register(
+        BlockEntityRenderers.register(
                 ModBlockEntities.SKELETAL_TORSO_BLOCK_ENTITY,
                 ctx -> new SkeletalBodyPartGeoRenderer<>()
         );
-        BlockEntityRendererFactories.register(
+        BlockEntityRenderers.register(
                 ModBlockEntities.SKELETAL_HEAD_BLOCK_ENTITY,
                 ctx -> new SkeletalBodyPartGeoRenderer<>()
         );
-        BlockEntityRendererFactories.register(
+        BlockEntityRenderers.register(
                 ModBlockEntities.SKELETAL_LEFT_ARM_BLOCK_ENTITY,
                 ctx -> new SkeletalBodyPartGeoRenderer<>()
         );
-        BlockEntityRendererFactories.register(
+        BlockEntityRenderers.register(
                 ModBlockEntities.SKELETAL_RIGHT_ARM_BLOCK_ENTITY,
                 ctx -> new SkeletalBodyPartGeoRenderer<>()
         );
-        BlockEntityRendererFactories.register(
+        BlockEntityRenderers.register(
                 ModBlockEntities.SKELETAL_LEFT_LEG_BLOCK_ENTITY,
                 ctx -> new SkeletalBodyPartGeoRenderer<>()
         );
-        BlockEntityRendererFactories.register(
+        BlockEntityRenderers.register(
                 ModBlockEntities.SKELETAL_RIGHT_LEG_BLOCK_ENTITY,
                 ctx -> new SkeletalBodyPartGeoRenderer<>()
         );
 
         // Item inventory/hand special renderers
-        SpecialModelTypes.ID_MAPPER.put(Identifier.of("monvhua", "torso"), TorsoSpecialModelRenderer.Unbaked.CODEC);
-        SpecialModelTypes.ID_MAPPER.put(Identifier.of("monvhua", "left_arm"), LeftArmSpecialModelRenderer.Unbaked.CODEC);
-        SpecialModelTypes.ID_MAPPER.put(Identifier.of("monvhua", "right_arm"), RightArmSpecialModelRenderer.Unbaked.CODEC);
-        SpecialModelTypes.ID_MAPPER.put(Identifier.of("monvhua", "left_leg"), LeftLegSpecialModelRenderer.Unbaked.CODEC);
-        SpecialModelTypes.ID_MAPPER.put(Identifier.of("monvhua", "right_leg"), RightLegSpecialModelRenderer.Unbaked.CODEC);
-        SpecialModelTypes.ID_MAPPER.put(Identifier.of("monvhua", "head"), HeadSpecialModelRenderer.Unbaked.CODEC);
-        SpecialModelTypes.ID_MAPPER.put(Identifier.of("monvhua", "combined_body"), CombinedBodySpecialModelRenderer.Unbaked.CODEC);
+        SpecialModelRenderers.ID_MAPPER.put(ResourceLocation.fromNamespaceAndPath("monvhua", "torso"), TorsoSpecialModelRenderer.Unbaked.CODEC);
+        SpecialModelRenderers.ID_MAPPER.put(ResourceLocation.fromNamespaceAndPath("monvhua", "left_arm"), LeftArmSpecialModelRenderer.Unbaked.CODEC);
+        SpecialModelRenderers.ID_MAPPER.put(ResourceLocation.fromNamespaceAndPath("monvhua", "right_arm"), RightArmSpecialModelRenderer.Unbaked.CODEC);
+        SpecialModelRenderers.ID_MAPPER.put(ResourceLocation.fromNamespaceAndPath("monvhua", "left_leg"), LeftLegSpecialModelRenderer.Unbaked.CODEC);
+        SpecialModelRenderers.ID_MAPPER.put(ResourceLocation.fromNamespaceAndPath("monvhua", "right_leg"), RightLegSpecialModelRenderer.Unbaked.CODEC);
+        SpecialModelRenderers.ID_MAPPER.put(ResourceLocation.fromNamespaceAndPath("monvhua", "head"), HeadSpecialModelRenderer.Unbaked.CODEC);
+        SpecialModelRenderers.ID_MAPPER.put(ResourceLocation.fromNamespaceAndPath("monvhua", "combined_body"), CombinedBodySpecialModelRenderer.Unbaked.CODEC);
     }
 }

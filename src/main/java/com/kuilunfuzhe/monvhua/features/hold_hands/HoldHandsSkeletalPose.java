@@ -1,11 +1,10 @@
 package com.kuilunfuzhe.monvhua.features.hold_hands;
 
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtList;
-
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 
 public final class HoldHandsSkeletalPose {
     public static final String BODY_POSE_MODE = "true_skeletal";
@@ -82,20 +81,20 @@ public final class HoldHandsSkeletalPose {
         return rotations;
     }
 
-    public static NbtCompound createDefaultArmCustomData(String localSkin, HandSide side, boolean slim) {
-        NbtCompound customData = createBaseCustomData(localSkin, slim);
+    public static CompoundTag createDefaultArmCustomData(String localSkin, HandSide side, boolean slim) {
+        CompoundTag customData = createBaseCustomData(localSkin, slim);
         customData.put("true_skeletal_bones", toNbtList(defaultPoseForHand(side)));
         return customData;
     }
 
-    public static NbtCompound createDefaultPairCustomData(String localSkin, boolean slim) {
-        NbtCompound customData = createBaseCustomData(localSkin, slim);
+    public static CompoundTag createDefaultPairCustomData(String localSkin, boolean slim) {
+        CompoundTag customData = createBaseCustomData(localSkin, slim);
         customData.put("true_skeletal_bones", toNbtList(DEFAULT_PAIR_POSE));
         return customData;
     }
 
-    public static NbtCompound createBaseCustomData(String localSkin, boolean slim) {
-        NbtCompound customData = new NbtCompound();
+    public static CompoundTag createBaseCustomData(String localSkin, boolean slim) {
+        CompoundTag customData = new CompoundTag();
         customData.putString("body_pose_mode", BODY_POSE_MODE);
         customData.putString("local_skin", localSkin == null ? "" : localSkin);
         customData.putString("arm_model", slim ? ARM_MODEL_SLIM : "default");
@@ -109,8 +108,8 @@ public final class HoldHandsSkeletalPose {
         return customData;
     }
 
-    public static NbtList toNbtList(List<BonePose> poses) {
-        NbtList list = new NbtList();
+    public static ListTag toNbtList(List<BonePose> poses) {
+        ListTag list = new ListTag();
         if (poses == null) {
             return list;
         }
@@ -145,8 +144,8 @@ public final class HoldHandsSkeletalPose {
             scale = scale <= 0.0F ? 1.0F : scale;
         }
 
-        public NbtCompound toNbt() {
-            NbtCompound bone = new NbtCompound();
+        public CompoundTag toNbt() {
+            CompoundTag bone = new CompoundTag();
             bone.putString("name", name);
             bone.putFloat("pitch", pitch);
             bone.putFloat("yaw", yaw);

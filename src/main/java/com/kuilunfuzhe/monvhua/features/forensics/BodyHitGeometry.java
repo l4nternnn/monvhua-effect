@@ -1,6 +1,6 @@
 package com.kuilunfuzhe.monvhua.features.forensics;
 
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.Direction;
 
 public final class BodyHitGeometry {
     private BodyHitGeometry() {}

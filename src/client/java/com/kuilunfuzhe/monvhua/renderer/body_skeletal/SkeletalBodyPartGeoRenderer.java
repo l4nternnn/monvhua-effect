@@ -1,7 +1,7 @@
 package com.kuilunfuzhe.monvhua.renderer.body_skeletal;
 
 import com.kuilunfuzhe.monvhua.features.block.body_skeletal.SkeletalBodyPartBlockEntity;
-import net.minecraft.client.util.math.MatrixStack;
+import com.mojang.blaze3d.vertex.PoseStack;
 import software.bernie.geckolib.cache.object.BakedGeoModel;
 import software.bernie.geckolib.renderer.GeoBlockRenderer;
 import software.bernie.geckolib.renderer.base.GeoRenderState;
@@ -20,7 +20,7 @@ public class SkeletalBodyPartGeoRenderer<T extends SkeletalBodyPartBlockEntity> 
     }
 
     @Override
-    public void adjustPositionForRender(GeoRenderState renderState, MatrixStack poseStack, BakedGeoModel model, boolean isReRender) {
+    public void adjustPositionForRender(GeoRenderState renderState, PoseStack poseStack, BakedGeoModel model, boolean isReRender) {
         super.adjustPositionForRender(renderState, poseStack, model, isReRender);
         if (!isReRender) {
             poseStack.translate(0.0D, -0.5D, 0.0D);

@@ -14,13 +14,13 @@ import com.kuilunfuzhe.monvhua.network.evil_eyes.EvilEyesPackets.RequestAnchorLi
 import com.kuilunfuzhe.monvhua.network.evil_eyes.EvilEyesPackets.SelectView;
 import com.kuilunfuzhe.monvhua.network.evil_eyes.EvilEyesPackets.UnmarkEntityC2S;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import org.joml.Matrix3x2fStack;
 import org.lwjgl.glfw.GLFW;
 
@@ -32,8 +32,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class Evil_eyesScreen extends Screen {
     private static final int REFRESH_INTERVAL_TICKS = 40;
-    private static final Identifier MAIN_BACKGROUND = Identifier.of("monvhua", "textures/gui/clairvoyance_gui/main_background.png");
-    private static final Identifier VIEW_PART_BACKGROUND = Identifier.of("monvhua", "textures/gui/clairvoyance_gui/view_part.png");
+    private static final ResourceLocation MAIN_BACKGROUND = ResourceLocation.fromNamespaceAndPath("monvhua", "textures/gui/clairvoyance_gui/main_background.png");
+    private static final ResourceLocation VIEW_PART_BACKGROUND = ResourceLocation.fromNamespaceAndPath("monvhua", "textures/gui/clairvoyance_gui/view_part.png");
     private static final int MAIN_TEXTURE_WIDTH = 2564;
     private static final int MAIN_TEXTURE_HEIGHT = 1441;
     private static final int VIEW_PART_TEXTURE_WIDTH = 2560;
@@ -126,7 +126,7 @@ public class Evil_eyesScreen extends Screen {
     private int cooldownScrollbarDragOffset;
 
     public Evil_eyesScreen() {
-        super(Text.empty());
+        super(Component.empty());
     }
 
     public static void updateMarkedList(Map<UUID, Long> marks) {
@@ -146,8 +146,8 @@ public class Evil_eyesScreen extends Screen {
     }
 
     private static void refreshCurrentScreen() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.currentScreen instanceof Evil_eyesScreen screen) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.screen instanceof Evil_eyesScreen screen) {
             screen.refreshEntityRows();
         }
     }
@@ -155,8 +155,8 @@ public class Evil_eyesScreen extends Screen {
     @Override
     protected void init() {
         super.init();
-        int sw = client.getWindow().getScaledWidth();
-        int sh = client.getWindow().getScaledHeight();
+        int sw = minecraft.getWindow().getGuiScaledWidth();
+        int sh = minecraft.getWindow().getGuiScaledHeight();
 
         int panelWidth = Math.min(sw - 24, Math.max(480, (int) (sw * 0.72F)));
         int panelHeight = Math.min(sh - 24, Math.max(240, panelWidth / 2));
@@ -191,7 +191,7 @@ public class Evil_eyesScreen extends Screen {
     }
 
     private void requestAnchorList() {
-        if (client != null && client.player != null && client.getNetworkHandler() != null) {
+        if (minecraft != null && minecraft.player != null && minecraft.getConnection() != null) {
             ClientPlayNetworking.send(new RequestAnchorListC2S());
         }
     }
@@ -199,16 +199,16 @@ public class Evil_eyesScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
-        if (client == null || client.world == null) {
+        if (minecraft == null || minecraft.level == null) {
             return;
         }
         syncUiState(false);
-        long now = client.world.getTime();
+        long now = minecraft.level.getGameTime();
         if (now < nextAutoRefreshTick) {
             return;
         }
         nextAutoRefreshTick = now + REFRESH_INTERVAL_TICKS;
-        if (Evil_EyesClient.pruneLocalMarkedEntities(client)) {
+        if (Evil_EyesClient.pruneLocalMarkedEntities(minecraft)) {
             updateMarkedList(Evil_EyesClient.localMarkedEntities);
         } else {
             refreshEntityRows();
@@ -216,7 +216,7 @@ public class Evil_eyesScreen extends Screen {
     }
 
     private void syncUiState(boolean force) {
-        if (client == null || client.player == null || client.getNetworkHandler() == null) {
+        if (minecraft == null || minecraft.player == null || minecraft.getConnection() == null) {
             return;
         }
         boolean open = true;
@@ -238,7 +238,7 @@ public class Evil_eyesScreen extends Screen {
     }
 
     private void sendClosedUiState() {
-        if (client != null && client.player != null && client.getNetworkHandler() != null) {
+        if (minecraft != null && minecraft.player != null && minecraft.getConnection() != null) {
             ClientPlayNetworking.send(new ClairvoyanceUiStateC2S(false, 0, false, false));
         }
         lastUiOpen = false;
@@ -277,8 +277,8 @@ public class Evil_eyesScreen extends Screen {
     }
 
     private DraggableResizableLayout.Bounds element(String id, LayoutDefault defaults, int minWidth, int minHeight) {
-        int sw = client.getWindow().getScaledWidth();
-        int sh = client.getWindow().getScaledHeight();
+        int sw = minecraft.getWindow().getGuiScaledWidth();
+        int sh = minecraft.getWindow().getGuiScaledHeight();
         return layout.element(
                 id,
                 Math.round(defaults.x() * sw),
@@ -331,7 +331,7 @@ public class Evil_eyesScreen extends Screen {
             if (remainingTicks <= 0) {
                 continue;
             }
-            DisplayName name = new DisplayName(Text.literal(entry.getValue().name()), entry.getValue().name());
+            DisplayName name = new DisplayName(Component.literal(entry.getValue().name()), entry.getValue().name());
             cooldownEntries.add(new CooldownRowData(entry.getKey(), name, remainingTicks));
         }
         cooldownEntries.sort((a, b) -> a.name.plain().compareToIgnoreCase(b.name.plain()));
@@ -374,7 +374,7 @@ public class Evil_eyesScreen extends Screen {
     }
 
     private void clampMarkedScrollOffset() {
-        markedScrollOffset = MathHelper.clamp(markedScrollOffset, 0, maxMarkedScrollOffset());
+        markedScrollOffset = Mth.clamp(markedScrollOffset, 0, maxMarkedScrollOffset());
     }
 
     private boolean hasMarkedScrollbar() {
@@ -399,7 +399,7 @@ public class Evil_eyesScreen extends Screen {
             return trackHeight;
         }
         int thumb = Math.round(trackHeight * (visibleMarkedRowCapacity() / (float) markedTotalRows));
-        return MathHelper.clamp(thumb, 16, trackHeight);
+        return Mth.clamp(thumb, 16, trackHeight);
     }
 
     private int markedScrollbarThumbY() {
@@ -428,7 +428,7 @@ public class Evil_eyesScreen extends Screen {
         int trackY = markedScrollbarTrackY();
         int travel = Math.max(1, markedScrollbarTrackHeight() - markedScrollbarThumbHeight());
         float progress = (float) ((mouseY - markedScrollbarDragOffset - trackY) / travel);
-        markedScrollOffset = MathHelper.clamp(Math.round(progress * maxOffset), 0, maxOffset);
+        markedScrollOffset = Mth.clamp(Math.round(progress * maxOffset), 0, maxOffset);
         refreshEntityRows();
     }
 
@@ -437,7 +437,7 @@ public class Evil_eyesScreen extends Screen {
     }
 
     private void clampCooldownScrollOffset() {
-        cooldownScrollOffset = MathHelper.clamp(cooldownScrollOffset, 0, maxCooldownScrollOffset());
+        cooldownScrollOffset = Mth.clamp(cooldownScrollOffset, 0, maxCooldownScrollOffset());
     }
 
     private boolean hasCooldownScrollbar() {
@@ -462,7 +462,7 @@ public class Evil_eyesScreen extends Screen {
             return trackHeight;
         }
         int thumb = Math.round(trackHeight * (visibleMarkedRowCapacity() / (float) cooldownTotalRows));
-        return MathHelper.clamp(thumb, 16, trackHeight);
+        return Mth.clamp(thumb, 16, trackHeight);
     }
 
     private int cooldownScrollbarThumbY() {
@@ -491,7 +491,7 @@ public class Evil_eyesScreen extends Screen {
         int trackY = cooldownScrollbarTrackY();
         int travel = Math.max(1, cooldownScrollbarTrackHeight() - cooldownScrollbarThumbHeight());
         float progress = (float) ((mouseY - cooldownScrollbarDragOffset - trackY) / travel);
-        cooldownScrollOffset = MathHelper.clamp(Math.round(progress * maxOffset), 0, maxOffset);
+        cooldownScrollOffset = Mth.clamp(Math.round(progress * maxOffset), 0, maxOffset);
         refreshEntityRows();
     }
 
@@ -510,7 +510,7 @@ public class Evil_eyesScreen extends Screen {
             if (y + rowHeight > bottom) {
                 return;
             }
-            DisplayName name = new DisplayName(Text.literal(entry.getValue().label()), entry.getValue().label());
+            DisplayName name = new DisplayName(Component.literal(entry.getValue().label()), entry.getValue().label());
             resourceRows.add(new ResourceRow(ResourceType.ANCHOR, entry.getKey(), name, resourceBounds.x + 6, y, rowWidth, rowHeight));
             y += rowHeight + rowGap;
         }
@@ -521,7 +521,7 @@ public class Evil_eyesScreen extends Screen {
             if (y + rowHeight > bottom) {
                 return;
             }
-            DisplayName name = new DisplayName(Text.literal(entry.getValue().label()), entry.getValue().label());
+            DisplayName name = new DisplayName(Component.literal(entry.getValue().label()), entry.getValue().label());
             resourceRows.add(new ResourceRow(ResourceType.SIGNED_ITEM, entry.getKey(), name, resourceBounds.x + 6, y, rowWidth, rowHeight));
             y += rowHeight + rowGap;
         }
@@ -536,7 +536,7 @@ public class Evil_eyesScreen extends Screen {
     }
 
     private long currentClientTick() {
-        return client != null && client.world != null ? client.world.getTime() : System.currentTimeMillis() / 50L;
+        return minecraft != null && minecraft.level != null ? minecraft.level.getGameTime() : System.currentTimeMillis() / 50L;
     }
 
     private DisplayName getEntityName(UUID uuid) {
@@ -546,17 +546,17 @@ public class Evil_eyesScreen extends Screen {
                     tag_pitch.coloredNameForTagOrName(cachedName.tag(), cachedName.name()),
                     tag_pitch.replaceTags(cachedName.name()));
         }
-        if (client != null && client.world != null) {
-            var entity = client.world.getEntity(uuid);
+        if (minecraft != null && minecraft.level != null) {
+            var entity = minecraft.level.getEntity(uuid);
             if (entity != null) {
                 return new DisplayName(tag_pitch.entityColoredName(entity), tag_pitch.entityDisplayName(entity));
             }
         }
-        return new DisplayName(Text.literal("Unknown"), "Unknown");
+        return new DisplayName(Component.literal("Unknown"), "Unknown");
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
         syncLayoutBounds();
         resourceBounds = resourceListBounds();
         drawHeader(context);
@@ -599,12 +599,12 @@ public class Evil_eyesScreen extends Screen {
         }
     }
 
-    private void drawHeader(DrawContext context) {
+    private void drawHeader(GuiGraphics context) {
         String count = "Clairvoyance  " + currentMarks.size() + " marks";
-        context.drawTextWithShadow(textRenderer, count, mainBounds.x + 16, mainBounds.y + 14, PALE_GOLD);
+        context.drawString(font, count, mainBounds.x + 16, mainBounds.y + 14, PALE_GOLD);
     }
 
-    private void drawUsageHint(DrawContext context) {
+    private void drawUsageHint(GuiGraphics context) {
         int x = mainBounds.x + 16;
         int energyY = mainBounds.y - 14;
         int y = energyY - 46;
@@ -619,23 +619,23 @@ public class Evil_eyesScreen extends Screen {
         String viewMode = Evil_EyesClient.isSingleSelectedMode()
                 ? "观看[单视角]: 右键使用千里眼打开，左键左下目标切换当前视角"
                 : "观看[六视角]: 右键使用千里眼打开，自动预览最多6个，右键小窗放大";
-        context.drawTextWithShadow(textRenderer, trimToWidth(markEntity, maxWidth), x, y, TEXT_MUTED);
-        context.drawTextWithShadow(textRenderer, trimToWidth(anchor, maxWidth), x, y + 10, TEXT_MUTED);
-        context.drawTextWithShadow(textRenderer, trimToWidth(markItem, maxWidth), x, y + 20, TEXT_MUTED);
-        context.drawTextWithShadow(textRenderer, trimToWidth(viewMode, maxWidth), x, y + 30, PALE_GOLD);
+        context.drawString(font, trimToWidth(markEntity, maxWidth), x, y, TEXT_MUTED);
+        context.drawString(font, trimToWidth(anchor, maxWidth), x, y + 10, TEXT_MUTED);
+        context.drawString(font, trimToWidth(markItem, maxWidth), x, y + 20, TEXT_MUTED);
+        context.drawString(font, trimToWidth(viewMode, maxWidth), x, y + 30, PALE_GOLD);
     }
 
     private String clairvoyanceActionKeyName() {
         if (KeyBindingHandler.markKey == null) {
             return "V";
         }
-        return KeyBindingHandler.markKey.getBoundKeyLocalizedText().getString();
+        return KeyBindingHandler.markKey.getTranslatedKeyMessage().getString();
     }
 
-    private void drawMarkedRows(DrawContext context, int mouseX, int mouseY) {
+    private void drawMarkedRows(GuiGraphics context, int mouseX, int mouseY) {
         if (markedRows.isEmpty()) {
-            context.drawTextWithShadow(textRenderer, "No marked targets", listBounds.x + 6, listBounds.y + 22, TEXT_MUTED);
-            context.drawTextWithShadow(textRenderer, "Marked targets will appear here", listBounds.x + 6, listBounds.y + 36, TEXT_MUTED);
+            context.drawString(font, "No marked targets", listBounds.x + 6, listBounds.y + 22, TEXT_MUTED);
+            context.drawString(font, "Marked targets will appear here", listBounds.x + 6, listBounds.y + 36, TEXT_MUTED);
         } else {
             for (MarkedRow row : markedRows) {
                 boolean hover = row.contains(mouseX, mouseY);
@@ -645,15 +645,15 @@ public class Evil_eyesScreen extends Screen {
                 drawRoundedPanel(context, row.x, row.y, row.width, row.height, 6, fill, border);
 
                 context.fill(row.x + 8, row.y + 9, row.x + 12, row.y + 13, selectedRow ? ARCANE_BLUE : ACCENT);
-                Text label = row.name.text();
-                if (textRenderer.getWidth(label) > row.width - 52) {
-                    label = Text.literal(trimToWidth(row.name.plain(), row.width - 52));
+                Component label = row.name.text();
+                if (font.width(label) > row.width - 52) {
+                    label = Component.literal(trimToWidth(row.name.plain(), row.width - 52));
                 }
-                context.drawTextWithShadow(textRenderer, label, row.x + 18, row.y + 7, selectedRow ? TEXT_MAIN : 0xFFE8D7C2);
+                context.drawString(font, label, row.x + 18, row.y + 7, selectedRow ? TEXT_MAIN : 0xFFE8D7C2);
 
                 boolean deleteHover = row.containsDelete(mouseX, mouseY);
                 drawRoundedPanel(context, row.deleteX(), row.y + 4, 16, 16, 5, deleteHover ? 0x66B91C1C : 0x334A3B2C, deleteHover ? DANGER : ACCENT);
-                context.drawCenteredTextWithShadow(textRenderer, "x", row.deleteX() + 8, row.y + 8, deleteHover ? DANGER : TEXT_MUTED);
+                context.drawCenteredString(font, "x", row.deleteX() + 8, row.y + 8, deleteHover ? DANGER : TEXT_MUTED);
             }
         }
         drawCooldownRows(context, mouseX, mouseY);
@@ -661,29 +661,29 @@ public class Evil_eyesScreen extends Screen {
         drawCooldownScrollbar(context);
     }
 
-    private void drawCooldownRows(DrawContext context, int mouseX, int mouseY) {
+    private void drawCooldownRows(GuiGraphics context, int mouseX, int mouseY) {
         int headerX = cooldownRows.isEmpty()
                 ? listBounds.x + Math.max(88, (int) (listBounds.width * 0.62F))
                 : cooldownRows.get(0).x;
-        context.drawTextWithShadow(textRenderer, "Deleted", headerX, listBounds.y + 8, TEXT_MUTED);
+        context.drawString(font, "Deleted", headerX, listBounds.y + 8, TEXT_MUTED);
         if (cooldownRows.isEmpty()) {
-            context.drawTextWithShadow(textRenderer, "No cooldown", headerX, listBounds.y + 22, TEXT_MUTED);
+            context.drawString(font, "No cooldown", headerX, listBounds.y + 22, TEXT_MUTED);
             return;
         }
         for (CooldownRow row : cooldownRows) {
             boolean hover = row.contains(mouseX, mouseY);
             drawRoundedPanel(context, row.x, row.y, row.width, row.height, 6, hover ? CARD_BG_HOVER : CARD_BG, hover ? AMETHYST : ACCENT_SOFT);
             int seconds = Math.max(1, (int) Math.ceil(row.remainingTicks / 20.0D));
-            Text label = Text.literal(trimToWidth(row.name.plain() + " " + seconds + "s", row.width - 52));
+            Component label = Component.literal(trimToWidth(row.name.plain() + " " + seconds + "s", row.width - 52));
             context.fill(row.x + 7, row.y + 9, row.x + 11, row.y + 13, DANGER);
-            context.drawTextWithShadow(textRenderer, label, row.x + 17, row.y + 7, 0xFFE8D7C2);
+            context.drawString(font, label, row.x + 17, row.y + 7, 0xFFE8D7C2);
             boolean deleteHover = row.containsDelete(mouseX, mouseY);
             drawRoundedPanel(context, row.deleteX(), row.y + 4, 16, 16, 5, deleteHover ? 0x66B91C1C : 0x334A3B2C, deleteHover ? DANGER : ACCENT);
-            context.drawCenteredTextWithShadow(textRenderer, "x", row.deleteX() + 8, row.y + 8, deleteHover ? DANGER : TEXT_MUTED);
+            context.drawCenteredString(font, "x", row.deleteX() + 8, row.y + 8, deleteHover ? DANGER : TEXT_MUTED);
         }
     }
 
-    private void drawMarkedScrollbar(DrawContext context) {
+    private void drawMarkedScrollbar(GuiGraphics context) {
         if (!hasMarkedScrollbar()) {
             return;
         }
@@ -696,7 +696,7 @@ public class Evil_eyesScreen extends Screen {
         context.fill(x + 1, thumbY, x + 4, thumbY + thumbHeight, draggingMarkedScrollbar ? AMETHYST : ACCENT);
     }
 
-    private void drawCooldownScrollbar(DrawContext context) {
+    private void drawCooldownScrollbar(GuiGraphics context) {
         if (!hasCooldownScrollbar()) {
             return;
         }
@@ -709,12 +709,12 @@ public class Evil_eyesScreen extends Screen {
         context.fill(x + 1, thumbY, x + 4, thumbY + thumbHeight, draggingCooldownScrollbar ? AMETHYST : ACCENT);
     }
 
-    private void drawResourceRows(DrawContext context, int mouseX, int mouseY) {
+    private void drawResourceRows(GuiGraphics context, int mouseX, int mouseY) {
         long now = System.currentTimeMillis();
         drawRoundedPanel(context, resourceBounds.x, resourceBounds.y, resourceBounds.width, resourceBounds.height, 7, 0x771E1530, ACCENT_SOFT);
-        context.drawTextWithShadow(textRenderer, "Anchors & Items", resourceBounds.x + 8, resourceBounds.y + 8, PALE_GOLD);
+        context.drawString(font, "Anchors & Items", resourceBounds.x + 8, resourceBounds.y + 8, PALE_GOLD);
         if (resourceRows.isEmpty()) {
-            context.drawTextWithShadow(textRenderer, "No anchors or items", resourceBounds.x + 8, resourceBounds.y + 28, TEXT_MUTED);
+            context.drawString(font, "No anchors or items", resourceBounds.x + 8, resourceBounds.y + 28, TEXT_MUTED);
             return;
         }
         for (ResourceRow row : resourceRows) {
@@ -726,22 +726,22 @@ public class Evil_eyesScreen extends Screen {
 
             int chip = row.type == ResourceType.ANCHOR ? PALE_GOLD : ARCANE_BLUE;
             context.fill(row.x + 7, row.y + 8, row.x + 11, row.y + 12, chip);
-            Text label = row.name.text();
+            Component label = row.name.text();
             int labelWidth = row.width - 54;
             if (pending) {
                 labelWidth -= 20;
             }
-            if (textRenderer.getWidth(label) > labelWidth) {
-                label = Text.literal(trimToWidth(row.name.plain(), labelWidth));
+            if (font.width(label) > labelWidth) {
+                label = Component.literal(trimToWidth(row.name.plain(), labelWidth));
             }
-            context.drawTextWithShadow(textRenderer, label, row.x + 17, row.y + 6, 0xFFE8D7C2);
+            context.drawString(font, label, row.x + 17, row.y + 6, 0xFFE8D7C2);
             if (pending) {
-                context.drawTextWithShadow(textRenderer, "again", row.deleteX() - 31, row.y + 6, DANGER);
+                context.drawString(font, "again", row.deleteX() - 31, row.y + 6, DANGER);
             }
 
             boolean deleteHover = row.containsDelete(mouseX, mouseY);
             drawRoundedPanel(context, row.deleteX(), row.y + 3, 16, 16, 5, deleteHover || pending ? 0x77B91C1C : 0x334A3B2C, DANGER);
-            context.drawCenteredTextWithShadow(textRenderer, "x", row.deleteX() + 8, row.y + 7, deleteHover || pending ? DANGER : TEXT_MUTED);
+            context.drawCenteredString(font, "x", row.deleteX() + 8, row.y + 7, deleteHover || pending ? DANGER : TEXT_MUTED);
         }
     }
 
@@ -752,18 +752,18 @@ public class Evil_eyesScreen extends Screen {
                 && now <= pendingDeleteUntil;
     }
 
-    private void renderPreviewSlot(DrawContext context, int slot, DraggableResizableLayout.Bounds bounds) {
+    private void renderPreviewSlot(GuiGraphics context, int slot, DraggableResizableLayout.Bounds bounds) {
         withRotation(context, bounds, () -> {
             ClairvoyanceViewportRenderer.renderPreviewRect(context, slot, bounds.x, bounds.y, bounds.width, bounds.height);
         });
     }
 
-    private void renderSinglePreview(DrawContext context) {
+    private void renderSinglePreview(GuiGraphics context) {
         DraggableResizableLayout.Bounds bounds = singlePreviewBounds();
         if (selectedMarkedEntityUuid == null) {
             drawRoundedPanel(context, bounds.x, bounds.y, bounds.width, bounds.height, 7, 0x661E1530, ACCENT_SOFT);
-            context.drawTextWithShadow(textRenderer, "Select a marked target", bounds.x + 14, bounds.y + 14, TEXT_MAIN);
-            context.drawTextWithShadow(textRenderer, "Single view follows the lower-left selection.", bounds.x + 14, bounds.y + 32, TEXT_MUTED);
+            context.drawString(font, "Select a marked target", bounds.x + 14, bounds.y + 14, TEXT_MAIN);
+            context.drawString(font, "Single view follows the lower-left selection.", bounds.x + 14, bounds.y + 32, TEXT_MUTED);
             return;
         }
         withRotation(context, bounds, () -> {
@@ -786,7 +786,7 @@ public class Evil_eyesScreen extends Screen {
             targetHeight = maxHeight;
             targetWidth = Math.max(80, Math.min(maxWidth, Math.round(targetHeight * aspect)));
         }
-        int y = MathHelper.clamp((height - targetHeight) / 2, 12, Math.max(12, height - targetHeight - 12));
+        int y = Mth.clamp((height - targetHeight) / 2, 12, Math.max(12, height - targetHeight - 12));
         return new DraggableResizableLayout.Bounds(x, y, targetWidth, targetHeight, base.rotationDegrees);
     }
 
@@ -842,12 +842,12 @@ public class Evil_eyesScreen extends Screen {
     }
 
     private static DraggableResizableLayout.Bounds lerpBounds(DraggableResizableLayout.Bounds from, DraggableResizableLayout.Bounds to, float progress) {
-        progress = MathHelper.clamp(progress, 0.0F, 1.0F);
-        int x = Math.round(MathHelper.lerp(progress, from.x, to.x));
-        int y = Math.round(MathHelper.lerp(progress, from.y, to.y));
-        int w = Math.round(MathHelper.lerp(progress, from.width, to.width));
-        int h = Math.round(MathHelper.lerp(progress, from.height, to.height));
-        float r = MathHelper.lerp(progress, from.rotationDegrees, to.rotationDegrees);
+        progress = Mth.clamp(progress, 0.0F, 1.0F);
+        int x = Math.round(Mth.lerpInt(progress, from.x, to.x));
+        int y = Math.round(Mth.lerpInt(progress, from.y, to.y));
+        int w = Math.round(Mth.lerpInt(progress, from.width, to.width));
+        int h = Math.round(Mth.lerpInt(progress, from.height, to.height));
+        float r = Mth.lerp(progress, from.rotationDegrees, to.rotationDegrees);
         return new DraggableResizableLayout.Bounds(x, y, w, h, r);
     }
 
@@ -855,21 +855,21 @@ public class Evil_eyesScreen extends Screen {
         return mouseX >= bounds.x && mouseX < bounds.x + bounds.width && mouseY >= bounds.y && mouseY < bounds.y + bounds.height;
     }
 
-    private void drawScaledTexture(DrawContext context, Identifier texture, int x, int y, int width, int height, int textureWidth, int textureHeight) {
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, texture, x, y, 0.0F, 0.0F,
+    private void drawScaledTexture(GuiGraphics context, ResourceLocation texture, int x, int y, int width, int height, int textureWidth, int textureHeight) {
+        context.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0.0F, 0.0F,
                 width, height, textureWidth, textureHeight, textureWidth, textureHeight);
     }
 
-    private void drawRotatedScaledTexture(DrawContext context, Identifier texture, DraggableResizableLayout.Bounds bounds, int textureWidth, int textureHeight) {
+    private void drawRotatedScaledTexture(GuiGraphics context, ResourceLocation texture, DraggableResizableLayout.Bounds bounds, int textureWidth, int textureHeight) {
         withRotation(context, bounds, () -> drawScaledTexture(context, texture, bounds.x, bounds.y, bounds.width, bounds.height, textureWidth, textureHeight));
     }
 
-    private void withRotation(DrawContext context, DraggableResizableLayout.Bounds bounds, Runnable renderAction) {
+    private void withRotation(GuiGraphics context, DraggableResizableLayout.Bounds bounds, Runnable renderAction) {
         if (Math.abs(bounds.rotationDegrees) < 0.001F) {
             renderAction.run();
             return;
         }
-        Matrix3x2fStack matrices = context.getMatrices();
+        Matrix3x2fStack matrices = context.pose();
         float centerX = bounds.x + bounds.width * 0.5F;
         float centerY = bounds.y + bounds.height * 0.5F;
         matrices.pushMatrix();
@@ -883,23 +883,23 @@ public class Evil_eyesScreen extends Screen {
         }
     }
 
-    private void drawHintPanel(DrawContext context) {
+    private void drawHintPanel(GuiGraphics context) {
         int h = Math.min(72, viewBounds.height);
         drawRoundedPanel(context, viewBounds.x, viewBounds.y, viewBounds.width, h, 7, 0x661E1530, ACCENT_SOFT);
-        context.drawTextWithShadow(textRenderer, "Click a marked target", viewBounds.x + 14, viewBounds.y + 14, TEXT_MAIN);
-        context.drawTextWithShadow(textRenderer, "Switch to that target's view.", viewBounds.x + 14, viewBounds.y + 32, TEXT_MUTED);
+        context.drawString(font, "Click a marked target", viewBounds.x + 14, viewBounds.y + 14, TEXT_MAIN);
+        context.drawString(font, "Switch to that target's view.", viewBounds.x + 14, viewBounds.y + 32, TEXT_MUTED);
     }
 
-    private void drawRoundedPanel(DrawContext context, int x, int y, int width, int height, int radius, int fill, int border) {
+    private void drawRoundedPanel(GuiGraphics context, int x, int y, int width, int height, int radius, int fill, int border) {
         if (width <= 0 || height <= 0) {
             return;
         }
-        radius = MathHelper.clamp(radius, 0, Math.min(width, height) / 2);
+        radius = Mth.clamp(radius, 0, Math.min(width, height) / 2);
         fillRounded(context, x, y, width, height, radius, border);
         fillRounded(context, x + 1, y + 1, width - 2, height - 2, Math.max(0, radius - 1), fill);
     }
 
-    private void fillRounded(DrawContext context, int x, int y, int width, int height, int radius, int color) {
+    private void fillRounded(GuiGraphics context, int x, int y, int width, int height, int radius, int color) {
         if (width <= 0 || height <= 0) {
             return;
         }
@@ -913,7 +913,7 @@ public class Evil_eyesScreen extends Screen {
         context.fill(x + cornerWidth, y, x + width - cornerWidth, y + height, color);
         context.fill(x, y + cornerHeight, x + width, y + height - cornerHeight, color);
         for (int i = 0; i < cornerHeight; i++) {
-            int inset = MathHelper.clamp((int) Math.ceil(cornerWidth - (i / CORNER_TAN)), 0, cornerWidth);
+            int inset = Mth.clamp((int) Math.ceil(cornerWidth - (i / CORNER_TAN)), 0, cornerWidth);
             int topY = y + i;
             int bottomY = y + height - i - 1;
             context.fill(x + inset, topY, x + width - inset, topY + 1, color);
@@ -922,12 +922,12 @@ public class Evil_eyesScreen extends Screen {
     }
 
     private String trimToWidth(String text, int maxWidth) {
-        if (textRenderer.getWidth(text) <= maxWidth) {
+        if (font.width(text) <= maxWidth) {
             return text;
         }
         String ellipsis = "...";
-        int target = Math.max(0, maxWidth - textRenderer.getWidth(ellipsis));
-        return textRenderer.trimToWidth(text, target) + ellipsis;
+        int target = Math.max(0, maxWidth - font.width(ellipsis));
+        return font.plainSubstrByWidth(text, target) + ellipsis;
     }
 
     @Override
@@ -968,12 +968,12 @@ public class Evil_eyesScreen extends Screen {
             int delta = verticalAmount > 0.0D ? -1 : 1;
             if (mouseX >= cooldownColumnX) {
                 if (hasCooldownScrollbar()) {
-                    cooldownScrollOffset = MathHelper.clamp(cooldownScrollOffset + delta, 0, maxCooldownScrollOffset());
+                    cooldownScrollOffset = Mth.clamp(cooldownScrollOffset + delta, 0, maxCooldownScrollOffset());
                     refreshEntityRows();
                     return true;
                 }
             } else if (hasMarkedScrollbar()) {
-                markedScrollOffset = MathHelper.clamp(markedScrollOffset + delta, 0, maxMarkedScrollOffset());
+                markedScrollOffset = Mth.clamp(markedScrollOffset + delta, 0, maxMarkedScrollOffset());
                 refreshEntityRows();
                 return true;
             }
@@ -1126,8 +1126,8 @@ public class Evil_eyesScreen extends Screen {
         }
         pendingDelete = key;
         pendingDeleteUntil = now + DELETE_CONFIRM_MS;
-        if (client != null && client.player != null) {
-            client.player.sendMessage(Text.literal("\u00a7eClick x again to delete"), true);
+        if (minecraft != null && minecraft.player != null) {
+            minecraft.player.displayClientMessage(Component.literal("\u00a7eClick x again to delete"), true);
         }
     }
 
@@ -1151,20 +1151,20 @@ public class Evil_eyesScreen extends Screen {
                 ClairvoyanceViewportRenderer.setSingleSelectedTarget(row.uuid);
             }
             syncUiState(true);
-            if (client != null && client.player != null) {
-                client.player.sendMessage(Text.literal("\u00a7aSelected: " + row.name.plain()), true);
+            if (minecraft != null && minecraft.player != null) {
+                minecraft.player.displayClientMessage(Component.literal("\u00a7aSelected: " + row.name.plain()), true);
             }
             return;
         }
         selectedMarkedEntityUuid = row.uuid;
         ClientPlayNetworking.send(new SelectView(row.uuid));
-        if (client != null && client.player != null) {
-            client.player.sendMessage(Text.literal("\u00a7aViewing " + row.name.plain()), true);
+        if (minecraft != null && minecraft.player != null) {
+            minecraft.player.displayClientMessage(Component.literal("\u00a7aViewing " + row.name.plain()), true);
         }
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 
@@ -1175,7 +1175,7 @@ public class Evil_eyesScreen extends Screen {
         ClairvoyanceViewportRenderer.cleanup();
     }
 
-    private record DisplayName(Text text, String plain) {
+    private record DisplayName(Component text, String plain) {
     }
 
     private record MarkedRowData(UUID uuid, DisplayName name) {
@@ -1253,7 +1253,7 @@ public class Evil_eyesScreen extends Screen {
 
         private float progress(long now) {
             float delta = changedAt <= 0L ? 1.0F : Math.min(1.0F, (now - changedAt) / (float) VIEW_HOVER_ANIMATION_MS);
-            return hovering ? MathHelper.lerp(delta, startProgress, 1.0F) : MathHelper.lerp(delta, startProgress, 0.0F);
+            return hovering ? Mth.lerp(delta, startProgress, 1.0F) : Mth.lerp(delta, startProgress, 0.0F);
         }
     }
 

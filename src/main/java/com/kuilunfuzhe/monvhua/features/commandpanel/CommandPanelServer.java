@@ -7,12 +7,12 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.kuilunfuzhe.monvhua.network.commandpanel.CommandPanelPackets;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
-import net.minecraft.server.command.CommandManager;
-import net.minecraft.command.argument.EntityArgumentType;
-import net.minecraft.text.Text;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.*;
 
@@ -26,76 +26,76 @@ public final class CommandPanelServer {
     private static final int MAX_CONFIG_LENGTH = CHUNK_LENGTH * MAX_CHUNKS;
     private static final String EDIT_TAG = "ui_edit";
     private CommandPanelServer() {}
-    private static boolean canEdit(ServerPlayerEntity player) {
-        return player.isCreative() && player.getCommandTags().contains(EDIT_TAG);
+    private static boolean canEdit(ServerPlayer player) {
+        return player.isCreative() && player.getTags().contains(EDIT_TAG);
     }
     public static void initialize() {
         PanelStatusServer.initialize();
         CommandPanelPackets.ReloadS2C.register();
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> dispatcher.register(
-            CommandManager.literal("commandpanel")
-                .then(CommandManager.literal("reload")
-                .requires(source -> source.hasPermissionLevel(2))
-                .executes(ctx -> { ctx.getSource().sendError(Text.translatable("command.monvhua.commandpanel.reload.usage")); return 0; })
-                .then(CommandManager.argument("targets", EntityArgumentType.players()).executes(ctx -> {
-                    Collection<ServerPlayerEntity> targets = EntityArgumentType.getPlayers(ctx, "targets");
+            Commands.literal("commandpanel")
+                .then(Commands.literal("reload")
+                .requires(source -> source.hasPermission(2))
+                .executes(ctx -> { ctx.getSource().sendFailure(Component.translatable("command.monvhua.commandpanel.reload.usage")); return 0; })
+                .then(Commands.argument("targets", EntityArgument.players()).executes(ctx -> {
+                    Collection<ServerPlayer> targets = EntityArgument.getPlayers(ctx, "targets");
                     int sent = 0;
-                    for (ServerPlayerEntity target : targets) {
+                    for (ServerPlayer target : targets) {
                         if (ServerPlayNetworking.canSend(target, CommandPanelPackets.ReloadS2C.ID)) {
                             ServerPlayNetworking.send(target, new CommandPanelPackets.ReloadS2C());
                             sent++;
                         }
                     }
                     int count = sent;
-                    ctx.getSource().sendFeedback(() -> Text.translatable("command.monvhua.commandpanel.reload.success", count), false);
+                    ctx.getSource().sendSuccess(() -> Component.translatable("command.monvhua.commandpanel.reload.success", count), false);
                     return count;
                 })))
-                .then(CommandManager.literal("sync")
-                .executes(ctx -> { ctx.getSource().sendError(Text.translatable("command.monvhua.commandpanel.sync.usage")); return 0; })
-                .then(CommandManager.argument("targets", EntityArgumentType.players()).executes(ctx -> {
-                    ServerPlayerEntity sender = ctx.getSource().getPlayerOrThrow();
-                    if (!canEdit(sender)) { ctx.getSource().sendError(Text.translatable("command.monvhua.commandpanel.no_permission")); return 0; }
-                    ServerWorld world = sender.getServer().getOverworld();
-                    List<UUID> targets = EntityArgumentType.getPlayers(ctx, "targets").stream().map(ServerPlayerEntity::getUuid).toList();
-                    PENDING.put(sender.getUuid(), targets);
+                .then(Commands.literal("sync")
+                .executes(ctx -> { ctx.getSource().sendFailure(Component.translatable("command.monvhua.commandpanel.sync.usage")); return 0; })
+                .then(Commands.argument("targets", EntityArgument.players()).executes(ctx -> {
+                    ServerPlayer sender = ctx.getSource().getPlayerOrException();
+                    if (!canEdit(sender)) { ctx.getSource().sendFailure(Component.translatable("command.monvhua.commandpanel.no_permission")); return 0; }
+                    ServerLevel world = sender.getServer().overworld();
+                    List<UUID> targets = EntityArgument.getPlayers(ctx, "targets").stream().map(ServerPlayer::getUUID).toList();
+                    PENDING.put(sender.getUUID(), targets);
                     ServerPlayNetworking.send(sender, new CommandPanelPackets.SyncRequestS2C(targets.stream().map(UUID::toString).collect(java.util.stream.Collectors.joining(","))));
                     int count = targets.size();
                     int synced = count;
-                    ctx.getSource().sendFeedback(() -> Text.translatable("command.monvhua.commandpanel.sync.success", synced), false);
+                    ctx.getSource().sendSuccess(() -> Component.translatable("command.monvhua.commandpanel.sync.success", synced), false);
                     return count;
                 })))));
         ServerPlayNetworking.registerGlobalReceiver(CommandPanelPackets.RequestC2S.ID, (packet, context) -> context.server().execute(() -> {
-            ServerPlayerEntity player = context.player();
-            ServerWorld world = player.getServer().getOverworld();
+            ServerPlayer player = context.player();
+            ServerLevel world = player.getServer().overworld();
             ServerPlayNetworking.send(player, new CommandPanelPackets.PermissionS2C(canEdit(player)));
 
         }));
         ServerPlayNetworking.registerGlobalReceiver(CommandPanelPackets.SyncUploadC2S.ID, (packet, context) -> context.server().execute(() -> {
-            ServerPlayerEntity sender = context.player();
+            ServerPlayer sender = context.player();
             if (!canEdit(sender) || packet.json().length() > 32767) return;
             completeUpload(sender, packet.json());
         }));
         ServerPlayNetworking.registerGlobalReceiver(CommandPanelPackets.SyncUploadChunkC2S.ID, (packet, context) -> context.server().execute(() ->
                 receiveUploadChunk(context.player(), packet)));
         ServerPlayNetworking.registerGlobalReceiver(CommandPanelPackets.SyncDecisionC2S.ID, (packet, context) -> context.server().execute(() -> {
-            ServerPlayerEntity receiver = context.player();
-            Long expected = LAST_SHARED_REVISION.get(receiver.getUuid());
+            ServerPlayer receiver = context.player();
+            Long expected = LAST_SHARED_REVISION.get(receiver.getUUID());
             if (expected == null || expected.longValue() != packet.revision()) return;
-            LAST_SHARED_REVISION.remove(receiver.getUuid());
-            receiver.sendMessage(Text.literal(packet.accept()
+            LAST_SHARED_REVISION.remove(receiver.getUUID());
+            receiver.displayClientMessage(Component.literal(packet.accept()
                     ? "已接受命令面板同步配置。"
                     : "已保留本地命令面板配置。"), false);
         }));
 
         ServerPlayNetworking.registerGlobalReceiver(CommandPanelPackets.ExecuteC2S.ID, (packet, context) -> context.server().execute(() -> {
-            ServerPlayerEntity player = context.player();
+            ServerPlayer player = context.player();
             String command = packet.command();
             if (command == null || command.length() > 32767 || command.indexOf('\n') >= 0) return;
-            player.getServer().getCommandManager().executeWithPrefix(player.getCommandSource(), command.startsWith("/") ? command.substring(1) : command);
+            player.getServer().getCommands().performPrefixedCommand(player.createCommandSourceStack(), command.startsWith("/") ? command.substring(1) : command);
         }));
     }
 
-    private static void receiveUploadChunk(ServerPlayerEntity sender, CommandPanelPackets.SyncUploadChunkC2S packet) {
+    private static void receiveUploadChunk(ServerPlayer sender, CommandPanelPackets.SyncUploadChunkC2S packet) {
         if (!canEdit(sender)) return;
         if (packet.transferId() == null || packet.transferId().length() > 40 || packet.count() < 1 || packet.count() > MAX_CHUNKS
                 || packet.index() < 0 || packet.index() >= packet.count() || packet.chunk() == null || packet.chunk().length() > CHUNK_LENGTH) {
@@ -103,15 +103,15 @@ public final class CommandPanelServer {
         }
         long now = System.currentTimeMillis();
         UPLOADS.entrySet().removeIf(entry -> now - entry.getValue().lastUpdated > 120_000);
-        UploadKey key = new UploadKey(sender.getUuid(), packet.transferId());
+        UploadKey key = new UploadKey(sender.getUUID(), packet.transferId());
         if (!UPLOADS.containsKey(key) && UPLOADS.size() >= 16) {
-            sender.sendMessage(Text.literal("当前有过多命令面板同步任务，请稍后重试。"), false);
+            sender.displayClientMessage(Component.literal("当前有过多命令面板同步任务，请稍后重试。"), false);
             return;
         }
         IncomingUpload upload = UPLOADS.computeIfAbsent(key, ignored -> new IncomingUpload(packet.count(), now));
         if (!upload.add(packet.index(), packet.count(), packet.chunk(), now)) {
             UPLOADS.remove(key);
-            sender.sendMessage(Text.literal("命令面板同步分块无效或超出大小限制，已取消。"), false);
+            sender.displayClientMessage(Component.literal("命令面板同步分块无效或超出大小限制，已取消。"), false);
             return;
         }
         if (upload.complete()) {
@@ -121,28 +121,28 @@ public final class CommandPanelServer {
         }
     }
 
-    private static void completeUpload(ServerPlayerEntity sender, String json) {
+    private static void completeUpload(ServerPlayer sender, String json) {
         if (!canEdit(sender) || json == null || json.length() > MAX_CONFIG_LENGTH) return;
         try {
             JsonElement root = JsonParser.parseString(json);
             if (!root.isJsonObject() && !root.isJsonArray()) throw new IllegalArgumentException("root must be an object or array");
         } catch (Exception exception) {
-            sender.sendMessage(Text.literal("命令面板同步失败：配置 JSON 无效。"), false);
-            PENDING.remove(sender.getUuid());
+            sender.displayClientMessage(Component.literal("命令面板同步失败：配置 JSON 无效。"), false);
+            PENDING.remove(sender.getUUID());
             return;
         }
-        List<UUID> targets = PENDING.remove(sender.getUuid());
+        List<UUID> targets = PENDING.remove(sender.getUUID());
         if (targets == null) return;
         long revision = System.currentTimeMillis();
         int delivered = 0;
         int skipped = 0;
         String legacyJson = null;
         for (UUID id : targets) {
-            ServerPlayerEntity target = sender.getServer().getPlayerManager().getPlayer(id);
+            ServerPlayer target = sender.getServer().getPlayerList().getPlayer(id);
             if (target == null) { skipped++; continue; }
             if (ServerPlayNetworking.canSend(target, CommandPanelPackets.SharedPanelChunkS2C.ID)) {
                 sendSharedChunks(target, sender.getName().getString(), revision, json);
-                LAST_SHARED_REVISION.put(target.getUuid(), revision);
+                LAST_SHARED_REVISION.put(target.getUUID(), revision);
                 delivered++;
                 continue;
             }
@@ -154,17 +154,17 @@ public final class CommandPanelServer {
             if (payload != null && payload.length() <= 32767
                     && ServerPlayNetworking.canSend(target, CommandPanelPackets.SharedPanelS2C.ID)) {
                 ServerPlayNetworking.send(target, new CommandPanelPackets.SharedPanelS2C(sender.getName().getString(), revision, payload));
-                LAST_SHARED_REVISION.put(target.getUuid(), revision);
+                LAST_SHARED_REVISION.put(target.getUUID(), revision);
                 delivered++;
             } else {
                 skipped++;
             }
         }
-        if (skipped > 0) sender.sendMessage(Text.literal("已同步给 " + delivered + " 名玩家；" + skipped
+        if (skipped > 0) sender.displayClientMessage(Component.literal("已同步给 " + delivered + " 名玩家；" + skipped
                 + " 名玩家未收到配置（离线或旧客户端配置超过 32767 字符）。"), false);
     }
 
-    private static void sendSharedChunks(ServerPlayerEntity target, String sourceName, long revision, String json) {
+    private static void sendSharedChunks(ServerPlayer target, String sourceName, long revision, String json) {
         List<String> chunks = split(json);
         String transferId = UUID.randomUUID().toString();
         for (int i = 0; i < chunks.size(); i++) {

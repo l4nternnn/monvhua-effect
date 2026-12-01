@@ -5,23 +5,23 @@ import com.kuilunfuzhe.monvhua.features.paint.PaintRenderLayers;
 import com.kuilunfuzhe.monvhua.gui.CombinedConfigScreen;
 import com.kuilunfuzhe.monvhua.item.config.InjuredBleedingConfig;
 import com.kuilunfuzhe.monvhua.network.injured_and_bleeding.InjuredBleedingPackets;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.Particle;
-import net.minecraft.client.render.LightmapTextureManager;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.entity.Entity;
-import net.minecraft.particle.ParticleEffect;
-import net.minecraft.particle.ParticleTypes;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.RaycastContext;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.Direction;
+import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 import java.lang.reflect.Constructor;
@@ -63,11 +63,11 @@ public final class InjuredBleedingClient {
     }
 
     private static void applyEffect(InjuredBleedingPackets.BloodEffectS2C packet) {
-        if (isSourceEntityGone(MinecraftClient.getInstance(), packet.entityId())) {
+        if (isSourceEntityGone(Minecraft.getInstance(), packet.entityId())) {
             return;
         }
-        Vec3d origin = packet.origin();
-        Vec3d emitterOffset = packet.emitterOffset();
+        Vec3 origin = packet.origin();
+        Vec3 emitterOffset = packet.emitterOffset();
         int fadeTicks = Math.max(20, packet.fadeTicks());
         for (InjuredBleedingPackets.BloodDropData drop : packet.drops()) {
             addSprayDrop(SprayDrop.create(
@@ -87,16 +87,16 @@ public final class InjuredBleedingClient {
         }
     }
 
-    private static boolean isSourceEntityGone(MinecraftClient client, int entityId) {
-        if (client.world == null) {
+    private static boolean isSourceEntityGone(Minecraft client, int entityId) {
+        if (client.level == null) {
             return true;
         }
-        Entity entity = client.world.getEntityById(entityId);
+        Entity entity = client.level.getEntity(entityId);
         return entity == null || !entity.isAlive() || entity.isRemoved();
     }
 
-    private static void tick(MinecraftClient client) {
-        if (client.world == null) {
+    private static void tick(Minecraft client) {
+        if (client.level == null) {
             DECALS.clear();
             SPRAY_DROPS.clear();
             return;
@@ -113,30 +113,30 @@ public final class InjuredBleedingClient {
     }
 
     public static void render(WorldRenderContext context) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.world == null || DECALS.isEmpty() || context.consumers() == null || context.matrixStack() == null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null || DECALS.isEmpty() || context.consumers() == null || context.matrixStack() == null) {
             return;
         }
-        Vec3d camera = context.camera().getPos();
-        Matrix4f matrix = context.matrixStack().peek().getPositionMatrix();
+        Vec3 camera = context.camera().getPosition();
+        Matrix4f matrix = context.matrixStack().last().pose();
         VertexConsumer vertices = context.consumers().getBuffer(PaintRenderLayers.paintOverlay());
         for (BloodDecal decal : DECALS) {
-            if (decal.pos.squaredDistanceTo(camera) > MAX_RENDER_DISTANCE_SQUARED) {
+            if (decal.pos.distanceToSqr(camera) > MAX_RENDER_DISTANCE_SQUARED) {
                 continue;
             }
             drawDecal(vertices, matrix, camera, decal);
         }
     }
 
-    private static void drawDecal(VertexConsumer vertices, Matrix4f matrix, Vec3d camera, BloodDecal decal) {
+    private static void drawDecal(VertexConsumer vertices, Matrix4f matrix, Vec3 camera, BloodDecal decal) {
         int color = decal.color();
         int alpha = (color >>> 24) & 0xFF;
         if (alpha <= 0) {
             return;
         }
-        Vec3d right = decal.right;
-        Vec3d up = decal.up;
-        Vec3d normal = decal.normal;
+        Vec3 right = decal.right;
+        Vec3 up = decal.up;
+        Vec3 normal = decal.normal;
         for (Pixel pixel : decal.pixels) {
             float half = pixel.size * 0.5F;
             emitPixelVertex(vertices, matrix, camera, decal.pos, right, up, normal, pixel.x - half, pixel.y - half, color);
@@ -146,21 +146,21 @@ public final class InjuredBleedingClient {
         }
     }
 
-    private static void emitPixelVertex(VertexConsumer vertices, Matrix4f matrix, Vec3d camera, Vec3d center,
-                                        Vec3d right, Vec3d up, Vec3d normal, float x, float y, int color) {
-        Vec3d pos = center
-                .add(right.multiply(x))
-                .add(up.multiply(y))
-                .add(normal.multiply(DECAL_Y_OFFSET));
-        vertices.vertex(matrix, (float) (pos.x - camera.x), (float) (pos.y - camera.y), (float) (pos.z - camera.z))
-                .color((color >>> 16) & 0xFF, (color >>> 8) & 0xFF, color & 0xFF, (color >>> 24) & 0xFF)
-                .texture(0.0F, 0.0F)
-                .overlay(OverlayTexture.DEFAULT_UV)
-                .light(LightmapTextureManager.MAX_LIGHT_COORDINATE)
-                .normal((float) normal.x, (float) normal.y, (float) normal.z);
+    private static void emitPixelVertex(VertexConsumer vertices, Matrix4f matrix, Vec3 camera, Vec3 center,
+                                        Vec3 right, Vec3 up, Vec3 normal, float x, float y, int color) {
+        Vec3 pos = center
+                .add(right.scale(x))
+                .add(up.scale(y))
+                .add(normal.scale(DECAL_Y_OFFSET));
+        vertices.addVertex(matrix, (float) (pos.x - camera.x), (float) (pos.y - camera.y), (float) (pos.z - camera.z))
+                .setColor((color >>> 16) & 0xFF, (color >>> 8) & 0xFF, color & 0xFF, (color >>> 24) & 0xFF)
+                .setUv(0.0F, 0.0F)
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(LightTexture.FULL_BRIGHT)
+                .setNormal((float) normal.x, (float) normal.y, (float) normal.z);
     }
 
-    private static void addImpactDecal(Vec3d pos, Vec3d normal, float rotationDegrees, int shapeSeed, int fadeTicks) {
+    private static void addImpactDecal(Vec3 pos, Vec3 normal, float rotationDegrees, int shapeSeed, int fadeTicks) {
         trimOldest(DECALS, MAX_ACTIVE_DECALS - 1);
         DECALS.add(new BloodDecal(pos, normal, rotationDegrees, shapeSeed, fadeTicks));
     }
@@ -177,19 +177,19 @@ public final class InjuredBleedingClient {
         }
     }
 
-    private static boolean addBloodButterflyParticle(MinecraftClient client, Vec3d pos, int seed, double lifetimeSeconds) {
-        if (client.particleManager == null) {
+    private static boolean addBloodButterflyParticle(Minecraft client, Vec3 pos, int seed, double lifetimeSeconds) {
+        if (client.particleEngine == null) {
             return false;
         }
-        ParticleEffect effect = createBloodButterflyEffect(lifetimeSeconds);
+        ParticleOptions effect = createBloodButterflyEffect(lifetimeSeconds);
         if (effect == null) {
             return false;
         }
-        Vec3d velocity = randomButterflyVelocity(seed);
-        return client.particleManager.addParticle(effect, pos.x, pos.y, pos.z, velocity.x, velocity.y, velocity.z) != null;
+        Vec3 velocity = randomButterflyVelocity(seed);
+        return client.particleEngine.createParticle(effect, pos.x, pos.y, pos.z, velocity.x, velocity.y, velocity.z) != null;
     }
 
-    private static ParticleEffect createBloodButterflyEffect(double lifetimeSeconds) {
+    private static ParticleOptions createBloodButterflyEffect(double lifetimeSeconds) {
         try {
             Constructor<?> constructor = bloodButterflyOptionsConstructor;
             if (constructor == null) {
@@ -202,7 +202,7 @@ public final class InjuredBleedingClient {
             }
             float lifeScale = (float) Math.clamp(lifetimeSeconds / BLOOD_BUTTERFLY_BASE_LIFETIME_SECONDS, 0.01D, 4.0D);
             Object effect = constructor.newInstance(BLOOD_BUTTERFLY_SCALE, lifeScale);
-            return effect instanceof ParticleEffect particleEffect ? particleEffect : null;
+            return effect instanceof ParticleOptions particleEffect ? particleEffect : null;
         } catch (ReflectiveOperationException | LinkageError e) {
             bloodButterflyOptionsUnavailable = true;
             MonvhuaMod.LOGGER.warn("[Monvhua] Failed to create manosaba blood butterfly particle options", e);
@@ -210,12 +210,12 @@ public final class InjuredBleedingClient {
         }
     }
 
-    private static Vec3d randomButterflyVelocity(int seed) {
+    private static Vec3 randomButterflyVelocity(int seed) {
         Random random = new Random(seed ^ 0x6B8B4567L);
         double angle = random.nextDouble() * Math.PI * 2.0D;
         double horizontalSpeed = 0.035D + random.nextDouble() * 0.075D;
         double upwardSpeed = 0.005D + random.nextDouble() * 0.035D;
-        return new Vec3d(
+        return new Vec3(
                 Math.cos(angle) * horizontalSpeed,
                 upwardSpeed,
                 Math.sin(angle) * horizontalSpeed
@@ -223,15 +223,15 @@ public final class InjuredBleedingClient {
     }
 
     private static final class BloodDecal {
-        private final Vec3d pos;
-        private final Vec3d normal;
-        private final Vec3d right;
-        private final Vec3d up;
+        private final Vec3 pos;
+        private final Vec3 normal;
+        private final Vec3 right;
+        private final Vec3 up;
         private final List<Pixel> pixels;
         private final int fadeTicks;
         private int age;
 
-        private BloodDecal(Vec3d pos, Vec3d normal, float rotationDegrees, int shapeSeed, int fadeTicks) {
+        private BloodDecal(Vec3 pos, Vec3 normal, float rotationDegrees, int shapeSeed, int fadeTicks) {
             this.pos = pos;
             this.normal = normal.normalize();
             Basis basis = Basis.fromNormal(this.normal, rotationDegrees);
@@ -247,15 +247,15 @@ public final class InjuredBleedingClient {
         }
 
         private int color() {
-            float progress = MathHelper.clamp(age / (float) Math.max(1, fadeTicks), 0.0F, 1.0F);
-            int alpha = MathHelper.clamp(Math.round(255.0F * (1.0F - progress)), 0, 255);
+            float progress = Mth.clamp(age / (float) Math.max(1, fadeTicks), 0.0F, 1.0F);
+            int alpha = Mth.clamp(Math.round(255.0F * (1.0F - progress)), 0, 255);
             int red;
             if (progress < 0.5F) {
-                red = MathHelper.lerp(progress / 0.5F, 255, 96);
+                red = Mth.lerpInt(progress / 0.5F, 255, 96);
             } else {
-                red = MathHelper.lerp((progress - 0.5F) / 0.5F, 96, 0);
+                red = Mth.lerpInt((progress - 0.5F) / 0.5F, 96, 0);
             }
-            return (alpha << 24) | (MathHelper.clamp(red, 0, 255) << 16);
+            return (alpha << 24) | (Mth.clamp(red, 0, 255) << 16);
         }
 
         private static List<Pixel> createPixels(int seed) {
@@ -282,8 +282,8 @@ public final class InjuredBleedingClient {
 
     private static final class SprayDrop {
         private final int entityId;
-        private final Vec3d origin;
-        private final Vec3d emitterOffset;
+        private final Vec3 origin;
+        private final Vec3 emitterOffset;
         private final float angleRadians;
         private final float radius;
         private final float rotationDegrees;
@@ -294,15 +294,15 @@ public final class InjuredBleedingClient {
         private final double butterflyChancePercent;
         private final double butterflyLifetimeSeconds;
         private final boolean replaceWithButterfly;
-        private Vec3d start;
-        private Vec3d end;
-        private Vec3d normal;
-        private Vec3d velocity;
+        private Vec3 start;
+        private Vec3 end;
+        private Vec3 normal;
+        private Vec3 velocity;
         private int age;
         private boolean launched;
         private final List<Particle> trailParticles = new ArrayList<>(MAX_TRAIL_PARTICLES_PER_DROP);
 
-        private SprayDrop(int entityId, Vec3d origin, Vec3d emitterOffset, float angleRadians, float radius, float rotationDegrees,
+        private SprayDrop(int entityId, Vec3 origin, Vec3 emitterOffset, float angleRadians, float radius, float rotationDegrees,
                           int delayTicks, int flightTicks, int shapeSeed, int fadeTicks, double butterflyChancePercent,
                           double butterflyLifetimeSeconds) {
             this.entityId = entityId;
@@ -320,13 +320,13 @@ public final class InjuredBleedingClient {
             this.replaceWithButterfly = shouldReplaceDecalWithButterfly(shapeSeed, butterflyChancePercent);
         }
 
-        private static SprayDrop create(int entityId, Vec3d origin, Vec3d emitterOffset, float angleRadians, float radius,
+        private static SprayDrop create(int entityId, Vec3 origin, Vec3 emitterOffset, float angleRadians, float radius,
                                         float rotationDegrees, int delayTicks, int flightTicks, int shapeSeed, int fadeTicks,
                                         double butterflyChancePercent, double butterflyLifetimeSeconds) {
             return new SprayDrop(entityId, origin, emitterOffset, angleRadians, radius, rotationDegrees, delayTicks, flightTicks, shapeSeed, fadeTicks, butterflyChancePercent, butterflyLifetimeSeconds);
         }
 
-        private boolean tickAndExpired(MinecraftClient client) {
+        private boolean tickAndExpired(Minecraft client) {
             if (isSourceEntityGone(client, entityId)) {
                 clearTrailParticles();
                 return true;
@@ -354,15 +354,15 @@ public final class InjuredBleedingClient {
             if (!consumeTrailParticleSpawnBudget()) {
                 return false;
             }
-            Vec3d pos = ballisticPos(flightAge);
-            Vec3d particleVelocity = velocity.add(0.0D, BALLISTIC_GRAVITY_PER_TICK * flightAge, 0.0D);
+            Vec3 pos = ballisticPos(flightAge);
+            Vec3 particleVelocity = velocity.add(0.0D, BALLISTIC_GRAVITY_PER_TICK * flightAge, 0.0D);
             trackTrailParticle(spawn(client, pos, particleVelocity.x, particleVelocity.y, particleVelocity.z));
             return false;
         }
 
-        private boolean launch(MinecraftClient client) {
-            Entity entity = client.world == null ? null : client.world.getEntityById(entityId);
-            Vec3d currentOrigin = entity == null ? origin : entity.getPos();
+        private boolean launch(Minecraft client) {
+            Entity entity = client.level == null ? null : client.level.getEntity(entityId);
+            Vec3 currentOrigin = entity == null ? origin : entity.position();
             start = currentOrigin.add(emitterOffset);
             SurfaceHit landing = randomGroundLanding(client, entity, currentOrigin, start);
             end = landing.pos();
@@ -376,7 +376,7 @@ public final class InjuredBleedingClient {
                     ticks = flightTicks;
                 }
             }
-            velocity = new Vec3d(
+            velocity = new Vec3(
                     (end.x - start.x) / ticks,
                     Math.min(0.0D, (end.y - start.y - 0.5D * BALLISTIC_GRAVITY_PER_TICK * ticks * ticks) / ticks),
                     (end.z - start.z) / ticks
@@ -385,38 +385,38 @@ public final class InjuredBleedingClient {
             return true;
         }
 
-        private SurfaceHit randomGroundLanding(MinecraftClient client, Entity entity, Vec3d currentOrigin, Vec3d emitter) {
-            if (client.world != null) {
+        private SurfaceHit randomGroundLanding(Minecraft client, Entity entity, Vec3 currentOrigin, Vec3 emitter) {
+            if (client.level != null) {
                 Entity raycastEntity = entity == null ? client.player : entity;
                 if (raycastEntity == null) {
-                    return new SurfaceHit(new Vec3d(currentOrigin.x, Math.min(currentOrigin.y + 0.006D, emitter.y), currentOrigin.z), new Vec3d(0.0D, 1.0D, 0.0D));
+                    return new SurfaceHit(new Vec3(currentOrigin.x, Math.min(currentOrigin.y + 0.006D, emitter.y), currentOrigin.z), new Vec3(0.0D, 1.0D, 0.0D));
                 }
                 double x = currentOrigin.x + Math.cos(angleRadians) * radius;
                 double z = currentOrigin.z + Math.sin(angleRadians) * radius;
-                double height = entity == null ? 2.0D : entity.getHeight();
-                Vec3d top = new Vec3d(x, currentOrigin.y + height + 2.0D, z);
-                Vec3d bottom = new Vec3d(x, currentOrigin.y - 4.0D, z);
-                HitResult hit = client.world.raycast(new RaycastContext(
+                double height = entity == null ? 2.0D : entity.getBbHeight();
+                Vec3 top = new Vec3(x, currentOrigin.y + height + 2.0D, z);
+                Vec3 bottom = new Vec3(x, currentOrigin.y - 4.0D, z);
+                HitResult hit = client.level.clip(new ClipContext(
                         top,
                         bottom,
-                        RaycastContext.ShapeType.COLLIDER,
-                        RaycastContext.FluidHandling.NONE,
+                        ClipContext.Block.COLLIDER,
+                        ClipContext.Fluid.NONE,
                         raycastEntity
                 ));
-                if (hit instanceof BlockHitResult blockHit && hit.getType() == HitResult.Type.BLOCK && blockHit.getSide() == Direction.UP) {
-                    Vec3d pos = blockHit.getPos().add(0.0D, 0.006D, 0.0D);
+                if (hit instanceof BlockHitResult blockHit && hit.getType() == HitResult.Type.BLOCK && blockHit.getDirection() == Direction.UP) {
+                    Vec3 pos = blockHit.getLocation().add(0.0D, 0.006D, 0.0D);
                     if (pos.y <= emitter.y) {
-                        return new SurfaceHit(pos, new Vec3d(0.0D, 1.0D, 0.0D));
+                        return new SurfaceHit(pos, new Vec3(0.0D, 1.0D, 0.0D));
                     }
                 }
             }
-            return new SurfaceHit(new Vec3d(currentOrigin.x, Math.min(currentOrigin.y + 0.006D, emitter.y), currentOrigin.z), new Vec3d(0.0D, 1.0D, 0.0D));
+            return new SurfaceHit(new Vec3(currentOrigin.x, Math.min(currentOrigin.y + 0.006D, emitter.y), currentOrigin.z), new Vec3(0.0D, 1.0D, 0.0D));
         }
 
-        private Vec3d ballisticPos(int flightAge) {
+        private Vec3 ballisticPos(int flightAge) {
             double ticks = Math.min(flightAge, flightTicks);
             return start
-                    .add(velocity.multiply(ticks))
+                    .add(velocity.scale(ticks))
                     .add(0.0D, 0.5D * BALLISTIC_GRAVITY_PER_TICK * ticks * ticks, 0.0D);
         }
 
@@ -437,20 +437,20 @@ public final class InjuredBleedingClient {
             }
             trailParticles.add(particle);
             while (trailParticles.size() > MAX_TRAIL_PARTICLES_PER_DROP) {
-                trailParticles.remove(0).markDead();
+                trailParticles.remove(0).remove();
             }
         }
 
         private void clearTrailParticles() {
             for (Particle particle : trailParticles) {
-                particle.markDead();
+                particle.remove();
             }
             trailParticles.clear();
         }
 
-        private static Particle spawn(MinecraftClient client, Vec3d pos, double vx, double vy, double vz) {
-            if (client.particleManager != null) {
-                return client.particleManager.addParticle(ParticleTypes.FALLING_LAVA, pos.x, pos.y, pos.z, vx, vy, vz);
+        private static Particle spawn(Minecraft client, Vec3 pos, double vx, double vy, double vz) {
+            if (client.particleEngine != null) {
+                return client.particleEngine.createParticle(ParticleTypes.FALLING_LAVA, pos.x, pos.y, pos.z, vx, vy, vz);
             }
             return null;
         }
@@ -467,20 +467,20 @@ public final class InjuredBleedingClient {
         return true;
     }
 
-    private record Basis(Vec3d right, Vec3d up) {
-        private static Basis fromNormal(Vec3d normal, float rotationDegrees) {
-            Vec3d reference = Math.abs(normal.y) > 0.9D ? new Vec3d(1.0D, 0.0D, 0.0D) : new Vec3d(0.0D, 1.0D, 0.0D);
-            Vec3d right = reference.crossProduct(normal).normalize();
-            Vec3d up = normal.crossProduct(right).normalize();
+    private record Basis(Vec3 right, Vec3 up) {
+        private static Basis fromNormal(Vec3 normal, float rotationDegrees) {
+            Vec3 reference = Math.abs(normal.y) > 0.9D ? new Vec3(1.0D, 0.0D, 0.0D) : new Vec3(0.0D, 1.0D, 0.0D);
+            Vec3 right = reference.cross(normal).normalize();
+            Vec3 up = normal.cross(right).normalize();
             double angle = Math.toRadians(rotationDegrees);
             double cos = Math.cos(angle);
             double sin = Math.sin(angle);
-            Vec3d rotatedRight = right.multiply(cos).add(up.multiply(sin)).normalize();
-            Vec3d rotatedUp = normal.crossProduct(rotatedRight).normalize();
+            Vec3 rotatedRight = right.scale(cos).add(up.scale(sin)).normalize();
+            Vec3 rotatedUp = normal.cross(rotatedRight).normalize();
             return new Basis(rotatedRight, rotatedUp);
         }
     }
 
-    private record SurfaceHit(Vec3d pos, Vec3d normal) {
+    private record SurfaceHit(Vec3 pos, Vec3 normal) {
     }
 }

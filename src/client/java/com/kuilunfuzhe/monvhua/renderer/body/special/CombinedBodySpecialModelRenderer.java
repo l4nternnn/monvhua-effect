@@ -7,21 +7,11 @@ import com.kuilunfuzhe.monvhua.features.paint.ModelPaintData;
 import com.kuilunfuzhe.monvhua.features.paint.PaintRenderLayers;
 import com.kuilunfuzhe.monvhua.features.paint.SkinTexturePixels;
 import com.kuilunfuzhe.monvhua.renderer.body.SkinOuterLayerVoxelRenderer;
-import com.kuilunfuzhe.monvhua.renderer.bodypose.skeletal.BodyPoseSkeletalPreviewRenderer;
+import com.kuilunfuzhe.monvhua.features.bodypose.render.skeletal.BodyPoseSkeletalPreviewRenderer;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import com.mojang.serialization.MapCodec;
-import net.minecraft.client.model.ModelPart;
-import net.minecraft.client.render.LightmapTextureManager;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.entity.model.LoadedEntityModels;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtList;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.RotationAxis;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
@@ -29,6 +19,16 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.model.geom.EntityModelSet;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 
 /**
  * 全身组合特殊模型渲染器，使用PlayerEntityModel一次性渲染完整的玩家身体模型。
@@ -45,31 +45,31 @@ import java.util.Set;
 public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRenderer {
     private static final float PAINT_SURFACE_OFFSET = 0.002F;
     private static final float OUTER_LAYER_PAINT_OFFSET = 0.5F / 16.0F + PAINT_SURFACE_OFFSET;
-    private final PlayerEntityModel model;
-    private final PlayerEntityModel slimModel;
+    private final PlayerModel model;
+    private final PlayerModel slimModel;
 
-    public CombinedBodySpecialModelRenderer(LoadedEntityModels entityModels) {
+    public CombinedBodySpecialModelRenderer(EntityModelSet entityModels) {
         super(entityModels);
-        this.model = new PlayerEntityModel(entityModels.getModelPart(ModModelLayers.COMBINED_BODY), false);
-        this.slimModel = new PlayerEntityModel(entityModels.getModelPart(ModModelLayers.COMBINED_BODY_SLIM), true);
+        this.model = new PlayerModel(entityModels.bakeLayer(ModModelLayers.COMBINED_BODY), false);
+        this.slimModel = new PlayerModel(entityModels.bakeLayer(ModModelLayers.COMBINED_BODY_SLIM), true);
     }
 
     /** Shared scene entry: callers supply the scene root, without item/GUI transforms. */
-    public void renderEvidence(MatrixStack matrices, VertexConsumerProvider consumers, Data data) {
-        renderModel(matrices, consumers, data.layer(), 15728880, OverlayTexture.DEFAULT_UV, data);
+    public void renderEvidence(PoseStack matrices, MultiBufferSource consumers, Data data) {
+        renderModel(matrices, consumers, data.layer(), 15728880, OverlayTexture.NO_OVERLAY, data);
     }
 
     /** Client-only rigid preview. The caller owns this renderer instance; old pose/NBT paths are untouched. */
-    public void renderPhysicsPreview(MatrixStack matrices, VertexConsumerProvider consumers, Data data,
+    public void renderPhysicsPreview(PoseStack matrices, MultiBufferSource consumers, Data data,
                                      Map<String, Matrix4f> transforms) {
-        renderRigid(matrices,consumers,data,transforms,15728880,OverlayTexture.DEFAULT_UV);
+        renderRigid(matrices,consumers,data,transforms,15728880,OverlayTexture.NO_OVERLAY);
     }
 
-    private void renderRigid(MatrixStack matrices, VertexConsumerProvider consumers, Data data,
+    private void renderRigid(PoseStack matrices, MultiBufferSource consumers, Data data,
                              Map<String,Matrix4f> transforms,int light,int overlay) {
         boolean slim="slim".equals(data.armModel());
-        PlayerEntityModel active=slim?slimModel:model;
-        resetModel(active); applyPoseData(active,new NbtCompound());
+        PlayerModel active=slim?slimModel:model;
+        resetModel(active); applyPoseData(active,new CompoundTag());
         Map<String,ModelPart> parts=Map.of("head",active.head,"torso",active.body,"left_arm",active.leftArm,
                 "right_arm",active.rightArm,"left_leg",active.leftLeg,"right_leg",active.rightLeg);
         OuterVisibility visibility=outerVisibility(active);
@@ -77,24 +77,24 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
             ModelPart part=parts.get(id);
             Matrix4f transform=transforms.get(id);
             if(part==null||transform==null)continue;
-            matrices.push();
+            matrices.pushPose();
             try {
-                matrices.multiplyPositionMatrix(transform);
-                matrices.peek().getNormalMatrix().mul(new org.joml.Matrix3f(transform).invert().transpose());
+                matrices.mulPose(transform);
+                matrices.last().normal().mul(new org.joml.Matrix3f(transform).invert().transpose());
                 visibility.hide();
                 try { part.render(matrices,consumers.getBuffer(data.layer()),light,overlay); }
                 finally { visibility.restore(); }
                 renderOuterLayers(matrices,consumers,data.layer(),light,overlay,active,slim,data,id);
-                NbtCompound marks=physicsMarks(data.customData(),id);
+                CompoundTag marks=physicsMarks(data.customData(),id);
                 renderModelPaint(matrices,consumers,active,slim,data.texture(),marks,light);
                 renderWounds(matrices,consumers,active,slim,marks,light);
                 renderStains(matrices,consumers,active,slim,data.customData(),light,id);
-            } finally {matrices.pop();}
+            } finally {matrices.popPose();}
         }
     }
 
     public java.util.List<EvidenceSurface> physicsPreviewSurfaces(Map<String,Matrix4f> transforms, Data data) {
-        Data neutral=new Data(data.layer(),data.texture(),data.armModel(),new NbtCompound());
+        Data neutral=new Data(data.layer(),data.texture(),data.armModel(),new CompoundTag());
         return evidenceSurfaces(neutral,new Matrix4f()).stream().filter(s->transforms.containsKey(physicsPart(s.name()))).map(surface ->
                 new EvidenceSurface(surface.name(),surface.box(),new Matrix4f(transforms.get(physicsPart(surface.name()))).mul(surface.transform()))).toList();
     }
@@ -107,18 +107,18 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
         return "";
     }
 
-    private static NbtCompound physicsMarks(NbtCompound source,String id) {
-        NbtCompound result=new NbtCompound();
+    private static CompoundTag physicsMarks(CompoundTag source,String id) {
+        CompoundTag result=new CompoundTag();
         if(source==null)return result;
         for(String key:java.util.List.of(ModelPaintData.MODEL_PAINT_KEY,"corpse_wounds")) {
-            NbtList filtered=new NbtList();
-            for(var entry:source.getListOrEmpty(key)) if(entry instanceof NbtCompound mark && physicsPart(mark.getString("surface","")).equals(id))filtered.add(mark.copy());
+            ListTag filtered=new ListTag();
+            for(var entry:source.getListOrEmpty(key)) if(entry instanceof CompoundTag mark && physicsPart(mark.getStringOr("surface","")).equals(id))filtered.add(mark.copy());
             result.put(key,filtered);
         }
         return result;
     }
 
-    public record EvidenceSurface(String name, net.minecraft.util.math.Box box, Matrix4f transform) {}
+    public record EvidenceSurface(String name, net.minecraft.world.phys.AABB box, Matrix4f transform) {}
 
     /** Exact ordinary-model transforms, also used for preview bounds and wound picking. */
     public java.util.List<EvidenceSurface> evidenceSurfaces(Data data, Matrix4f root) {
@@ -126,17 +126,17 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
         if(rigid.isPresent()) return physicsPreviewSurfaces(rigid.get().modelMatrices(),data).stream().map(s ->
                 new EvidenceSurface(s.name(),s.box(),new Matrix4f(root).mul(s.transform()))).toList();
         boolean slim = "slim".equals(data.armModel());
-        PlayerEntityModel active = slim ? slimModel : model;
+        PlayerModel active = slim ? slimModel : model;
         resetModel(active); applyPoseData(active, data.customData());
         var result = new java.util.ArrayList<EvidenceSurface>();
         for (var surface : com.kuilunfuzhe.monvhua.features.forensics.WoundGeometry.SURFACES) {
             var target = surfaceTarget(active,slim,surface.name());
-            MatrixStack stack = new MatrixStack(); stack.multiplyPositionMatrix(root);
-            applyPlacementTransform(stack,data.customData()); active.getRootPart().applyTransform(stack);
-            for (ModelPart part : target.path()) part.applyTransform(stack);
+            PoseStack stack = new PoseStack(); stack.mulPose(root);
+            applyPlacementTransform(stack,data.customData()); active.root().translateAndRotate(stack);
+            for (ModelPart part : target.path()) part.translateAndRotate(stack);
             var b=target.cuboid();
-            result.add(new EvidenceSurface(surface.name(),new net.minecraft.util.math.Box(b.x()/16,b.y()/16,b.z()/16,
-                    (b.x()+b.width())/16,(b.y()+b.height())/16,(b.z()+b.depth())/16),new Matrix4f(stack.peek().getPositionMatrix())));
+            result.add(new EvidenceSurface(surface.name(),new net.minecraft.world.phys.AABB(b.x()/16,b.y()/16,b.z()/16,
+                    (b.x()+b.width())/16,(b.y()+b.height())/16,(b.z()+b.depth())/16),new Matrix4f(stack.last().pose())));
         }
         return java.util.List.copyOf(result);
     }
@@ -147,8 +147,8 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
      * 然后恢复可见性并逐个渲染各部位的外层（先尝试体素渲染，失败回退标准渲染）。
      */
     @Override
-    protected void renderModel(MatrixStack matrices, VertexConsumerProvider vertexConsumers,
-                               RenderLayer renderLayer, int light, int overlay, Data data) {
+    protected void renderModel(PoseStack matrices, MultiBufferSource vertexConsumers,
+                               RenderType renderLayer, int light, int overlay, Data data) {
         var rigid=com.kuilunfuzhe.monvhua.features.forensics.CorpsePoseRecord.read(data.customData());
         if(rigid.isPresent()) {renderRigid(matrices,vertexConsumers,data,rigid.get().modelMatrices(),light,overlay);return;}
         if (renderTrueSkeletalModel(matrices, vertexConsumers, renderLayer, light, data)) {
@@ -157,17 +157,17 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
 
         VertexConsumer vertexConsumer = vertexConsumers.getBuffer(renderLayer);
         boolean slim = "slim".equals(data.armModel());
-        PlayerEntityModel activeModel = slim ? slimModel : model;
+        PlayerModel activeModel = slim ? slimModel : model;
         resetModel(activeModel);
         applyPoseData(activeModel, data.customData());
 
-        matrices.push();
+        matrices.pushPose();
         try {
         applyPlacementTransform(matrices, data.customData());
 
         OuterVisibility visibility = outerVisibility(activeModel);
         visibility.hide();
-        try { activeModel.render(matrices, vertexConsumer, light, overlay); }
+        try { activeModel.renderToBuffer(matrices, vertexConsumer, light, overlay); }
         finally { visibility.restore(); }
         renderOuterLayers(matrices, vertexConsumers, renderLayer, light, overlay, activeModel, slim, data, "");
 
@@ -175,10 +175,10 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
         renderWounds(matrices, vertexConsumers, activeModel, slim, data.customData(), light);
         renderStains(matrices,vertexConsumers,activeModel,slim,data.customData(),light,"");
 
-        } finally { matrices.pop(); }
+        } finally { matrices.popPose(); }
     }
 
-    private OuterVisibility outerVisibility(PlayerEntityModel activeModel) {
+    private OuterVisibility outerVisibility(PlayerModel activeModel) {
         ModelPart waist = getChild(activeModel.body, CombinedBodyModelData.WAIST);
         ModelPart waistJacket = getChild(waist, CombinedBodyModelData.WAIST_JACKET);
         ModelPart leftForearm = getChild(activeModel.leftArm, CombinedBodyModelData.LEFT_FOREARM);
@@ -196,8 +196,8 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
     }
 
     /** Shared voxel path; rigid callers select only the part already transformed by their matrix. */
-    private void renderOuterLayers(MatrixStack matrices, VertexConsumerProvider vertexConsumers,
-                                   RenderLayer renderLayer, int light, int overlay, PlayerEntityModel activeModel,
+    private void renderOuterLayers(PoseStack matrices, MultiBufferSource vertexConsumers,
+                                   RenderType renderLayer, int light, int overlay, PlayerModel activeModel,
                                    boolean slim, Data data, String only) {
         ModelPart waist = getChild(activeModel.body, CombinedBodyModelData.WAIST);
         ModelPart waistJacket = getChild(waist, CombinedBodyModelData.WAIST_JACKET);
@@ -210,9 +210,9 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
         ModelPart rightLowerLeg = getChild(activeModel.rightLeg, CombinedBodyModelData.RIGHT_LOWER_LEG);
         ModelPart rightLowerPants = getChild(rightLowerLeg, CombinedBodyModelData.RIGHT_LOWER_PANTS);
 
-        matrices.push();
+        matrices.pushPose();
         try {
-        activeModel.getRootPart().applyTransform(matrices);
+        activeModel.root().translateAndRotate(matrices);
         if (only.isEmpty() || only.equals("head"))
             renderVoxelLayer(matrices, vertexConsumers, renderLayer, light, overlay, activeModel.hat,
                 (m, v) -> SkinOuterLayerVoxelRenderer.renderHeadHat(m, v, data.texture(), light, overlay),
@@ -257,13 +257,13 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
             renderVoxelLayer(matrices, vertexConsumers, renderLayer, light, overlay, rightLowerPants,
                 (m, v) -> SkinOuterLayerVoxelRenderer.renderPlayerLowerRightPants(m, v, data.texture(), light, overlay),
                 activeModel.rightLeg, rightLowerLeg);
-        } finally { matrices.pop(); }
+        } finally { matrices.popPose(); }
     }
 
-    private boolean renderTrueSkeletalModel(MatrixStack matrices, VertexConsumerProvider vertexConsumers,
-                                            RenderLayer renderLayer, int light, Data data) {
-        NbtCompound customData = data.customData();
-        if (customData == null || !"true_skeletal".equals(customData.getString("body_pose_mode", ""))) {
+    private boolean renderTrueSkeletalModel(PoseStack matrices, MultiBufferSource vertexConsumers,
+                                            RenderType renderLayer, int light, Data data) {
+        CompoundTag customData = data.customData();
+        if (customData == null || !"true_skeletal".equals(customData.getStringOr("body_pose_mode", ""))) {
             return false;
         }
 
@@ -271,24 +271,24 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
         Map<String, float[]> offsets = new HashMap<>();
         Map<String, Float> scales = new HashMap<>();
         Set<String> hiddenMeshes = new HashSet<>();
-        NbtList bones = customData.getListOrEmpty("true_skeletal_bones");
+        ListTag bones = customData.getListOrEmpty("true_skeletal_bones");
         for (int i = 0; i < bones.size(); i++) {
-            NbtCompound bone = bones.getCompound(i).orElse(null);
+            CompoundTag bone = bones.getCompound(i).orElse(null);
             if (bone == null) {
                 continue;
             }
-            String name = bone.getString("name", "");
+            String name = bone.getStringOr("name", "");
             if (name.isEmpty()) {
                 continue;
             }
-            float pitch = bone.getFloat("pitch", 0.0F);
-            float yaw = bone.getFloat("yaw", 0.0F);
-            float roll = bone.getFloat("roll", 0.0F);
-            float offsetX = bone.getFloat("offset_x", 0.0F);
-            float offsetY = bone.getFloat("offset_y", 0.0F);
-            float offsetZ = bone.getFloat("offset_z", 0.0F);
-            float scale = Math.max(0.1F, bone.getFloat("scale", 1.0F));
-            boolean visible = bone.getBoolean("visible", true);
+            float pitch = bone.getFloatOr("pitch", 0.0F);
+            float yaw = bone.getFloatOr("yaw", 0.0F);
+            float roll = bone.getFloatOr("roll", 0.0F);
+            float offsetX = bone.getFloatOr("offset_x", 0.0F);
+            float offsetY = bone.getFloatOr("offset_y", 0.0F);
+            float offsetZ = bone.getFloatOr("offset_z", 0.0F);
+            float scale = Math.max(0.1F, bone.getFloatOr("scale", 1.0F));
+            boolean visible = bone.getBooleanOr("visible", true);
             if (!visible) {
                 hiddenMeshes.addAll(BodyPoseSkeletalPreviewRenderer.getHiddenMeshNamesForPoseTarget(name));
             }
@@ -303,12 +303,12 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
             }
         }
 
-        matrices.push();
+        matrices.pushPose();
         matrices.scale(1.0F, -1.0F, 1.0F);
         applyTrueSkeletalPlacementTransform(matrices, customData);
         boolean rendered = BodyPoseSkeletalPreviewRenderer.render(matrices, vertexConsumers, data.texture(), light,
                 rotations, offsets, scales, Set.of(), "slim".equals(data.armModel()), renderLayer, hiddenMeshes, customData);
-        matrices.pop();
+        matrices.popPose();
         return rendered;
     }
 
@@ -316,7 +316,7 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
      * 渲染单个部位的外层：应用父部件变换→应用外层变换→尝试体素渲染，
      * 若体素渲染失败（返回false），则回退到标准的outer层渲染。
      */
-    private void renderVoxelLayer(MatrixStack matrices, VertexConsumerProvider vertexConsumers, RenderLayer renderLayer,
+    private void renderVoxelLayer(PoseStack matrices, MultiBufferSource vertexConsumers, RenderType renderLayer,
                                   int light, int overlay, ModelPart outer, VoxelRenderCall voxelRenderCall,
                                   ModelPart... ancestors) {
         if (outer == null || !outer.visible) {
@@ -324,17 +324,17 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
         }
 
         for (ModelPart ancestor : ancestors) if (ancestor == null) return;
-        matrices.push();
+        matrices.pushPose();
         try {
-            for (ModelPart ancestor : ancestors) ancestor.applyTransform(matrices);
+            for (ModelPart ancestor : ancestors) ancestor.translateAndRotate(matrices);
             boolean renderedVoxelLayer;
-            matrices.push();
+            matrices.pushPose();
             try {
-                outer.applyTransform(matrices);
+                outer.translateAndRotate(matrices);
                 renderedVoxelLayer = voxelRenderCall.render(matrices, vertexConsumers.getBuffer(renderLayer));
-            } finally { matrices.pop(); }
+            } finally { matrices.popPose(); }
             if (!renderedVoxelLayer) outer.render(matrices, vertexConsumers.getBuffer(renderLayer), light, overlay);
-        } finally { matrices.pop(); }
+        } finally { matrices.popPose(); }
     }
 
     private static ModelPart getChild(ModelPart part, String childName) {
@@ -368,60 +368,60 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
 
     /** 体素渲染回调接口：执行体素渲染并返回是否成功 */
     private interface VoxelRenderCall {
-        boolean render(MatrixStack matrices, VertexConsumer vertexConsumer);
+        boolean render(PoseStack matrices, VertexConsumer vertexConsumer);
     }
 
-    private void renderStains(MatrixStack matrices,VertexConsumerProvider consumers,PlayerEntityModel model,
-                              boolean slim,NbtCompound data,int light,String onlyPart) {
+    private void renderStains(PoseStack matrices,MultiBufferSource consumers,PlayerModel model,
+                              boolean slim,CompoundTag data,int light,String onlyPart) {
         if(data==null)return;
-        String id=data.getCompoundOrEmpty(com.kuilunfuzhe.monvhua.features.forensics.Forensics.BINDING).getString("id","");
+        String id=data.getCompoundOrEmpty(com.kuilunfuzhe.monvhua.features.forensics.Forensics.BINDING).getStringOr("id","");
         boolean recorded=data.contains("recorded_stains");
         if(id.isEmpty()&&!recorded)return;
         var vertices=consumers.getBuffer(PaintRenderLayers.paintOverlay());
         for(String surface:java.util.List.of("body_upper","body_lower","left_arm_lower","right_arm_lower")) {
             String part=physicsPart(surface);if(!onlyPart.isEmpty()&&!part.equals(onlyPart))continue;
-            int amount=recorded?Math.clamp(data.getCompoundOrEmpty("recorded_stains").getInt(part.equals("torso")?"torso":"hands",0),0,16)
+            int amount=recorded?Math.clamp(data.getCompoundOrEmpty("recorded_stains").getIntOr(part.equals("torso")?"torso":"hands",0),0,16)
                 :com.kuilunfuzhe.monvhua.features.forensics.blood.BodyStainClient.level("c/"+id,part.equals("torso"));
             if(amount<=0)continue;var target=surfaceTarget(model,slim,surface);if(target==null)continue;
-            matrices.push();model.getRootPart().applyTransform(matrices);for(var element:target.path())if(element!=null)element.applyTransform(matrices);
+            matrices.pushPose();model.root().translateAndRotate(matrices);for(var element:target.path())if(element!=null)element.translateAndRotate(matrices);
             for(int y=1;y<7;y++)for(int x=1;x<7;x++)if(Math.floorMod(x*31+y*17,11)<=Math.min(9,amount+2))
-                appendPaintPixel(vertices,matrices.peek().getPositionMatrix(),target.cuboid(),Direction.NORTH,OUTER_LAYER_PAINT_OFFSET+.002f,x,y,8,8,
+                appendPaintPixel(vertices,matrices.last().pose(),target.cuboid(),Direction.NORTH,OUTER_LAYER_PAINT_OFFSET+.002f,x,y,8,8,
                     (Math.min(235,80+amount*12)<<24)|0x6e0810,light);
-            matrices.pop();
+            matrices.popPose();
         }
     }
 
     /** Independent wound layer: painting/eraser never edits this data. */
-    private void renderWounds(MatrixStack matrices, VertexConsumerProvider consumers, PlayerEntityModel model,
-                              boolean slim, NbtCompound data, int light) {
+    private void renderWounds(PoseStack matrices, MultiBufferSource consumers, PlayerModel model,
+                              boolean slim, CompoundTag data, int light) {
         if (data == null) return;
         VertexConsumer vertices = consumers.getBuffer(PaintRenderLayers.paintOverlay());
         for (var element : data.getListOrEmpty("corpse_wounds")) {
-            if (!(element instanceof NbtCompound wound)) continue;
-            SurfaceTarget target = surfaceTarget(model, slim, wound.getString("surface", ""));
+            if (!(element instanceof CompoundTag wound)) continue;
+            SurfaceTarget target = surfaceTarget(model, slim, wound.getStringOr("surface", ""));
             if (target == null) continue;
             Direction face;
-            try { face = Direction.valueOf(wound.getString("face", "")); } catch (IllegalArgumentException e) { continue; }
-            double u = wound.getDouble("u", .5), v = wound.getDouble("v", .5);
+            try { face = Direction.valueOf(wound.getStringOr("face", "")); } catch (IllegalArgumentException e) { continue; }
+            double u = wound.getDoubleOr("u", .5), v = wound.getDoubleOr("v", .5);
             if (!Double.isFinite(u) || !Double.isFinite(v) || u < 0 || u > 1 || v < 0 || v > 1) continue;
             Cuboid box = target.cuboid();
             double faceWidth = face.getAxis() == Direction.Axis.X ? box.depth() : box.width();
             double faceHeight = face.getAxis() == Direction.Axis.Y ? box.depth() : box.height();
-            matrices.push(); model.getRootPart().applyTransform(matrices);
-            for (ModelPart part : target.path()) if (part != null) part.applyTransform(matrices);
-            for (String kind : wound.getString("kinds", "").split("\\+")) {
-                int seed = java.util.Objects.hash(wound.getString("surface", ""), face.name(), u, v, kind);
+            matrices.pushPose(); model.root().translateAndRotate(matrices);
+            for (ModelPart part : target.path()) if (part != null) part.translateAndRotate(matrices);
+            for (String kind : wound.getStringOr("kinds", "").split("\\+")) {
+                int seed = java.util.Objects.hash(wound.getStringOr("surface", ""), face.name(), u, v, kind);
                 var sample = com.kuilunfuzhe.monvhua.features.forensics.WoundSampleCache.SHARED.sample(
-                        kind,seed,wound.getString("severity","moderate"),faceWidth,faceHeight,u,v);
-                for(var pixel:sample.pixels())appendPaintPixel(vertices,matrices.peek().getPositionMatrix(),target.cuboid(),face,
+                        kind,seed,wound.getStringOr("severity","moderate"),faceWidth,faceHeight,u,v);
+                for(var pixel:sample.pixels())appendPaintPixel(vertices,matrices.last().pose(),target.cuboid(),face,
                         OUTER_LAYER_PAINT_OFFSET+.001f,pixel.x(),pixel.y(),sample.gridWidth(),sample.gridHeight(),pixel.color(),light);
             }
-            matrices.pop();
+            matrices.popPose();
         }
     }
 
-    private void renderModelPaint(MatrixStack matrices, VertexConsumerProvider vertexConsumers, PlayerEntityModel model,
-                                  boolean slim, net.minecraft.util.Identifier texture, NbtCompound customData, int light) {
+    private void renderModelPaint(PoseStack matrices, MultiBufferSource vertexConsumers, PlayerModel model,
+                                  boolean slim, net.minecraft.resources.ResourceLocation texture, CompoundTag customData, int light) {
         if (customData == null || !customData.contains(ModelPaintData.MODEL_PAINT_KEY)) {
             return;
         }
@@ -430,40 +430,40 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
         for (ModelPaintData.ModelFace face : ModelPaintData.readFaces(customData, slim)) {
             OuterPaintTarget outerTarget = outerPaintTarget(model, slim, face.surface());
             if (outerTarget != null && skinPixels != null) {
-                matrices.push();
-                model.getRootPart().applyTransform(matrices);
+                matrices.pushPose();
+                model.root().translateAndRotate(matrices);
                 for (ModelPart part : outerTarget.path()) {
                     if (part == null) {
-                        matrices.pop();
+                        matrices.popPose();
                         return;
                     }
-                    part.applyTransform(matrices);
+                    part.translateAndRotate(matrices);
                 }
-                renderOuterEdgePaint(vertices, matrices.peek().getPositionMatrix(), outerTarget, skinPixels,
+                renderOuterEdgePaint(vertices, matrices.last().pose(), outerTarget, skinPixels,
                         face.face(), face.width(), face.height(), face.pixels(), light);
-                matrices.pop();
+                matrices.popPose();
                 continue;
             }
             SurfaceTarget target = surfaceTarget(model, slim, face.surface());
             if (target == null) {
                 continue;
             }
-            matrices.push();
-            model.getRootPart().applyTransform(matrices);
+            matrices.pushPose();
+            model.root().translateAndRotate(matrices);
             for (ModelPart part : target.path()) {
                 if (part == null) {
-                    matrices.pop();
+                    matrices.popPose();
                     return;
                 }
-                part.applyTransform(matrices);
+                part.translateAndRotate(matrices);
             }
-            renderPaintFace(vertices, matrices.peek().getPositionMatrix(), target.cuboid(), target.paintOffset(),
+            renderPaintFace(vertices, matrices.last().pose(), target.cuboid(), target.paintOffset(),
                     face.face(), face.width(), face.height(), face.pixels(), light);
-            matrices.pop();
+            matrices.popPose();
         }
     }
 
-    private OuterPaintTarget outerPaintTarget(PlayerEntityModel model, boolean slim, String surface) {
+    private OuterPaintTarget outerPaintTarget(PlayerModel model, boolean slim, String surface) {
         OuterSurfaceKey key = OuterSurfaceKey.parse(surface);
         if (key == null) {
             return null;
@@ -508,7 +508,7 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
         };
     }
 
-    private SurfaceTarget surfaceTarget(PlayerEntityModel model, boolean slim, String surface) {
+    private SurfaceTarget surfaceTarget(PlayerModel model, boolean slim, String surface) {
         ModelPart waist = getChild(model.body, CombinedBodyModelData.WAIST);
         ModelPart waistJacket = getChild(waist, CombinedBodyModelData.WAIST_JACKET);
         ModelPart leftForearm = getChild(model.leftArm, CombinedBodyModelData.LEFT_FOREARM);
@@ -811,12 +811,12 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
     private static void vertex(VertexConsumer vertices, Matrix4f matrix, float x, float y, float z, int color,
                                float normalX, float normalY, float normalZ, int light) {
         int alpha = (color >>> 24) & 0xFF;
-        vertices.vertex(matrix, x, y, z)
-                .color((color >>> 16) & 0xFF, (color >>> 8) & 0xFF, color & 0xFF, alpha)
-                .texture(0.0F, 0.0F)
-                .overlay(OverlayTexture.DEFAULT_UV)
-                .light(light == 0 ? LightmapTextureManager.MAX_LIGHT_COORDINATE : light)
-                .normal(normalX, normalY, normalZ);
+        vertices.addVertex(matrix, x, y, z)
+                .setColor((color >>> 16) & 0xFF, (color >>> 8) & 0xFF, color & 0xFF, alpha)
+                .setUv(0.0F, 0.0F)
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(light == 0 ? LightTexture.FULL_BRIGHT : light)
+                .setNormal(normalX, normalY, normalZ);
     }
 
     private record SurfaceTarget(ModelPart[] path, Cuboid cuboid, float paintOffset) {
@@ -898,15 +898,15 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
         LEFT
     }
 
-    public static void resetModel(PlayerEntityModel model) {
-        for (ModelPart part : model.getRootPart().traverse()) {
-            part.resetTransform();
+    public static void resetModel(PlayerModel model) {
+        for (ModelPart part : model.root().getAllParts()) {
+            part.resetPose();
             part.visible = true;
-            part.hidden = false;
+            part.skipDraw = false;
         }
     }
 
-    public static void applyPoseData(PlayerEntityModel model, NbtCompound data) {
+    public static void applyPoseData(PlayerModel model, CompoundTag data) {
         if (data == null) {
             return;
         }
@@ -918,28 +918,28 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
         applyPartPose(model.rightLeg, data, "right_leg");
     }
 
-    private static void applyTorsoPose(PlayerEntityModel model, NbtCompound data) {
+    private static void applyTorsoPose(PlayerModel model, CompoundTag data) {
         ModelPart blendPart = getBlendPart(model.body, "torso");
         if (blendPart != null) {
             blendPart.visible = false;
         }
         TorsoBendFollower.applyPose(model,
-                data.getFloat("pose_torso_pitch", 0.0F),
-                data.getFloat("pose_torso_yaw", 0.0F),
-                data.getFloat("pose_torso_roll", 0.0F),
-                Math.max(0.1F, data.getFloat("pose_torso_scale", 1.0F)));
+                data.getFloatOr("pose_torso_pitch", 0.0F),
+                data.getFloatOr("pose_torso_yaw", 0.0F),
+                data.getFloatOr("pose_torso_roll", 0.0F),
+                Math.max(0.1F, data.getFloatOr("pose_torso_scale", 1.0F)));
         if (hasBendPose(data, "torso")) {
             if (blendPart != null) {
                 blendPart.visible = true;
             }
             TorsoBendFollower.apply(model,
-                    data.getFloat("bend_torso_pitch", 0.0F),
-                    data.getFloat("bend_torso_yaw", 0.0F),
-                    data.getFloat("bend_torso_roll", 0.0F));
+                    data.getFloatOr("bend_torso_pitch", 0.0F),
+                    data.getFloatOr("bend_torso_yaw", 0.0F),
+                    data.getFloatOr("bend_torso_roll", 0.0F));
         }
     }
 
-    private static void applyPartPose(ModelPart part, NbtCompound data, String partName) {
+    private static void applyPartPose(ModelPart part, CompoundTag data, String partName) {
         applyPose(part, data, partName);
         ModelPart blendPart = getBlendPart(part, partName);
         if (blendPart != null) {
@@ -979,86 +979,86 @@ public class CombinedBodySpecialModelRenderer extends BodyPartSpecialModelRender
         return childName != null && part.hasChild(childName) ? part.getChild(childName) : null;
     }
 
-    private static void applyPose(ModelPart part, NbtCompound data, String partName) {
+    private static void applyPose(ModelPart part, CompoundTag data, String partName) {
         float degreesToRadians = (float) (Math.PI / 180.0);
-        part.pitch += data.getFloat("pose_" + partName + "_pitch", 0.0F) * degreesToRadians;
-        part.yaw += data.getFloat("pose_" + partName + "_yaw", 0.0F) * degreesToRadians;
-        part.roll += data.getFloat("pose_" + partName + "_roll", 0.0F) * degreesToRadians;
-        float scale = Math.max(0.1F, data.getFloat("pose_" + partName + "_scale", 1.0F));
+        part.xRot += data.getFloatOr("pose_" + partName + "_pitch", 0.0F) * degreesToRadians;
+        part.yRot += data.getFloatOr("pose_" + partName + "_yaw", 0.0F) * degreesToRadians;
+        part.zRot += data.getFloatOr("pose_" + partName + "_roll", 0.0F) * degreesToRadians;
+        float scale = Math.max(0.1F, data.getFloatOr("pose_" + partName + "_scale", 1.0F));
         part.xScale *= scale;
         part.yScale *= scale;
         part.zScale *= scale;
     }
 
-    private static void applyBendPose(ModelPart part, NbtCompound data, String partName) {
+    private static void applyBendPose(ModelPart part, CompoundTag data, String partName) {
         float degreesToRadians = (float) (Math.PI / 180.0);
-        part.pitch += data.getFloat("bend_" + partName + "_pitch", 0.0F) * degreesToRadians;
-        part.yaw += data.getFloat("bend_" + partName + "_yaw", 0.0F) * degreesToRadians;
-        part.roll += data.getFloat("bend_" + partName + "_roll", 0.0F) * degreesToRadians;
+        part.xRot += data.getFloatOr("bend_" + partName + "_pitch", 0.0F) * degreesToRadians;
+        part.yRot += data.getFloatOr("bend_" + partName + "_yaw", 0.0F) * degreesToRadians;
+        part.zRot += data.getFloatOr("bend_" + partName + "_roll", 0.0F) * degreesToRadians;
     }
 
-    private static void applyHalfBendPose(ModelPart part, NbtCompound data, String partName) {
+    private static void applyHalfBendPose(ModelPart part, CompoundTag data, String partName) {
         float degreesToRadians = (float) (Math.PI / 180.0);
-        part.pitch += data.getFloat("bend_" + partName + "_pitch", 0.0F) * 0.5F * degreesToRadians;
-        part.yaw += data.getFloat("bend_" + partName + "_yaw", 0.0F) * 0.5F * degreesToRadians;
-        part.roll += data.getFloat("bend_" + partName + "_roll", 0.0F) * 0.5F * degreesToRadians;
+        part.xRot += data.getFloatOr("bend_" + partName + "_pitch", 0.0F) * 0.5F * degreesToRadians;
+        part.yRot += data.getFloatOr("bend_" + partName + "_yaw", 0.0F) * 0.5F * degreesToRadians;
+        part.zRot += data.getFloatOr("bend_" + partName + "_roll", 0.0F) * 0.5F * degreesToRadians;
     }
 
-    private static boolean hasBendPose(NbtCompound data, String partName) {
-        return data.getFloat("bend_" + partName + "_pitch", 0.0F) != 0.0F
-                || data.getFloat("bend_" + partName + "_yaw", 0.0F) != 0.0F
-                || data.getFloat("bend_" + partName + "_roll", 0.0F) != 0.0F;
+    private static boolean hasBendPose(CompoundTag data, String partName) {
+        return data.getFloatOr("bend_" + partName + "_pitch", 0.0F) != 0.0F
+                || data.getFloatOr("bend_" + partName + "_yaw", 0.0F) != 0.0F
+                || data.getFloatOr("bend_" + partName + "_roll", 0.0F) != 0.0F;
     }
 
 
-    private static void applyPlacementTransform(MatrixStack matrices, NbtCompound data) {
+    private static void applyPlacementTransform(PoseStack matrices, CompoundTag data) {
         if (data == null) {
             return;
         }
         matrices.translate(
-                data.getFloat("pose_model_offset_x", 0.0F),
-                data.getFloat("pose_model_offset_y", 0.0F),
-                data.getFloat("pose_model_offset_z", 0.0F));
-        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(data.getFloat("pose_model_pitch", 0.0F)));
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-data.getFloat("pose_model_yaw", 0.0F)));
-        matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(data.getFloat("pose_model_roll", 0.0F)));
-        float scale = Math.max(0.1F, data.getFloat("pose_model_scale", 1.0F)) * data.getFloat("corpse_scale", 1.0F);
+                data.getFloatOr("pose_model_offset_x", 0.0F),
+                data.getFloatOr("pose_model_offset_y", 0.0F),
+                data.getFloatOr("pose_model_offset_z", 0.0F));
+        matrices.mulPose(Axis.XP.rotationDegrees(data.getFloatOr("pose_model_pitch", 0.0F)));
+        matrices.mulPose(Axis.YP.rotationDegrees(-data.getFloatOr("pose_model_yaw", 0.0F)));
+        matrices.mulPose(Axis.ZP.rotationDegrees(data.getFloatOr("pose_model_roll", 0.0F)));
+        float scale = Math.max(0.1F, data.getFloatOr("pose_model_scale", 1.0F)) * data.getFloatOr("corpse_scale", 1.0F);
         matrices.scale(scale, scale, scale);
     }
 
-    private static void applyTrueSkeletalPlacementTransform(MatrixStack matrices, NbtCompound data) {
+    private static void applyTrueSkeletalPlacementTransform(PoseStack matrices, CompoundTag data) {
         if (data == null) {
             return;
         }
         matrices.translate(
-                data.getFloat("pose_model_offset_x", 0.0F),
-                data.getFloat("pose_model_offset_y", 0.0F),
-                data.getFloat("pose_model_offset_z", 0.0F));
-        matrices.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-data.getFloat("pose_model_pitch", 0.0F)));
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(data.getFloat("pose_model_yaw", 0.0F)));
-        matrices.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-data.getFloat("pose_model_roll", 0.0F)));
-        float scale = Math.max(0.1F, data.getFloat("pose_model_scale", 1.0F)) * data.getFloat("corpse_scale", 1.0F);
+                data.getFloatOr("pose_model_offset_x", 0.0F),
+                data.getFloatOr("pose_model_offset_y", 0.0F),
+                data.getFloatOr("pose_model_offset_z", 0.0F));
+        matrices.mulPose(Axis.XP.rotationDegrees(-data.getFloatOr("pose_model_pitch", 0.0F)));
+        matrices.mulPose(Axis.YP.rotationDegrees(data.getFloatOr("pose_model_yaw", 0.0F)));
+        matrices.mulPose(Axis.ZP.rotationDegrees(-data.getFloatOr("pose_model_roll", 0.0F)));
+        float scale = Math.max(0.1F, data.getFloatOr("pose_model_scale", 1.0F)) * data.getFloatOr("corpse_scale", 1.0F);
         matrices.scale(scale, scale, scale);
     }
 
     @Override
-    public void collectVertices(Set<Vector3f> vertices) {
-        MatrixStack matrixStack = new MatrixStack();
+    public void getExtents(Set<Vector3f> vertices) {
+        PoseStack matrixStack = new PoseStack();
         matrixStack.translate(0.5F, 1.0F, 0.5F);
         matrixStack.scale(-1.0F, -1.0F, 1.0F);
-        this.model.getRootPart().collectVertices(matrixStack, vertices);
+        this.model.root().getExtentsForGui(matrixStack, vertices);
     }
 
     public static class Unbaked extends BodyPartSpecialModelRenderer.Unbaked {
-        public static final MapCodec<Unbaked> CODEC = MapCodec.unit(Unbaked::new);
+        public static final MapCodec<com.kuilunfuzhe.monvhua.renderer.body.special.CombinedBodySpecialModelRenderer.Unbaked> CODEC = MapCodec.unit(com.kuilunfuzhe.monvhua.renderer.body.special.CombinedBodySpecialModelRenderer.Unbaked::new);
 
         @Override
-        public MapCodec<Unbaked> getCodec() {
+        public MapCodec<com.kuilunfuzhe.monvhua.renderer.body.special.CombinedBodySpecialModelRenderer.Unbaked> type() {
             return CODEC;
         }
 
         @Override
-        public BodyPartSpecialModelRenderer bake(LoadedEntityModels entityModels) {
+        public BodyPartSpecialModelRenderer bake(EntityModelSet entityModels) {
             return new CombinedBodySpecialModelRenderer(entityModels);
         }
     }

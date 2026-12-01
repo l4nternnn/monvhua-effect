@@ -1,8 +1,8 @@
 package com.kuilunfuzhe.monvhua.features.daynight;
 
-import net.minecraft.scoreboard.ScoreHolder;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.Identifier;
+import net.minecraft.world.scores.ScoreHolder;
 
 /** Versioned handoff API. Business clock units/conversions belong exclusively to the pack. */
 public final class DayNightLegacyBridge {
@@ -12,10 +12,10 @@ public final class DayNightLegacyBridge {
     public static boolean available(MinecraftServer server) { return diagnose(server).isEmpty(); }
     public static String diagnose(MinecraftServer server) {
         for (String name : FUNCTIONS) {
-            if (server.getCommandFunctionManager().getFunction(Identifier.of("times", "bridge/" + name)).isEmpty())
+            if (server.getFunctions().get(ResourceLocation.fromNamespaceAndPath("times", "bridge/" + name)).isEmpty())
                 return "当前世界缺少适配函数 times:bridge/"+name+"；请安装适配包并 /reload";
         }
-        if(server.getScoreboard().getNullableObjective(OBJECTIVE)==null)
+        if(server.getScoreboard().getObjective(OBJECTIVE)==null)
             return "适配函数已安装，但初始化记分板缺失；请 /reload 并检查加载日志";
         int api=score(server,"#api",OBJECTIVE,0);
         if(api!=API) return "数据包协议版本为 "+api+"，当前模组需要 "+API;
@@ -37,18 +37,18 @@ public final class DayNightLegacyBridge {
                 && score(server,"#owner",OBJECTIVE,-1) == (mod ? 1 : 0);
     }
     public static void call(MinecraftServer server, String name) {
-        server.getCommandManager().executeWithPrefix(server.getCommandSource().withSilent().withLevel(2),
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput().withPermission(2),
                 "function times:bridge/" + name);
     }
     public static int score(MinecraftServer server, String holder, String objective, int fallback) {
-        var board=server.getScoreboard(); var obj=board.getNullableObjective(objective);
+        var board=server.getScoreboard(); var obj=board.getObjective(objective);
         if (obj == null) return fallback;
-        var value=board.getScore(ScoreHolder.fromName(holder),obj);
-        return value == null ? fallback : value.getScore();
+        var value=board.getPlayerScoreInfo(ScoreHolder.forNameOnly(holder),obj);
+        return value == null ? fallback : value.value();
     }
     public static void write(MinecraftServer server, String holder, int value) {
-        var board=server.getScoreboard(); var obj=board.getNullableObjective(OBJECTIVE);
-        if (obj != null) board.getOrCreateScore(ScoreHolder.fromName(holder),obj).setScore(value);
+        var board=server.getScoreboard(); var obj=board.getObjective(OBJECTIVE);
+        if (obj != null) board.getOrCreatePlayerScore(ScoreHolder.forNameOnly(holder),obj).set(value);
     }
     public static boolean paused(MinecraftServer server) {
         return score(server,"GlobalTime","TimeState",0) == 1;

@@ -1,14 +1,14 @@
 package com.kuilunfuzhe.monvhua.features.forensics;
 
 import com.kuilunfuzhe.monvhua.features.forensics.physics.*;
-import net.minecraft.Bootstrap;
 import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
 import org.junit.jupiter.api.*;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CorpseManipulationTest {
-    @BeforeAll static void bootstrap(){SharedConstants.createGameVersion();Bootstrap.initialize();}
+    @BeforeAll static void bootstrap(){SharedConstants.tryDetectVersion();Bootstrap.bootStrap();}
     @Test void pinnedSelectionDoesNotDependOnClientsWholeBodyMode(){
         for(String part:List.of("head","left_arm","right_arm","left_leg","right_leg")){
             assertTrue(CorpseGrabController.localSelection(false,"none",part,6));

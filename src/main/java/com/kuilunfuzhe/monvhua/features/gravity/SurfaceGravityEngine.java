@@ -1,26 +1,25 @@
 package com.kuilunfuzhe.monvhua.features.gravity;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.block.TrapdoorBlock;
 import com.kuilunfuzhe.monvhua.item.gravity.GravityItems;
 import com.kuilunfuzhe.monvhua.mixin.gravity.SurfaceGravityEntityAccessor;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityPose;
-import net.minecraft.entity.MovementType;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.registry.tag.BlockTags;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.PlayerInput;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.shape.VoxelShape;
-
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 public final class SurfaceGravityEngine {
     private static final double SUPPORT_EPSILON = 0.035D;
@@ -57,7 +56,7 @@ public final class SurfaceGravityEngine {
     private SurfaceGravityEngine() {
     }
 
-    public static boolean tick(Entity entity, PlayerInput input, SurfaceState state) {
+    public static boolean tick(Entity entity, Input input, SurfaceState state) {
         if (entity == null || input == null || state == null || state.downDirection == null) {
             return false;
         }
@@ -81,12 +80,12 @@ public final class SurfaceGravityEngine {
 
         Direction downDirection = state.downDirection;
         if (downDirection != Direction.DOWN) {
-            state.updateCrouch(input.sneak() || entity.isInPose(EntityPose.CROUCHING), entity.age);
+            state.updateCrouch(input.shift() || entity.hasPose(Pose.CROUCHING), entity.tickCount);
         }
-        Vec3d down = SurfaceGravityBasis.directionVector(downDirection);
-        Vec3d up = down.multiply(-1.0D);
-        Vec3d velocity = entity.getVelocity();
-        double downSpeed = velocity.dotProduct(down);
+        Vec3 down = SurfaceGravityBasis.directionVector(downDirection);
+        Vec3 up = down.scale(-1.0D);
+        Vec3 velocity = entity.getDeltaMovement();
+        double downSpeed = velocity.dot(down);
         double supportReach = state.attached ? STEP_DOWN_REACH : SUPPORT_PROBE;
         SurfaceSupport support = state.detachTicks <= 0 && downSpeed >= -0.02D
                 ? findSupport(entity, downDirection, supportReach)
@@ -97,20 +96,20 @@ public final class SurfaceGravityEngine {
         if (support != null) {
             state.attached = true;
             state.edgeTransferGraceTicks = canAutoTransfer ? EDGE_TRANSFER_GRACE_TICKS : 0;
-            Vec3d acceleration = inputAcceleration(input, downDirection, state.localYaw, groundAcceleration(input));
-            Vec3d tangential = SurfaceGravityBasis.reject(velocity, down).add(acceleration);
-            if (input.sneak()) {
-                tangential = tangential.multiply(0.35D);
+            Vec3 acceleration = inputAcceleration(input, downDirection, state.localYaw, groundAcceleration(input));
+            Vec3 tangential = SurfaceGravityBasis.reject(velocity, down).add(acceleration);
+            if (input.shift()) {
+                tangential = tangential.scale(0.35D);
             }
             double correction = support.gap() - SUPPORT_TARGET_GAP;
             double correctionSpeed = supportCorrectionSpeed(correction);
-            Vec3d moveVelocity = tangential.add(down.multiply(correctionSpeed));
+            Vec3 moveVelocity = tangential.add(down.scale(correctionSpeed));
 
             if (input.jump()) {
                 state.detachTicks = JUMP_DETACH_TICKS;
                 state.attached = false;
-                Vec3d jumpVelocity = tangential.add(up.multiply(JUMP_SPEED));
-                Vec3d moved = move(entity, jumpVelocity, downDirection);
+                Vec3 jumpVelocity = tangential.add(up.scale(JUMP_SPEED));
+                Vec3 moved = move(entity, jumpVelocity, downDirection);
                 velocity = applyDrag(moved, down, AIR_TANGENT_DRAG);
                 setSurfaceGrounded(entity, false);
             } else {
@@ -121,51 +120,51 @@ public final class SurfaceGravityEngine {
             }
         } else if (canAutoTransfer && tryEdgeTransfer(entity, input, state, downDirection, velocity)) {
             Direction nextDown = state.downDirection;
-            Vec3d nextDownVec = SurfaceGravityBasis.directionVector(nextDown);
-            velocity = SurfaceGravityBasis.reject(entity.getVelocity(), nextDownVec).multiply(GROUND_DRAG);
+            Vec3 nextDownVec = SurfaceGravityBasis.directionVector(nextDown);
+            velocity = SurfaceGravityBasis.reject(entity.getDeltaMovement(), nextDownVec).scale(GROUND_DRAG);
             setSurfaceGrounded(entity, true);
         } else if (canAutoTransfer && holdEdgeTransferGrace(entity, input, state, downDirection, velocity)) {
-            velocity = entity.getVelocity();
+            velocity = entity.getDeltaMovement();
         } else if (climbable && (input.forward() || input.jump())) {
             state.attached = false;
-            Vec3d acceleration = inputAcceleration(input, downDirection, state.localYaw, SNEAK_ACCELERATION);
-            Vec3d climbVelocity = SurfaceGravityBasis.reject(velocity, down).add(acceleration).add(up.multiply(CLIMB_SPEED));
-            Vec3d moved = move(entity, climbVelocity, downDirection);
+            Vec3 acceleration = inputAcceleration(input, downDirection, state.localYaw, SNEAK_ACCELERATION);
+            Vec3 climbVelocity = SurfaceGravityBasis.reject(velocity, down).add(acceleration).add(up.scale(CLIMB_SPEED));
+            Vec3 moved = move(entity, climbVelocity, downDirection);
             velocity = applyDrag(moved, down, AIR_TANGENT_DRAG);
             setSurfaceGrounded(entity, false);
         } else {
             state.attached = false;
-            Vec3d acceleration = inputAcceleration(input, downDirection, state.localYaw, AIR_ACCELERATION);
+            Vec3 acceleration = inputAcceleration(input, downDirection, state.localYaw, AIR_ACCELERATION);
             double nextDownSpeed = Math.min(downSpeed + GRAVITY, MAX_FALL_SPEED);
-            Vec3d tangential = SurfaceGravityBasis.reject(velocity, down).add(acceleration);
-            Vec3d moveVelocity = tangential.add(down.multiply(nextDownSpeed));
-            Vec3d moved = move(entity, moveVelocity, downDirection);
+            Vec3 tangential = SurfaceGravityBasis.reject(velocity, down).add(acceleration);
+            Vec3 moveVelocity = tangential.add(down.scale(nextDownSpeed));
+            Vec3 moved = move(entity, moveVelocity, downDirection);
             velocity = applyDrag(moved, down, AIR_TANGENT_DRAG);
             setSurfaceGrounded(entity, false);
         }
 
-        entity.setVelocity(velocity);
+        entity.setDeltaMovement(velocity);
         updateBodyYaw(state);
         return true;
     }
 
     private static boolean shouldUseVanilla(Entity entity) {
-        return entity.isTouchingWater() || entity.isInLava() || entity.hasVehicle()
-                || entity instanceof PlayerEntity player && player.getAbilities().flying;
+        return entity.isInWater() || entity.isInLava() || entity.isPassenger()
+                || entity instanceof Player player && player.getAbilities().flying;
     }
 
     private static void clearEntitySurface(Entity entity) {
         entity.setNoGravity(false);
         entity.fallDistance = 0.0F;
-        if (entity instanceof ServerPlayerEntity player) {
+        if (entity instanceof ServerPlayer player) {
             GravityMagic.clearSurfaceGravity(player);
         } else {
             GravityMagic.clearClientSurfaceGravity(entity);
         }
     }
 
-    private static double groundAcceleration(PlayerInput input) {
-        if (input.sneak()) {
+    private static double groundAcceleration(Input input) {
+        if (input.shift()) {
             return SNEAK_ACCELERATION;
         }
         if (input.sprint()) {
@@ -174,35 +173,35 @@ public final class SurfaceGravityEngine {
         return WALK_ACCELERATION;
     }
 
-    private static Vec3d inputAcceleration(PlayerInput input, Direction downDirection, float localYaw, double acceleration) {
-        return inputMovement(input, downDirection, localYaw).multiply(acceleration);
+    private static Vec3 inputAcceleration(Input input, Direction downDirection, float localYaw, double acceleration) {
+        return inputMovement(input, downDirection, localYaw).scale(acceleration);
     }
 
-    private static Vec3d inputMovement(PlayerInput input, Direction downDirection, float localYaw) {
+    private static Vec3 inputMovement(Input input, Direction downDirection, float localYaw) {
         double forwardAmount = (input.forward() ? 1.0D : 0.0D) - (input.backward() ? 1.0D : 0.0D);
         double sideAmount = (input.right() ? 1.0D : 0.0D) - (input.left() ? 1.0D : 0.0D);
         if (forwardAmount == 0.0D && sideAmount == 0.0D) {
-            return Vec3d.ZERO;
+            return Vec3.ZERO;
         }
 
-        Vec3d forward = SurfaceGravityBasis.movementForward(downDirection, localYaw);
-        Vec3d right = SurfaceGravityBasis.movementRight(downDirection, localYaw);
-        Vec3d movement = forward.multiply(forwardAmount).add(right.multiply(sideAmount));
-        if (movement.lengthSquared() > 1.0D) {
+        Vec3 forward = SurfaceGravityBasis.movementForward(downDirection, localYaw);
+        Vec3 right = SurfaceGravityBasis.movementRight(downDirection, localYaw);
+        Vec3 movement = forward.scale(forwardAmount).add(right.scale(sideAmount));
+        if (movement.lengthSqr() > 1.0D) {
             movement = movement.normalize();
         }
         return movement;
     }
 
     private static boolean isMainHandHoldingGravityWand(Entity entity) {
-        return entity instanceof PlayerEntity player
-                && player.getMainHandStack().getItem() == GravityItems.GRAVITY_WAND;
+        return entity instanceof Player player
+                && player.getMainHandItem().getItem() == GravityItems.GRAVITY_WAND;
     }
 
-    private static Vec3d applyDrag(Vec3d velocity, Vec3d down, double tangentDrag) {
-        double axisSpeed = velocity.dotProduct(down) * AIR_AXIS_DRAG;
-        Vec3d tangential = SurfaceGravityBasis.reject(velocity, down).multiply(tangentDrag);
-        return tangential.add(down.multiply(axisSpeed));
+    private static Vec3 applyDrag(Vec3 velocity, Vec3 down, double tangentDrag) {
+        double axisSpeed = velocity.dot(down) * AIR_AXIS_DRAG;
+        Vec3 tangential = SurfaceGravityBasis.reject(velocity, down).scale(tangentDrag);
+        return tangential.add(down.scale(axisSpeed));
     }
 
     private static double supportCorrectionSpeed(double correction) {
@@ -215,9 +214,9 @@ public final class SurfaceGravityEngine {
         return Math.clamp(correction * 0.35D, -0.04D, 0.04D);
     }
 
-    private static void moveAttached(Entity entity, Vec3d moveVelocity, Direction downDirection) {
-        Vec3d down = SurfaceGravityBasis.directionVector(downDirection);
-        double requestedSq = SurfaceGravityBasis.reject(moveVelocity, down).lengthSquared();
+    private static void moveAttached(Entity entity, Vec3 moveVelocity, Direction downDirection) {
+        Vec3 down = SurfaceGravityBasis.directionVector(downDirection);
+        double requestedSq = SurfaceGravityBasis.reject(moveVelocity, down).lengthSqr();
         if (requestedSq <= 1.0E-8D) {
             move(entity, moveVelocity, downDirection);
             return;
@@ -226,61 +225,61 @@ public final class SurfaceGravityEngine {
         double beforeX = entity.getX();
         double beforeY = entity.getY();
         double beforeZ = entity.getZ();
-        Vec3d moved = move(entity, moveVelocity, downDirection);
+        Vec3 moved = move(entity, moveVelocity, downDirection);
 
         double normalX = entity.getX();
         double normalY = entity.getY();
         double normalZ = entity.getZ();
-        double movedSq = SurfaceGravityBasis.reject(moved, down).lengthSquared();
+        double movedSq = SurfaceGravityBasis.reject(moved, down).lengthSqr();
         if (movedSq >= requestedSq * 0.35D) {
             return;
         }
 
-        SurfaceGravityCollision.setAnchorAndRefreshBox(entity, downDirection, new Vec3d(beforeX, beforeY, beforeZ));
-        Vec3d up = down.multiply(-STEP_HEIGHT);
-        Vec3d stepped = move(entity, moveVelocity.add(up), downDirection);
-        double steppedSq = SurfaceGravityBasis.reject(stepped, down).lengthSquared();
+        SurfaceGravityCollision.setAnchorAndRefreshBox(entity, downDirection, new Vec3(beforeX, beforeY, beforeZ));
+        Vec3 up = down.scale(-STEP_HEIGHT);
+        Vec3 stepped = move(entity, moveVelocity.add(up), downDirection);
+        double steppedSq = SurfaceGravityBasis.reject(stepped, down).lengthSqr();
         SurfaceSupport steppedSupport = findSupport(entity, downDirection, STEP_HEIGHT + SUPPORT_PROBE);
         if (steppedSq < Math.max(movedSq, requestedSq * 0.35D)
                 || steppedSupport == null
                 || steppedSupport.gap() > STEP_HEIGHT * 0.5D) {
-            SurfaceGravityCollision.setAnchorAndRefreshBox(entity, downDirection, new Vec3d(normalX, normalY, normalZ));
+            SurfaceGravityCollision.setAnchorAndRefreshBox(entity, downDirection, new Vec3(normalX, normalY, normalZ));
         }
     }
 
-    private static Vec3d move(Entity entity, Vec3d movement, Direction downDirection) {
-        Vec3d before = entity.getPos();
-        entity.move(MovementType.SELF, movement);
+    private static Vec3 move(Entity entity, Vec3 movement, Direction downDirection) {
+        Vec3 before = entity.position();
+        entity.move(MoverType.SELF, movement);
         SurfaceGravityCollision.refreshBox(entity, downDirection);
-        Vec3d adjusted = entity.getPos().subtract(before);
+        Vec3 adjusted = entity.position().subtract(before);
         updateCollisionFlags(entity, movement, adjusted, downDirection);
         return adjusted;
     }
 
-    private static boolean tryEdgeTransfer(Entity entity, PlayerInput input, SurfaceState state, Direction oldDown, Vec3d velocity) {
+    private static boolean tryEdgeTransfer(Entity entity, Input input, SurfaceState state, Direction oldDown, Vec3 velocity) {
         if ((!state.attached && state.edgeTransferGraceTicks <= 0)
                 || state.edgeTransferCooldown > 0
                 || state.detachTicks > 0
-                || input.sneak()
+                || input.shift()
                 || input.jump()) {
             return false;
         }
 
-        Vec3d movement = inputMovement(input, oldDown, state.localYaw);
-        if (movement.lengthSquared() <= EDGE_TRANSFER_MIN_MOVEMENT) {
+        Vec3 movement = inputMovement(input, oldDown, state.localYaw);
+        if (movement.lengthSqr() <= EDGE_TRANSFER_MIN_MOVEMENT) {
             movement = SurfaceGravityBasis.reject(velocity, SurfaceGravityBasis.directionVector(oldDown));
         }
-        if (movement.lengthSquared() <= EDGE_TRANSFER_MIN_MOVEMENT) {
+        if (movement.lengthSqr() <= EDGE_TRANSFER_MIN_MOVEMENT) {
             return false;
         }
 
-        Vec3d anchor = entity.getPos();
-        List<Vec3d> probeAnchors = edgeTransferProbeAnchors(anchor, oldDown, movement);
-        Vec3d worldLook = SurfaceGravityBasis.look(oldDown, state.localYaw, state.localPitch);
+        Vec3 anchor = entity.position();
+        List<Vec3> probeAnchors = edgeTransferProbeAnchors(anchor, oldDown, movement);
+        Vec3 worldLook = SurfaceGravityBasis.look(oldDown, state.localYaw, state.localPitch);
         for (Direction candidate : edgeTransferCandidates(oldDown, movement)) {
-            for (Vec3d probeAnchor : probeAnchors) {
-                Box candidateBox = SurfaceGravityCollision.boxAt(entity, candidate, probeAnchor);
-                if (!entity.getWorld().isSpaceEmpty(entity, candidateBox.contract(1.0E-7D))) {
+            for (Vec3 probeAnchor : probeAnchors) {
+                AABB candidateBox = SurfaceGravityCollision.boxAt(entity, candidate, probeAnchor);
+                if (!entity.level().noCollision(entity, candidateBox.deflate(1.0E-7D))) {
                     continue;
                 }
                 SurfaceSupport support = findSupport(entity, candidate, EDGE_TRANSFER_REACH, candidateBox);
@@ -298,15 +297,15 @@ public final class SurfaceGravityEngine {
                 state.attached = true;
                 SurfaceGravityCollision.setAnchorAndRefreshBox(entity, candidate, probeAnchor);
                 snapToSupport(entity, candidate);
-                Vec3d nextDown = SurfaceGravityBasis.directionVector(candidate);
-                entity.setVelocity(SurfaceGravityBasis.reject(velocity, nextDown));
+                Vec3 nextDown = SurfaceGravityBasis.directionVector(candidate);
+                entity.setDeltaMovement(SurfaceGravityBasis.reject(velocity, nextDown));
                 return true;
             }
         }
         return false;
     }
 
-    public static boolean tryEdgeTransferFromNormalGravity(Entity entity, PlayerInput input, SurfaceState state) {
+    public static boolean tryEdgeTransferFromNormalGravity(Entity entity, Input input, SurfaceState state) {
         if (entity == null || input == null || state == null || state.downDirection != Direction.DOWN || !isMainHandHoldingGravityWand(entity)) {
             return false;
         }
@@ -316,7 +315,7 @@ public final class SurfaceGravityEngine {
 
         state.attached = true;
         state.edgeTransferGraceTicks = EDGE_TRANSFER_GRACE_TICKS;
-        if (!tryEdgeTransfer(entity, input, state, Direction.DOWN, entity.getVelocity())) {
+        if (!tryEdgeTransfer(entity, input, state, Direction.DOWN, entity.getDeltaMovement())) {
             return false;
         }
 
@@ -326,19 +325,19 @@ public final class SurfaceGravityEngine {
         return state.downDirection != Direction.DOWN;
     }
 
-    private static List<Vec3d> edgeTransferProbeAnchors(Vec3d anchor, Direction oldDown, Vec3d movement) {
-        Vec3d direction = movement.lengthSquared() <= EDGE_TRANSFER_MIN_MOVEMENT ? Vec3d.ZERO : movement.normalize();
-        Vec3d lateral = SurfaceGravityBasis.directionVector(oldDown).crossProduct(direction);
-        if (lateral.lengthSquared() > EDGE_TRANSFER_MIN_MOVEMENT) {
+    private static List<Vec3> edgeTransferProbeAnchors(Vec3 anchor, Direction oldDown, Vec3 movement) {
+        Vec3 direction = movement.lengthSqr() <= EDGE_TRANSFER_MIN_MOVEMENT ? Vec3.ZERO : movement.normalize();
+        Vec3 lateral = SurfaceGravityBasis.directionVector(oldDown).cross(direction);
+        if (lateral.lengthSqr() > EDGE_TRANSFER_MIN_MOVEMENT) {
             lateral = lateral.normalize();
         }
-        ArrayList<Vec3d> anchors = new ArrayList<>();
+        ArrayList<Vec3> anchors = new ArrayList<>();
         for (double distance = 0.0D; distance <= EDGE_TRANSFER_FORWARD_REACH + 1.0E-6D; distance += EDGE_TRANSFER_SAMPLE_STEP) {
-            Vec3d center = anchor.add(direction.multiply(distance));
+            Vec3 center = anchor.add(direction.scale(distance));
             anchors.add(center);
-            if (lateral.lengthSquared() > EDGE_TRANSFER_MIN_MOVEMENT) {
-                anchors.add(center.add(lateral.multiply(EDGE_TRANSFER_LATERAL_REACH)));
-                anchors.add(center.subtract(lateral.multiply(EDGE_TRANSFER_LATERAL_REACH)));
+            if (lateral.lengthSqr() > EDGE_TRANSFER_MIN_MOVEMENT) {
+                anchors.add(center.add(lateral.scale(EDGE_TRANSFER_LATERAL_REACH)));
+                anchors.add(center.subtract(lateral.scale(EDGE_TRANSFER_LATERAL_REACH)));
             }
         }
         return anchors;
@@ -348,7 +347,7 @@ public final class SurfaceGravityEngine {
             Entity entity,
             Direction oldDown,
             Direction candidateDown,
-            Vec3d anchor,
+            Vec3 anchor,
             SurfaceSupport initialSupport
     ) {
         return hasCandidateSurfacePath(entity, oldDown, candidateDown, anchor, initialSupport);
@@ -358,20 +357,20 @@ public final class SurfaceGravityEngine {
             Entity entity,
             Direction oldDown,
             Direction candidateDown,
-            Vec3d anchor,
+            Vec3 anchor,
             SurfaceSupport initialSupport
     ) {
-        Vec3d path = SurfaceGravityBasis.directionVector(oldDown);
-        if (path.lengthSquared() <= EDGE_TRANSFER_MIN_MOVEMENT || initialSupport == null) {
+        Vec3 path = SurfaceGravityBasis.directionVector(oldDown);
+        if (path.lengthSqr() <= EDGE_TRANSFER_MIN_MOVEMENT || initialSupport == null) {
             return false;
         }
 
         double referenceGap = initialSupport.gap();
         double lastRequiredGap = referenceGap;
         for (int i = 0; i < EDGE_TRANSFER_PATH_REQUIRED_BLOCKS; i++) {
-            Vec3d sampleAnchor = anchor.add(path.multiply(i * EDGE_TRANSFER_PATH_STEP));
-            Box clearanceBox = edgeTransferClearanceBox(entity, candidateDown, sampleAnchor);
-            if (!entity.getWorld().isSpaceEmpty(entity, clearanceBox.contract(1.0E-7D))) {
+            Vec3 sampleAnchor = anchor.add(path.scale(i * EDGE_TRANSFER_PATH_STEP));
+            AABB clearanceBox = edgeTransferClearanceBox(entity, candidateDown, sampleAnchor);
+            if (!entity.level().noCollision(entity, clearanceBox.deflate(1.0E-7D))) {
                 return false;
             }
             SurfaceSupport support = findSupport(entity, candidateDown, EDGE_TRANSFER_REACH, clearanceBox);
@@ -381,7 +380,7 @@ public final class SurfaceGravityEngine {
             lastRequiredGap = support.gap();
         }
 
-        Vec3d optionalAnchor = anchor.add(path.multiply(EDGE_TRANSFER_PATH_REQUIRED_BLOCKS * EDGE_TRANSFER_PATH_STEP));
+        Vec3 optionalAnchor = anchor.add(path.scale(EDGE_TRANSFER_PATH_REQUIRED_BLOCKS * EDGE_TRANSFER_PATH_STEP));
         SurfaceSupport optionalSupport = findSupport(
                 entity,
                 candidateDown,
@@ -392,62 +391,62 @@ public final class SurfaceGravityEngine {
                 || Math.abs(optionalSupport.gap() - lastRequiredGap) <= EDGE_TRANSFER_PATH_PLANE_TOLERANCE;
     }
 
-    private static Box edgeTransferClearanceBox(Entity entity, Direction downDirection, Vec3d anchor) {
+    private static AABB edgeTransferClearanceBox(Entity entity, Direction downDirection, Vec3 anchor) {
         double halfWidth = entity.getDimensions(entity.getPose()).width() * 0.5D;
         double height = EDGE_TRANSFER_PATH_CLEARANCE_HEIGHT;
         return switch (downDirection) {
-            case DOWN -> new Box(anchor.x - halfWidth, anchor.y, anchor.z - halfWidth,
+            case DOWN -> new AABB(anchor.x - halfWidth, anchor.y, anchor.z - halfWidth,
                     anchor.x + halfWidth, anchor.y + height, anchor.z + halfWidth);
-            case UP -> new Box(anchor.x - halfWidth, anchor.y - height, anchor.z - halfWidth,
+            case UP -> new AABB(anchor.x - halfWidth, anchor.y - height, anchor.z - halfWidth,
                     anchor.x + halfWidth, anchor.y, anchor.z + halfWidth);
-            case NORTH -> new Box(anchor.x - halfWidth, anchor.y - halfWidth, anchor.z,
+            case NORTH -> new AABB(anchor.x - halfWidth, anchor.y - halfWidth, anchor.z,
                     anchor.x + halfWidth, anchor.y + halfWidth, anchor.z + height);
-            case SOUTH -> new Box(anchor.x - halfWidth, anchor.y - halfWidth, anchor.z - height,
+            case SOUTH -> new AABB(anchor.x - halfWidth, anchor.y - halfWidth, anchor.z - height,
                     anchor.x + halfWidth, anchor.y + halfWidth, anchor.z);
-            case WEST -> new Box(anchor.x, anchor.y - halfWidth, anchor.z - halfWidth,
+            case WEST -> new AABB(anchor.x, anchor.y - halfWidth, anchor.z - halfWidth,
                     anchor.x + height, anchor.y + halfWidth, anchor.z + halfWidth);
-            case EAST -> new Box(anchor.x - height, anchor.y - halfWidth, anchor.z - halfWidth,
+            case EAST -> new AABB(anchor.x - height, anchor.y - halfWidth, anchor.z - halfWidth,
                     anchor.x, anchor.y + halfWidth, anchor.z + halfWidth);
         };
     }
 
     private static boolean holdEdgeTransferGrace(
             Entity entity,
-            PlayerInput input,
+            Input input,
             SurfaceState state,
             Direction downDirection,
-            Vec3d velocity
+            Vec3 velocity
     ) {
-        if (state.edgeTransferGraceTicks <= 0 || state.detachTicks > 0 || input.sneak() || input.jump()) {
+        if (state.edgeTransferGraceTicks <= 0 || state.detachTicks > 0 || input.shift() || input.jump()) {
             return false;
         }
-        Vec3d down = SurfaceGravityBasis.directionVector(downDirection);
-        Vec3d movement = inputMovement(input, downDirection, state.localYaw);
-        Vec3d tangentialVelocity = SurfaceGravityBasis.reject(velocity, down);
-        if (movement.lengthSquared() <= EDGE_TRANSFER_MIN_MOVEMENT
-                && tangentialVelocity.lengthSquared() <= EDGE_TRANSFER_MIN_MOVEMENT) {
+        Vec3 down = SurfaceGravityBasis.directionVector(downDirection);
+        Vec3 movement = inputMovement(input, downDirection, state.localYaw);
+        Vec3 tangentialVelocity = SurfaceGravityBasis.reject(velocity, down);
+        if (movement.lengthSqr() <= EDGE_TRANSFER_MIN_MOVEMENT
+                && tangentialVelocity.lengthSqr() <= EDGE_TRANSFER_MIN_MOVEMENT) {
             return false;
         }
-        Vec3d moveVelocity = tangentialVelocity.add(movement.multiply(AIR_ACCELERATION));
-        Vec3d moved = move(entity, moveVelocity, downDirection);
-        entity.setVelocity(applyDrag(SurfaceGravityBasis.reject(moved, down), down, AIR_TANGENT_DRAG));
+        Vec3 moveVelocity = tangentialVelocity.add(movement.scale(AIR_ACCELERATION));
+        Vec3 moved = move(entity, moveVelocity, downDirection);
+        entity.setDeltaMovement(applyDrag(SurfaceGravityBasis.reject(moved, down), down, AIR_TANGENT_DRAG));
         state.attached = false;
         setSurfaceGrounded(entity, false);
         return true;
     }
 
-    private static List<Direction> edgeTransferCandidates(Direction oldDown, Vec3d movement) {
-        Vec3d preferred = movement.normalize().multiply(-1.0D);
+    private static List<Direction> edgeTransferCandidates(Direction oldDown, Vec3 movement) {
+        Vec3 preferred = movement.normalize().scale(-1.0D);
         ArrayList<Direction> candidates = new ArrayList<>(4);
         for (Direction direction : Direction.values()) {
             if (isPerpendicular(oldDown, direction)
-                    && SurfaceGravityBasis.directionVector(direction).dotProduct(preferred) >= EDGE_TRANSFER_OUTER_DOT_MIN) {
+                    && SurfaceGravityBasis.directionVector(direction).dot(preferred) >= EDGE_TRANSFER_OUTER_DOT_MIN) {
                 candidates.add(direction);
             }
         }
         candidates.sort((a, b) -> Double.compare(
-                SurfaceGravityBasis.directionVector(b).dotProduct(preferred),
-                SurfaceGravityBasis.directionVector(a).dotProduct(preferred)
+                SurfaceGravityBasis.directionVector(b).dot(preferred),
+                SurfaceGravityBasis.directionVector(a).dot(preferred)
         ));
         return candidates;
     }
@@ -460,29 +459,29 @@ public final class SurfaceGravityEngine {
         if (entity == null || downDirection == null) {
             return null;
         }
-        Vec3d anchor = SurfaceGravityCollision.anchorFromBox(downDirection, entity.getBoundingBox());
-        Vec3d down = SurfaceGravityBasis.directionVector(downDirection);
-        return BlockPos.ofFloored(anchor.add(down.multiply(yOffset)));
+        Vec3 anchor = SurfaceGravityCollision.anchorFromBox(downDirection, entity.getBoundingBox());
+        Vec3 down = SurfaceGravityBasis.directionVector(downDirection);
+        return BlockPos.containing(anchor.add(down.scale(yOffset)));
     }
 
-    private static void updateCollisionFlags(Entity entity, Vec3d requested, Vec3d adjusted, Direction downDirection) {
-        Vec3d down = SurfaceGravityBasis.directionVector(downDirection);
-        Vec3d requestedTangent = SurfaceGravityBasis.reject(requested, down);
-        Vec3d adjustedTangent = SurfaceGravityBasis.reject(adjusted, down);
-        double requestedDown = requested.dotProduct(down);
-        double adjustedDown = adjusted.dotProduct(down);
-        boolean tangentBlocked = requestedTangent.lengthSquared() > adjustedTangent.lengthSquared() + 1.0E-7D;
+    private static void updateCollisionFlags(Entity entity, Vec3 requested, Vec3 adjusted, Direction downDirection) {
+        Vec3 down = SurfaceGravityBasis.directionVector(downDirection);
+        Vec3 requestedTangent = SurfaceGravityBasis.reject(requested, down);
+        Vec3 adjustedTangent = SurfaceGravityBasis.reject(adjusted, down);
+        double requestedDown = requested.dot(down);
+        double adjustedDown = adjusted.dot(down);
+        boolean tangentBlocked = requestedTangent.lengthSqr() > adjustedTangent.lengthSqr() + 1.0E-7D;
         boolean normalBlocked = Math.abs(requestedDown - adjustedDown) > 1.0E-7D;
         boolean hitSurface = normalBlocked && requestedDown > adjustedDown;
 
         entity.horizontalCollision = tangentBlocked;
         entity.verticalCollision = normalBlocked;
-        entity.groundCollision = hitSurface;
+        entity.verticalCollisionBelow = hitSurface;
         ((SurfaceGravityEntityAccessor) entity).monvhua$setOnGround(hitSurface);
     }
 
     private static void setSurfaceGrounded(Entity entity, boolean grounded) {
-        entity.groundCollision = grounded;
+        entity.verticalCollisionBelow = grounded;
         entity.verticalCollision = grounded || entity.verticalCollision;
         ((SurfaceGravityEntityAccessor) entity).monvhua$setOnGround(grounded);
     }
@@ -502,8 +501,8 @@ public final class SurfaceGravityEngine {
         if (Math.abs(correction) <= SUPPORT_CORRECTION_DEADBAND) {
             return;
         }
-        Vec3d down = SurfaceGravityBasis.directionVector(downDirection);
-        entity.setBoundingBox(entity.getBoundingBox().offset(down.multiply(correction)));
+        Vec3 down = SurfaceGravityBasis.directionVector(downDirection);
+        entity.setBoundingBox(entity.getBoundingBox().move(down.scale(correction)));
         SurfaceGravityCollision.syncPositionToBox(entity, downDirection);
     }
 
@@ -511,10 +510,10 @@ public final class SurfaceGravityEngine {
         return findSupport(entity, downDirection, reach, entity.getBoundingBox());
     }
 
-    private static SurfaceSupport findSupport(Entity entity, Direction downDirection, double reach, Box box) {
-        Vec3d down = SurfaceGravityBasis.directionVector(downDirection);
-        Box probe = box.offset(down.multiply(reach + SUPPORT_EPSILON));
-        Box swept = box.union(probe).expand(0.01D);
+    private static SurfaceSupport findSupport(Entity entity, Direction downDirection, double reach, AABB box) {
+        Vec3 down = SurfaceGravityBasis.directionVector(downDirection);
+        AABB probe = box.move(down.scale(reach + SUPPORT_EPSILON));
+        AABB swept = box.minmax(probe).inflate(0.01D);
         SurfaceSupport closest = null;
         double closestGap = Double.MAX_VALUE;
 
@@ -529,16 +528,16 @@ public final class SurfaceGravityEngine {
             for (int y = minY; y <= maxY; y++) {
                 for (int z = minZ; z <= maxZ; z++) {
                     BlockPos pos = new BlockPos(x, y, z);
-                    BlockState state = entity.getWorld().getBlockState(pos);
+                    BlockState state = entity.level().getBlockState(pos);
                     if (state.isAir()) {
                         continue;
                     }
-                    VoxelShape shape = state.getCollisionShape(entity.getWorld(), pos, ShapeContext.of(entity));
+                    VoxelShape shape = state.getCollisionShape(entity.level(), pos, CollisionContext.of(entity));
                     if (shape.isEmpty()) {
                         continue;
                     }
-                    for (Box localBounds : shape.getBoundingBoxes()) {
-                        Box bounds = localBounds.offset(pos);
+                    for (AABB localBounds : shape.toAabbs()) {
+                        AABB bounds = localBounds.move(pos);
                         Double gap = surfaceGap(box, bounds, downDirection);
                         if (gap == null || gap < -SUPPORT_EPSILON || gap > reach + SUPPORT_EPSILON) {
                             continue;
@@ -555,7 +554,7 @@ public final class SurfaceGravityEngine {
     }
 
     private static boolean isClimbable(Entity entity, Direction downDirection) {
-        Box box = entity.getBoundingBox().expand(0.08D);
+        AABB box = entity.getBoundingBox().inflate(0.08D);
         int minX = (int) Math.floor(box.minX);
         int minY = (int) Math.floor(box.minY);
         int minZ = (int) Math.floor(box.minZ);
@@ -565,8 +564,8 @@ public final class SurfaceGravityEngine {
         for (int x = minX; x <= maxX; x++) {
             for (int y = minY; y <= maxY; y++) {
                 for (int z = minZ; z <= maxZ; z++) {
-                    BlockState state = entity.getWorld().getBlockState(new BlockPos(x, y, z));
-                    if (state.isIn(BlockTags.CLIMBABLE) || state.getBlock() instanceof TrapdoorBlock) {
+                    BlockState state = entity.level().getBlockState(new BlockPos(x, y, z));
+                    if (state.is(BlockTags.CLIMBABLE) || state.getBlock() instanceof TrapDoorBlock) {
                         return true;
                     }
                 }
@@ -575,7 +574,7 @@ public final class SurfaceGravityEngine {
         return findSupport(entity, downDirection.getOpposite(), 0.16D) != null;
     }
 
-    private static Double surfaceGap(Box entityBox, Box blockBox, Direction downDirection) {
+    private static Double surfaceGap(AABB entityBox, AABB blockBox, Direction downDirection) {
         if (!overlapsOnSurfaceAxes(entityBox, blockBox, downDirection)) {
             return null;
         }
@@ -589,7 +588,7 @@ public final class SurfaceGravityEngine {
         };
     }
 
-    private static boolean overlapsOnSurfaceAxes(Box a, Box b, Direction downDirection) {
+    private static boolean overlapsOnSurfaceAxes(AABB a, AABB b, Direction downDirection) {
         return switch (downDirection.getAxis()) {
             case X -> rangesOverlap(a.minY, a.maxY, b.minY, b.maxY) && rangesOverlap(a.minZ, a.maxZ, b.minZ, b.maxZ);
             case Y -> rangesOverlap(a.minX, a.maxX, b.minX, b.maxX) && rangesOverlap(a.minZ, a.maxZ, b.minZ, b.maxZ);
@@ -677,7 +676,7 @@ public final class SurfaceGravityEngine {
         }
 
         public float crouchProgress(float tickProgress) {
-            return Math.clamp(MathHelper.lerp(tickProgress, this.lastCrouchProgress, this.crouchProgress), 0.0F, 1.0F);
+            return Math.clamp(Mth.lerp(tickProgress, this.lastCrouchProgress, this.crouchProgress), 0.0F, 1.0F);
         }
 
         private void resetBodyYaw() {
@@ -691,8 +690,8 @@ public final class SurfaceGravityEngine {
 
         private void updateBodyYaw(float targetYaw) {
             this.lastLocalBodyYaw = this.localBodyYaw;
-            this.localBodyYaw += MathHelper.wrapDegrees(targetYaw - this.localBodyYaw) * 0.3F;
-            float headDelta = MathHelper.wrapDegrees(this.localYaw - this.localBodyYaw);
+            this.localBodyYaw += Mth.wrapDegrees(targetYaw - this.localBodyYaw) * 0.3F;
+            float headDelta = Mth.wrapDegrees(this.localYaw - this.localBodyYaw);
             float maxHeadDelta = 50.0F;
             if (Math.abs(headDelta) > maxHeadDelta) {
                 this.localBodyYaw += headDelta - Math.signum(headDelta) * maxHeadDelta;

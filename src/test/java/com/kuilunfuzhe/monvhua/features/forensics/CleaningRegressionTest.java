@@ -2,13 +2,14 @@ package com.kuilunfuzhe.monvhua.features.forensics;
 
 import com.kuilunfuzhe.monvhua.features.forensics.blood.*;
 import com.kuilunfuzhe.monvhua.features.forensics.cleaning.*;
-import com.kuilunfuzhe.monvhua.network.forensics.BloodTracePackets;
+import com.kuilunfuzhe.monvhua.features.forensics.network.BloodTracePackets;
 import net.minecraft.nbt.*;
-import net.minecraft.util.math.*;
-import net.minecraft.Bootstrap;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.SharedConstants;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.registry.DynamicRegistryManager;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.RegistryAccess;
 import io.netty.buffer.Unpooled;
 import org.junit.jupiter.api.Test;
 import java.util.*;
@@ -24,10 +25,10 @@ public class CleaningRegressionTest {
         var second=ForensicCleaningApi.cleanPatch(store.entry(p.id()).patch(),p.center(),3,1);
         assertEquals(0,second.mass());store.remove(p.id());assertFalse(store.bottleWashed(p.id()));
     }
-    private BloodPatch patch(){return new BloodPatch(UUID.randomUUID().toString(),BlockPos.ORIGIN,Direction.UP,.5f,.5f,.35f,1,17,1);}
+    private BloodPatch patch(){return new BloodPatch(UUID.randomUUID().toString(),BlockPos.ZERO,Direction.UP,.5f,.5f,.35f,1,17,1);}
     @Test void radiusClipsCellsAndLeavesOutsideUntouched(){
         var p=patch();var origin=com.kuilunfuzhe.monvhua.features.paint.PaintSurface.point(p.pos(),p.face(),0,0,1,0);
-        var center=origin.add(p.right().multiply(.3)).add(p.down().multiply(.5));
+        var center=origin.add(p.right().scale(.3)).add(p.down().scale(.5));
         var clean=ForensicCleaningApi.cleanPatch(p,center,.17,1);
         assertTrue(clean.mass()>0);assertTrue(clean.mass()<p.mass());
         assertEquals(0,clean.density(.3,.5));assertEquals(255,clean.density(.7,.5));
@@ -54,7 +55,7 @@ public class CleaningRegressionTest {
         var s=new BloodTransferStore();s.add("body","victim",4,10,0);
         assertEquals(0,s.clean("body",.5,20,true).transferable());assertEquals(2,s.visible("body"));
         assertEquals(0,s.available("body",20));
-        assertEquals(10,s.record("body").getListOrEmpty("batches").getCompound(0).orElseThrow().getLong("until",0));
+        assertEquals(10,s.record("body").getListOrEmpty("batches").getCompound(0).orElseThrow().getLongOr("until",0));
     }
     @Test void treatmentAndRetiredSitesSurviveSaveReload(){
         var s=new BloodTraceStore();var p=patch();s.submit(new BloodTraceStore.Entry(p,"private","event","stone",false));
@@ -75,14 +76,14 @@ public class CleaningRegressionTest {
     @Test void cleaningReceiptSurvivesReloadAndExpiresOnlyAfterRetention(){
         var s=new CleaningActionStore();s.put("action","parameters",10,2,3,4);
         var reload=CleaningActionStore.CODEC.parse(NbtOps.INSTANCE,CleaningActionStore.CODEC.encodeStart(NbtOps.INSTANCE,s).getOrThrow()).getOrThrow();
-        assertEquals("parameters",reload.get("action").getString("fingerprint",""));reload.prune(72009);assertEquals(1,reload.size());reload.prune(72010);assertEquals(0,reload.size());
+        assertEquals("parameters",reload.get("action").getStringOr("fingerprint",""));reload.prune(72009);assertEquals(1,reload.size());reload.prune(72010);assertEquals(0,reload.size());
     }
     @Test void publicTreatmentAndDragGeometryRoundTrip(){
-        SharedConstants.createGameVersion();Bootstrap.initialize();
+        SharedConstants.tryDetectVersion();Bootstrap.bootStrap();
         var p=patch();p=new BloodPatch(p.id(),p.pos(),p.face(),.5f,.5f,.3f,4,32768,2);
         assertTrue(p.covers(.7,.5));assertFalse(p.covers(.5,.7));
         p=ForensicCleaningApi.cleanPatch(p,p.center(),2,.5);
-        var b=new RegistryByteBuf(Unpooled.buffer(),DynamicRegistryManager.EMPTY);
+        var b=new RegistryFriendlyByteBuf(Unpooled.buffer(),RegistryAccess.EMPTY);
         try{var packet=new BloodTracePackets.Sync("minecraft:overworld",1,true,List.of(p),List.of());BloodTracePackets.Sync.CODEC.encode(b,packet);assertEquals(packet,BloodTracePackets.Sync.CODEC.decode(b));}finally{b.release();}
     }
     @Test void subpixelCleansAccumulateAcrossSaveReload(){
@@ -96,11 +97,11 @@ public class CleaningRegressionTest {
     }
     @Test void paintFaceRevisionsInvalidateOnlyChangedFacesAndSurviveRepaint(){
         var store=new com.kuilunfuzhe.monvhua.features.paint.PaintOverlayStore();
-        long empty=store.faceRevision(BlockPos.ORIGIN,Direction.UP);
-        store.setPixel(BlockPos.ORIGIN,Direction.UP,1,1,0xffff0000);long painted=store.faceRevision(BlockPos.ORIGIN,Direction.UP);
-        assertNotEquals(empty,painted);assertEquals(0,store.faceRevision(BlockPos.ORIGIN,Direction.NORTH));
-        store.clearFace(BlockPos.ORIGIN,Direction.UP);assertEquals(empty,store.faceRevision(BlockPos.ORIGIN,Direction.UP));
-        store.setPixel(BlockPos.ORIGIN,Direction.UP,1,1,0xffff0000);assertNotEquals(painted,store.faceRevision(BlockPos.ORIGIN,Direction.UP));
+        long empty=store.faceRevision(BlockPos.ZERO,Direction.UP);
+        store.setPixel(BlockPos.ZERO,Direction.UP,1,1,0xffff0000);long painted=store.faceRevision(BlockPos.ZERO,Direction.UP);
+        assertNotEquals(empty,painted);assertEquals(0,store.faceRevision(BlockPos.ZERO,Direction.NORTH));
+        store.clearFace(BlockPos.ZERO,Direction.UP);assertEquals(empty,store.faceRevision(BlockPos.ZERO,Direction.UP));
+        store.setPixel(BlockPos.ZERO,Direction.UP,1,1,0xffff0000);assertNotEquals(painted,store.faceRevision(BlockPos.ZERO,Direction.UP));
     }
     @Test void malformedTreatmentGridIsRejected(){
         var p=patch();assertThrows(IllegalArgumentException.class,()->p.treated("short",1));assertThrows(IllegalArgumentException.class,()->p.treated("\u0400".repeat(256),1));

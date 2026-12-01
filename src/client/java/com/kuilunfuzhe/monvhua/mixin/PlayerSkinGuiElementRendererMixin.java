@@ -1,16 +1,15 @@
 package com.kuilunfuzhe.monvhua.mixin;
 
-import com.kuilunfuzhe.monvhua.gui.body.bodypose.BodyPoseEditorScreen;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.model.ModelPart;
-import net.minecraft.client.gui.render.PlayerSkinGuiElementRenderer;
-import net.minecraft.client.gui.render.state.special.PlayerSkinGuiElementRenderState;
-import net.minecraft.client.render.BufferBuilderStorage;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.RotationAxis;
+import com.kuilunfuzhe.monvhua.features.bodypose.editor.BodyPoseEditorScreen;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.render.pip.GuiSkinRenderer;
+import net.minecraft.client.gui.render.state.pip.GuiSkinRenderState;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderBuffers;
+import net.minecraft.client.renderer.RenderType;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -18,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(PlayerSkinGuiElementRenderer.class)
+@Mixin(GuiSkinRenderer.class)
 public abstract class PlayerSkinGuiElementRendererMixin {
 
 	@Unique
@@ -60,48 +59,48 @@ public abstract class PlayerSkinGuiElementRendererMixin {
 	@Unique
 	private static final int RING_PLANE_XY = 2;
 
-	@Inject(method = "render(Lnet/minecraft/client/gui/render/state/special/PlayerSkinGuiElementRenderState;Lnet/minecraft/client/util/math/MatrixStack;)V", at = @At("TAIL"))
-	private void renderCoordinateAxes3D(PlayerSkinGuiElementRenderState state, MatrixStack matrixStack, CallbackInfo ci) {
-		MinecraftClient client = MinecraftClient.getInstance();
-		if (!(client.currentScreen instanceof BodyPoseEditorScreen screen)) {
+	@Inject(method = "renderToTexture(Lnet/minecraft/client/gui/render/state/pip/GuiSkinRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;)V", at = @At("TAIL"))
+	private void renderCoordinateAxes3D(GuiSkinRenderState state, PoseStack matrixStack, CallbackInfo ci) {
+		Minecraft client = Minecraft.getInstance();
+		if (!(client.screen instanceof BodyPoseEditorScreen screen)) {
 			return;
 		}
 		if (!screen.isShowingCoordinateAxes()) {
 			return;
 		}
 
-		BufferBuilderStorage bufferBuilders = client.getBufferBuilders();
+		RenderBuffers bufferBuilders = client.renderBuffers();
 		if (bufferBuilders == null) {
 			return;
 		}
-		VertexConsumerProvider.Immediate vertexConsumers = bufferBuilders.getEntityVertexConsumers();
+		MultiBufferSource.BufferSource vertexConsumers = bufferBuilders.bufferSource();
 		if (vertexConsumers == null) {
 			return;
 		}
 
-		VertexConsumer vc = vertexConsumers.getBuffer(RenderLayer.getLines());
-		Matrix4f posMatrix = matrixStack.peek().getPositionMatrix();
+		VertexConsumer vc = vertexConsumers.getBuffer(RenderType.lines());
+		Matrix4f posMatrix = matrixStack.last().pose();
 
-		matrixStack.push();
-		ModelPart root = state.playerModel().getRootPart();
+		matrixStack.pushPose();
+		ModelPart root = state.playerModel().root();
 		if (screen.isCoordinateAxesMovable()) {
-			root.applyTransform(matrixStack);
+			root.translateAndRotate(matrixStack);
 		}
-		posMatrix = matrixStack.peek().getPositionMatrix();
+		posMatrix = matrixStack.last().pose();
 		renderAxes(posMatrix, vc);
-		matrixStack.pop();
+		matrixStack.popPose();
 
-		matrixStack.push();
-		root.applyTransform(matrixStack);
+		matrixStack.pushPose();
+		root.translateAndRotate(matrixStack);
 		if (!screen.isEditingPlayerModel()) {
 			matrixStack.translate(screen.getModelOffsetX(), screen.getModelOffsetY(), screen.getModelOffsetZ());
 		}
-		posMatrix = matrixStack.peek().getPositionMatrix();
+		posMatrix = matrixStack.last().pose();
 		renderMoveAxes(posMatrix, vc, screen.getHighlightedMoveAxis());
 		renderRotationRings(posMatrix, vc, screen.getHighlightedRotationAxis());
-		matrixStack.pop();
+		matrixStack.popPose();
 
-		vertexConsumers.draw();
+		vertexConsumers.endBatch();
 	}
 
 	@Unique
@@ -254,8 +253,8 @@ public abstract class PlayerSkinGuiElementRendererMixin {
 	private void addLine(VertexConsumer vc, Matrix4f posMatrix,
 			float x1, float y1, float z1, float x2, float y2, float z2,
 			int r, int g, int b, int a) {
-		vc.vertex(posMatrix, x1, y1, z1).color(r, g, b, a).normal(0, 1, 0);
-		vc.vertex(posMatrix, x2, y2, z2).color(r, g, b, a).normal(0, 1, 0);
+		vc.addVertex(posMatrix, x1, y1, z1).setColor(r, g, b, a).setNormal(0, 1, 0);
+		vc.addVertex(posMatrix, x2, y2, z2).setColor(r, g, b, a).setNormal(0, 1, 0);
 	}
 
 }

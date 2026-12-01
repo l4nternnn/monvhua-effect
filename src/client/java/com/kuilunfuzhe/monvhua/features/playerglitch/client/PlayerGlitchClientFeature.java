@@ -4,7 +4,7 @@ import com.kuilunfuzhe.monvhua.network.playerglitch.PlayerGlitchPackets;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.Mth;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -31,5 +31,5 @@ public final class PlayerGlitchClientFeature {
         if (STATES.isEmpty() || context.world() == null) return;
         PlayerGlitchRenderer.render(context, STATES);
     }
-    static int clampFragments(int value) { return MathHelper.clamp(value, 1, 256); }
+    static int clampFragments(int value) { return Mth.clamp(value, 1, 256); }
 }

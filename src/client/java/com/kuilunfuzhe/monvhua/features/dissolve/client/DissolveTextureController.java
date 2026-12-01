@@ -1,24 +1,23 @@
 package com.kuilunfuzhe.monvhua.features.dissolve.client;
 
 import com.kuilunfuzhe.monvhua.features.dissolve.DissolveProfile;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.AbstractTexture;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.util.Identifier;
-
+import com.mojang.blaze3d.platform.NativeImage;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Objects;
 import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.ResourceLocation;
 
 final class DissolveTextureController {
     private final UUID targetUuid;
-    private Identifier baseTextureId;
-    private Identifier skinTextureId;
-    private Identifier edgeTextureId;
-    private NativeImageBackedTexture skinTexture;
-    private NativeImageBackedTexture edgeTexture;
+    private ResourceLocation baseTextureId;
+    private ResourceLocation skinTextureId;
+    private ResourceLocation edgeTextureId;
+    private DynamicTexture skinTexture;
+    private DynamicTexture edgeTexture;
     private int imageWidth;
     private int imageHeight;
     private int[] basePixels = new int[0];
@@ -30,7 +29,7 @@ final class DissolveTextureController {
         this.targetUuid = targetUuid;
     }
 
-    boolean ensureBase(Identifier textureId) {
+    boolean ensureBase(ResourceLocation textureId) {
         if (textureId == null || textureId.equals(skinTextureId) || textureId.equals(edgeTextureId)) {
             return skinTexture != null && edgeTexture != null;
         }
@@ -52,21 +51,21 @@ final class DissolveTextureController {
         NativeImage edgeImage = new NativeImage(imageWidth, imageHeight, false);
         for (int y = 0; y < imageHeight; y++) {
             for (int x = 0; x < imageWidth; x++) {
-                int argb = baseImage.getColorArgb(x, y);
+                int argb = baseImage.getPixel(x, y);
                 basePixels[y * imageWidth + x] = argb;
-                skinImage.setColorArgb(x, y, argb);
-                edgeImage.setColorArgb(x, y, 0);
+                skinImage.setPixel(x, y, argb);
+                edgeImage.setPixel(x, y, 0);
             }
         }
         baseImage.close();
         String hash = Integer.toUnsignedString(Objects.hash(targetUuid.toString()), 16);
-        skinTextureId = Identifier.of("monvhua", "dynamic/dissolve/skin/" + hash);
-        edgeTextureId = Identifier.of("monvhua", "dynamic/dissolve/edge/" + hash);
-        skinTexture = new NativeImageBackedTexture(() -> "monvhua dissolve skin " + targetUuid, skinImage);
-        edgeTexture = new NativeImageBackedTexture(() -> "monvhua dissolve edge " + targetUuid, edgeImage);
-        MinecraftClient client = MinecraftClient.getInstance();
-        client.getTextureManager().registerTexture(skinTextureId, skinTexture);
-        client.getTextureManager().registerTexture(edgeTextureId, edgeTexture);
+        skinTextureId = ResourceLocation.fromNamespaceAndPath("monvhua", "dynamic/dissolve/skin/" + hash);
+        edgeTextureId = ResourceLocation.fromNamespaceAndPath("monvhua", "dynamic/dissolve/edge/" + hash);
+        skinTexture = new DynamicTexture(() -> "monvhua dissolve skin " + targetUuid, skinImage);
+        edgeTexture = new DynamicTexture(() -> "monvhua dissolve edge " + targetUuid, edgeImage);
+        Minecraft client = Minecraft.getInstance();
+        client.getTextureManager().register(skinTextureId, skinTexture);
+        client.getTextureManager().register(edgeTextureId, edgeTexture);
         lastUploadedElapsed = Integer.MIN_VALUE;
         return true;
     }
@@ -81,8 +80,8 @@ final class DissolveTextureController {
                 && Math.abs(elapsedTicks - lastUploadedElapsed) < interval) {
             return;
         }
-        NativeImage skinImage = skinTexture.getImage();
-        NativeImage edgeImage = edgeTexture.getImage();
+        NativeImage skinImage = skinTexture.getPixels();
+        NativeImage edgeImage = edgeTexture.getPixels();
         if (skinImage == null || edgeImage == null) {
             return;
         }
@@ -93,8 +92,8 @@ final class DissolveTextureController {
                 int base = basePixels[index];
                 int baseAlpha = (base >>> 24) & 0xFF;
                 if (baseAlpha == 0) {
-                    skinImage.setColorArgb(x, y, 0);
-                    edgeImage.setColorArgb(x, y, 0);
+                    skinImage.setPixel(x, y, 0);
+                    edgeImage.setPixel(x, y, 0);
                     continue;
                 }
                 DissolveMaskGenerator.Mask mask = DissolveMaskGenerator.mask(
@@ -106,8 +105,8 @@ final class DissolveTextureController {
                         seed,
                         profile
                 );
-                skinImage.setColorArgb(x, y, mask.transparent() ? 0 : base);
-                edgeImage.setColorArgb(x, y, mask.edge() ? ((edgeAlpha << 24) | 0x00FFFFFF) : 0);
+                skinImage.setPixel(x, y, mask.transparent() ? 0 : base);
+                edgeImage.setPixel(x, y, mask.edge() ? ((edgeAlpha << 24) | 0x00FFFFFF) : 0);
                 if (profile.pixelParticleEnabled() && mask.transparent() && !emittedPixels[index]) {
                     emittedPixels[index] = true;
                     pendingPixelEvents.addLast(new DissolvePixelEvent(mask.point(), base));
@@ -119,11 +118,11 @@ final class DissolveTextureController {
         lastUploadedElapsed = elapsedTicks;
     }
 
-    Identifier skinTextureId() {
+    ResourceLocation skinTextureId() {
         return skinTextureId;
     }
 
-    Identifier edgeTextureId() {
+    ResourceLocation edgeTextureId() {
         return edgeTextureId;
     }
 
@@ -132,12 +131,12 @@ final class DissolveTextureController {
     }
 
     void destroy() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (skinTextureId != null) {
-            client.getTextureManager().destroyTexture(skinTextureId);
+            client.getTextureManager().release(skinTextureId);
         }
         if (edgeTextureId != null) {
-            client.getTextureManager().destroyTexture(edgeTextureId);
+            client.getTextureManager().release(edgeTextureId);
         }
         skinTextureId = null;
         edgeTextureId = null;
@@ -152,12 +151,12 @@ final class DissolveTextureController {
         lastUploadedElapsed = Integer.MIN_VALUE;
     }
 
-    private static NativeImage loadTexture(Identifier textureId) {
-        MinecraftClient client = MinecraftClient.getInstance();
+    private static NativeImage loadTexture(ResourceLocation textureId) {
+        Minecraft client = Minecraft.getInstance();
         try {
             AbstractTexture texture = client.getTextureManager().getTexture(textureId);
-            if (texture instanceof NativeImageBackedTexture nativeTexture) {
-                NativeImage image = nativeTexture.getImage();
+            if (texture instanceof DynamicTexture nativeTexture) {
+                NativeImage image = nativeTexture.getPixels();
                 if (image != null) {
                     NativeImage copy = new NativeImage(image.getWidth(), image.getHeight(), false);
                     copy.copyFrom(image);
@@ -169,7 +168,7 @@ final class DissolveTextureController {
         try {
             var resource = client.getResourceManager().getResource(textureId);
             if (resource.isPresent()) {
-                return NativeImage.read(resource.get().getInputStream());
+                return NativeImage.read(resource.get().open());
             }
         } catch (Exception ignored) {
         }

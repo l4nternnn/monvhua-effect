@@ -2,17 +2,16 @@ package com.kuilunfuzhe.monvhua.features.possession;
 
 import com.kuilunfuzhe.monvhua.network.SafeClientNetworking;
 import com.kuilunfuzhe.monvhua.features.possession.PossessionFeature;
-import com.kuilunfuzhe.monvhua.network.portal.PortalPackets;
+import com.kuilunfuzhe.monvhua.features.portal.network.PortalPackets;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.Hand;
-import net.minecraft.util.PlayerInput;
-import net.minecraft.util.math.MathHelper;
-
+import net.minecraft.client.Minecraft;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.item.ItemStack;
 import java.util.Arrays;
 import java.util.UUID;
 
@@ -36,12 +35,12 @@ public final class PossessionClient {
     private static float lookTargetPitch;
     private static int lookInterpolationFrame;
     private static int nextInputSequence;
-    private static PlayerInput lastSentInput = PlayerInput.DEFAULT;
+    private static Input lastSentInput = Input.EMPTY;
     private static float lastSentYaw = Float.NaN;
     private static float lastSentPitch = Float.NaN;
     private static int inputHeartbeatTicks;
     private static boolean visualUsing;
-    private static Hand visualActiveHand = Hand.MAIN_HAND;
+    private static InteractionHand visualActiveHand = InteractionHand.MAIN_HAND;
 
     private PossessionClient() {
     }
@@ -73,11 +72,11 @@ public final class PossessionClient {
         return active && visualUsing;
     }
 
-    public static Entity getTargetEntity(MinecraftClient client) {
-        return client.world == null || targetEntityId < 0 ? null : client.world.getEntityById(targetEntityId);
+    public static Entity getTargetEntity(Minecraft client) {
+        return client.level == null || targetEntityId < 0 ? null : client.level.getEntity(targetEntityId);
     }
 
-    public static void prepareRenderView(MinecraftClient client) {
+    public static void prepareRenderView(Minecraft client) {
         if (!active || client.player == null) {
             return;
         }
@@ -86,8 +85,8 @@ public final class PossessionClient {
             return;
         }
 
-        float wantedYaw = client.player.getYaw();
-        float wantedPitch = client.player.getPitch();
+        float wantedYaw = client.player.getYRot();
+        float wantedPitch = client.player.getXRot();
         if (!lookInitialized) {
             renderedYaw = wantedYaw;
             renderedPitch = wantedPitch;
@@ -106,15 +105,15 @@ public final class PossessionClient {
         if (lookInterpolationFrame < LOOK_INTERPOLATION_FRAMES) {
             lookInterpolationFrame++;
             float progress = lookInterpolationFrame / (float) LOOK_INTERPOLATION_FRAMES;
-            renderedYaw = MathHelper.lerpAngleDegrees(progress, lookStartYaw, lookTargetYaw);
-            renderedPitch = MathHelper.lerp(progress, lookStartPitch, lookTargetPitch);
+            renderedYaw = Mth.rotLerp(progress, lookStartYaw, lookTargetYaw);
+            renderedPitch = Mth.lerp(progress, lookStartPitch, lookTargetPitch);
         }
 
-        target.lastYaw = renderedYaw;
-        target.lastPitch = renderedPitch;
-        target.setYaw(renderedYaw);
-        target.setPitch(renderedPitch);
-        target.setHeadYaw(renderedYaw);
+        target.yRotO = renderedYaw;
+        target.xRotO = renderedPitch;
+        target.setYRot(renderedYaw);
+        target.setXRot(renderedPitch);
+        target.setYHeadRot(renderedYaw);
     }
 
     public static ItemStack getTargetHotbarStack(int slot) {
@@ -148,12 +147,12 @@ public final class PossessionClient {
     }
 
     public static boolean shouldMirrorHandsFor(Object entity) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         return active && !cancellingUse && client.player != null && entity == client.player;
     }
 
-    public static boolean beginCancelGesture(MinecraftClient client) {
-        if (!active || !isHoldingActualPossessionItem(client) || !client.options.sneakKey.isPressed()) {
+    public static boolean beginCancelGesture(Minecraft client) {
+        if (!active || !isHoldingActualPossessionItem(client) || !client.options.keyShift.isDown()) {
             return false;
         }
         if (!cancellingUse) {
@@ -171,7 +170,7 @@ public final class PossessionClient {
         return getTargetInventoryStack(OFF_HAND_INVENTORY_SLOT);
     }
 
-    private static void applyState(MinecraftClient client, PossessionPackets.StateS2C packet) {
+    private static void applyState(Minecraft client, PossessionPackets.StateS2C packet) {
         active = packet.active();
         targetEntityId = packet.targetEntityId();
         targetUuid = packet.targetUuid();
@@ -181,19 +180,19 @@ public final class PossessionClient {
         if (active) {
             PossessionRemoteChunkCache.clear();
             nextInputSequence = 0;
-            lastSentInput = PlayerInput.DEFAULT;
+            lastSentInput = Input.EMPTY;
             lastSentYaw = Float.NaN;
             lastSentPitch = Float.NaN;
             inputHeartbeatTicks = 0;
         }
         if (!active && client.player != null) {
             if (visualUsing) {
-                client.player.clearActiveItem();
+                client.player.stopUsingItem();
             }
             visualUsing = false;
-            visualActiveHand = Hand.MAIN_HAND;
+            visualActiveHand = InteractionHand.MAIN_HAND;
             client.cameraEntity = client.player;
-            if (client.currentScreen instanceof PossessionInventoryScreen) {
+            if (client.screen instanceof PossessionInventoryScreen) {
                 client.setScreen(null);
             }
             clearHotbar();
@@ -203,14 +202,14 @@ public final class PossessionClient {
         }
     }
 
-    private static void applyVisualState(MinecraftClient client, PossessionPackets.VisualStateS2C packet) {
+    private static void applyVisualState(Minecraft client, PossessionPackets.VisualStateS2C packet) {
         if (!active) {
             return;
         }
         Entity target = getTargetEntity(client);
         if (target instanceof LivingEntity livingTarget) {
             livingTarget.setSprinting(packet.sprinting());
-            livingTarget.setSneaking(packet.sneaking());
+            livingTarget.setShiftKeyDown(packet.sneaking());
         }
         if (client.player == null) {
             return;
@@ -219,20 +218,20 @@ public final class PossessionClient {
         visualUsing = packet.using();
         visualActiveHand = packet.activeHand();
         if (visualUsing) {
-            if (!client.player.isUsingItem() || client.player.getActiveHand() != visualActiveHand) {
+            if (!client.player.isUsingItem() || client.player.getUsedItemHand() != visualActiveHand) {
                 if (client.player.isUsingItem()) {
-                    client.player.clearActiveItem();
+                    client.player.stopUsingItem();
                 }
-                client.player.setCurrentHand(visualActiveHand);
+                client.player.startUsingItem(visualActiveHand);
             }
         } else if (wasVisualUsing) {
-            client.player.clearActiveItem();
+            client.player.stopUsingItem();
         }
     }
 
-    private static void applySwing(MinecraftClient client, PossessionPackets.SwingS2C packet) {
+    private static void applySwing(Minecraft client, PossessionPackets.SwingS2C packet) {
         if (active && client.player != null) {
-            client.player.swingHand(packet.hand(), true);
+            client.player.swing(packet.hand(), true);
         }
     }
 
@@ -259,8 +258,8 @@ public final class PossessionClient {
         Arrays.fill(targetInventory, ItemStack.EMPTY);
     }
 
-    private static void tick(MinecraftClient client) {
-        if (client.player == null || client.world == null) {
+    private static void tick(Minecraft client) {
+        if (client.player == null || client.level == null) {
             active = false;
             targetEntityId = -1;
             return;
@@ -274,22 +273,22 @@ public final class PossessionClient {
             client.cameraEntity = target;
         }
         if (target != null) {
-            target.setYaw(client.player.getYaw());
-            target.setPitch(client.player.getPitch());
-            target.setHeadYaw(client.player.getYaw());
+            target.setYRot(client.player.getYRot());
+            target.setXRot(client.player.getXRot());
+            target.setYHeadRot(client.player.getYRot());
         }
 
-        PlayerInput input = new PlayerInput(
-                client.options.forwardKey.isPressed(),
-                client.options.backKey.isPressed(),
-                client.options.leftKey.isPressed(),
-                client.options.rightKey.isPressed(),
-                client.options.jumpKey.isPressed(),
-                client.options.sneakKey.isPressed(),
-                client.options.sprintKey.isPressed()
+        Input input = new Input(
+                client.options.keyUp.isDown(),
+                client.options.keyDown.isDown(),
+                client.options.keyLeft.isDown(),
+                client.options.keyRight.isDown(),
+                client.options.keyJump.isDown(),
+                client.options.keyShift.isDown(),
+                client.options.keySprint.isDown()
         );
-        float yaw = client.player.getYaw();
-        float pitch = client.player.getPitch();
+        float yaw = client.player.getYRot();
+        float pitch = client.player.getXRot();
         boolean changed = !input.equals(lastSentInput) || yaw != lastSentYaw || pitch != lastSentPitch;
         if (changed || ++inputHeartbeatTicks >= 2) {
             SafeClientNetworking.send(new PossessionPackets.InputC2S(
@@ -304,21 +303,21 @@ public final class PossessionClient {
             inputHeartbeatTicks = 0;
         }
 
-        if (cancellingUse && !client.options.useKey.isPressed()) {
+        if (cancellingUse && !client.options.keyUse.isDown()) {
             cancellingUse = false;
         }
     }
 
-    public static boolean isHoldingActualPossessionItem(MinecraftClient client) {
+    public static boolean isHoldingActualPossessionItem(Minecraft client) {
         if (client.player == null) {
             return false;
         }
         int selectedSlot = client.player.getInventory().getSelectedSlot();
         boolean mainHand = selectedSlot >= 0
-                && selectedSlot < client.player.getInventory().size()
-                && client.player.getInventory().getStack(selectedSlot).isOf(PossessionFeature.POSSESSION_ITEM);
-        boolean offHand = OFF_HAND_INVENTORY_SLOT < client.player.getInventory().size()
-                && client.player.getInventory().getStack(OFF_HAND_INVENTORY_SLOT).isOf(PossessionFeature.POSSESSION_ITEM);
+                && selectedSlot < client.player.getInventory().getContainerSize()
+                && client.player.getInventory().getItem(selectedSlot).is(PossessionFeature.POSSESSION_ITEM);
+        boolean offHand = OFF_HAND_INVENTORY_SLOT < client.player.getInventory().getContainerSize()
+                && client.player.getInventory().getItem(OFF_HAND_INVENTORY_SLOT).is(PossessionFeature.POSSESSION_ITEM);
         return mainHand || offHand;
     }
 }

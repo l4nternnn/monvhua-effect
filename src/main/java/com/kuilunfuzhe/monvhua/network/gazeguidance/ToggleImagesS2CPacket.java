@@ -1,18 +1,18 @@
 package com.kuilunfuzhe.monvhua.network.gazeguidance;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 服务端 -> 客户端：图像显示开关。
  * 服务端通知客户端是否启用/禁用图像渲染功能（如标记图标等）。
  */
-public record ToggleImagesS2CPacket(boolean enabled) implements CustomPayload {
-    public static final Id<ToggleImagesS2CPacket> ID = new Id<>(Identifier.of("monvhua", "toggle_images"));
-    public static final PacketCodec<RegistryByteBuf, ToggleImagesS2CPacket> CODEC = PacketCodec.of(
+public record ToggleImagesS2CPacket(boolean enabled) implements CustomPacketPayload {
+    public static final Type<ToggleImagesS2CPacket> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "toggle_images"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, ToggleImagesS2CPacket> CODEC = StreamCodec.ofMember(
             (packet, buf) -> buf.writeBoolean(packet.enabled),
             buf -> new ToggleImagesS2CPacket(buf.readBoolean())
     );
@@ -29,7 +29,7 @@ public record ToggleImagesS2CPacket(boolean enabled) implements CustomPayload {
     }
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 }

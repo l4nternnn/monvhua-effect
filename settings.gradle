@@ -11,7 +11,7 @@ pluginManagement {
 
 // Should match your modid
 rootProject.name = 'monvhua'
-// Plain Java only: never put a Mojang-mapped Minecraft development jar on Yarn's classpath.
+// Use the mapping-independent Java core so the development classpath needs no external Minecraft jar.
 if (file('../simplephysics-template-1.21.8/core').isDirectory()) {
     include 'physicsCore'
     project(':physicsCore').projectDir = file('../simplephysics-template-1.21.8/core')

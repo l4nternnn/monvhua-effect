@@ -1,9 +1,9 @@
 package com.kuilunfuzhe.monvhua.features.evil_eyes;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 
 public final class ClairvoyanceGazeAlertClient {
     public static final int TYPE_PLAYER = 0;
@@ -18,8 +18,8 @@ public final class ClairvoyanceGazeAlertClient {
     }
 
     public static void receive(int type, String name, int count, int durationTicks) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        long now = client.world != null ? client.world.getTime() : System.currentTimeMillis() / 50L;
+        Minecraft client = Minecraft.getInstance();
+        long now = client.level != null ? client.level.getGameTime() : System.currentTimeMillis() / 50L;
         alertType = type;
         watcherName = name == null || name.isBlank() ? "\u672a\u77e5" : name;
         watcherCount = Math.max(1, count);
@@ -27,17 +27,17 @@ public final class ClairvoyanceGazeAlertClient {
     }
 
     public static boolean hasActiveAlert() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        long now = client.world != null ? client.world.getTime() : System.currentTimeMillis() / 50L;
+        Minecraft client = Minecraft.getInstance();
+        long now = client.level != null ? client.level.getGameTime() : System.currentTimeMillis() / 50L;
         return watcherCount > 0 && now < expiresAtTick;
     }
 
-    public static boolean hasClairvoyanceInInventory(PlayerEntity player) {
+    public static boolean hasClairvoyanceInInventory(Player player) {
         if (player == null) {
             return false;
         }
-        for (int i = 0; i < player.getInventory().size(); i++) {
-            ItemStack stack = player.getInventory().getStack(i);
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            ItemStack stack = player.getInventory().getItem(i);
             if (!stack.isEmpty() && stack.getItem() == Evil_Eyes.CLAIRVOYANCE_ITEM) {
                 return true;
             }
@@ -45,26 +45,26 @@ public final class ClairvoyanceGazeAlertClient {
         return false;
     }
 
-    public static void renderIfVisible(DrawContext context, int x, int y) {
-        MinecraftClient client = MinecraftClient.getInstance();
+    public static void renderIfVisible(GuiGraphics context, int x, int y) {
+        Minecraft client = Minecraft.getInstance();
         if (client.player == null || !hasActiveAlert() || !hasClairvoyanceInInventory(client.player)) {
             return;
         }
         render(context, x, y);
     }
 
-    public static void render(DrawContext context, int x, int y) {
+    public static void render(GuiGraphics context, int x, int y) {
         if (!hasActiveAlert()) {
             return;
         }
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         String message = message();
-        int width = client.textRenderer.getWidth(message) + 12;
+        int width = client.font.width(message) + 12;
         int height = 13;
         context.fill(x - 1, y - 1, x + width + 1, y + height + 1, 0xAA2A0710);
         context.fill(x, y, x + width, y + height, 0xCC14070D);
         context.fill(x, y + height - 1, x + width, y + height, 0xFFC00000);
-        context.drawTextWithShadow(client.textRenderer, message, x + 6, y + 3, 0xFFFFD6D6);
+        context.drawString(client.font, message, x + 6, y + 3, 0xFFFFD6D6);
     }
 
     private static String message() {

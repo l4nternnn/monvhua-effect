@@ -1,17 +1,16 @@
 package com.kuilunfuzhe.monvhua.renderer.body;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.texture.AbstractTexture;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.Identifier;
 import org.joml.Matrix4f;
-
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 皮肤外层面体素渲染器，将皮肤纹理中的像素转换为3D体素进行渲染。
@@ -36,112 +35,112 @@ public final class SkinOuterLayerVoxelRenderer {
     private static final float PIXEL_SIZE = 0.5F;
     private static final float HEAD_SIZE = 1.0f;
     /** 纹理像素缓存：按纹理Identifier缓存解析后的像素数据，避免重复读取和解析纹理 */
-    private static final Map<Identifier, SkinPixels> PIXEL_CACHE = new HashMap<>();
+    private static final Map<ResourceLocation, SkinPixels> PIXEL_CACHE = new HashMap<>();
 
     private SkinOuterLayerVoxelRenderer() {
     }
 
     /** 渲染头部hat层（独立物品上下文，纹理坐标：x=32, y=0） */
-    public static boolean renderHeadHat(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay) {
+    public static boolean renderHeadHat(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay) {
         return renderCuboid(matrices, vertices, texture, light, overlay, 32, 0, -4.0F, -8.0F, -4.0F, 8, 8, 8);
     }
 
     /** 渲染躯干jacket层（独立物品上下文，纹理坐标：x=16, y=32） */
-    public static boolean renderJacket(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay) {
+    public static boolean renderJacket(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay) {
         return renderCuboid(matrices, vertices, texture, light, overlay, 16, 32, -4.0F, -12.0F, -2.0F, 8, 12, 4);
     }
 
     /** 渲染躯干jacket层（PlayerEntityModel上下文，纹理坐标：x=16, y=32，Y偏移归零） */
-    public static boolean renderPlayerJacket(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay) {
+    public static boolean renderPlayerJacket(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay) {
         return renderCuboid(matrices, vertices, texture, light, overlay, 16, 32, -4.0F, 0.0F, -2.0F, 8, 12, 4);
     }
 
-    public static boolean renderPlayerUpperJacket(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay) {
+    public static boolean renderPlayerUpperJacket(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay) {
         return renderCuboidSegment(matrices, vertices, texture, light, overlay, 16, 32,
                 0, -4.0F, 0.0F, -2.0F, 8, 6, 4, true, false);
     }
 
-    public static boolean renderPlayerLowerJacket(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay) {
+    public static boolean renderPlayerLowerJacket(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay) {
         return renderCuboidSegment(matrices, vertices, texture, light, overlay, 16, 32,
                 6, -4.0F, 0.0F, -2.0F, 8, 6, 4, false, true);
     }
 
     /** 渲染右手sleeve层（独立物品上下文，纹理坐标：x=40, y=32，slim时宽度为3否则为4） */
-    public static boolean renderRightSleeve(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay, boolean slim) {
+    public static boolean renderRightSleeve(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay, boolean slim) {
         return renderCuboid(matrices, vertices, texture, light, overlay, 40, 32, -4.0F, -12.0F, -4.0F, slim ? 3 : 4, 12, 4);
     }
 
     /** 渲染右手sleeve层（PlayerEntityModel上下文，纹理坐标：x=40, y=32，位置微调） */
-    public static boolean renderPlayerRightSleeve(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay, boolean slim) {
+    public static boolean renderPlayerRightSleeve(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay, boolean slim) {
         return renderCuboid(matrices, vertices, texture, light, overlay, 40, 32, slim ? -2.0F : -3.0F, -2.0F, -2.0F, slim ? 3 : 4, 12, 4);
     }
 
-    public static boolean renderPlayerUpperRightSleeve(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay, boolean slim) {
+    public static boolean renderPlayerUpperRightSleeve(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay, boolean slim) {
         return renderCuboidSegment(matrices, vertices, texture, light, overlay, 40, 32,
                 0, slim ? -2.0F : -3.0F, -2.0F, -2.0F, slim ? 3 : 4, 6, 4, true, false);
     }
 
-    public static boolean renderPlayerLowerRightSleeve(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay, boolean slim) {
+    public static boolean renderPlayerLowerRightSleeve(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay, boolean slim) {
         return renderCuboidSegment(matrices, vertices, texture, light, overlay, 40, 32,
                 6, slim ? -2.0F : -3.0F, 0.0F, -2.0F, slim ? 3 : 4, 6, 4, false, true);
     }
 
     /** 渲染左手sleeve层（独立物品上下文，纹理坐标：x=48, y=48，slim时宽度为3否则为4） */
-    public static boolean renderLeftSleeve(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay, boolean slim) {
+    public static boolean renderLeftSleeve(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay, boolean slim) {
         return renderCuboid(matrices, vertices, texture, light, overlay, 48, 48, -4.0F, -12.0F, -4.0F, slim ? 3 : 4, 12, 4);
     }
 
     /** 渲染左手sleeve层（PlayerEntityModel上下文，纹理坐标：x=48, y=48，位置微调） */
-    public static boolean renderPlayerLeftSleeve(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay, boolean slim) {
+    public static boolean renderPlayerLeftSleeve(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay, boolean slim) {
         return renderCuboid(matrices, vertices, texture, light, overlay, 48, 48, -1.0F, -2.0F, -2.0F, slim ? 3 : 4, 12, 4);
     }
 
-    public static boolean renderPlayerUpperLeftSleeve(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay, boolean slim) {
+    public static boolean renderPlayerUpperLeftSleeve(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay, boolean slim) {
         return renderCuboidSegment(matrices, vertices, texture, light, overlay, 48, 48,
                 0, -1.0F, -2.0F, -2.0F, slim ? 3 : 4, 6, 4, true, false);
     }
 
-    public static boolean renderPlayerLowerLeftSleeve(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay, boolean slim) {
+    public static boolean renderPlayerLowerLeftSleeve(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay, boolean slim) {
         return renderCuboidSegment(matrices, vertices, texture, light, overlay, 48, 48,
                 6, -1.0F, 0.0F, -2.0F, slim ? 3 : 4, 6, 4, false, true);
     }
 
     /** 渲染右腿pants层（独立物品上下文，纹理坐标：x=0, y=48） */
-    public static boolean renderRightPants(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay) {
+    public static boolean renderRightPants(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay) {
         return renderCuboid(matrices, vertices, texture, light, overlay, 0, 48, -2.0F, -12.0F, -2.0F, 4, 12, 4);
     }
 
     /** 渲染右腿pants层（PlayerEntityModel上下文，纹理坐标：x=0, y=32，Y偏移归零） */
-    public static boolean renderPlayerRightPants(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay) {
+    public static boolean renderPlayerRightPants(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay) {
         return renderCuboid(matrices, vertices, texture, light, overlay, 0, 32, -2.0F, 0.0F, -2.0F, 4, 12, 4);
     }
 
-    public static boolean renderPlayerUpperRightPants(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay) {
+    public static boolean renderPlayerUpperRightPants(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay) {
         return renderCuboidSegment(matrices, vertices, texture, light, overlay, 0, 32,
                 0, -2.0F, 0.0F, -2.0F, 4, 6, 4, true, false);
     }
 
-    public static boolean renderPlayerLowerRightPants(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay) {
+    public static boolean renderPlayerLowerRightPants(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay) {
         return renderCuboidSegment(matrices, vertices, texture, light, overlay, 0, 32,
                 6, -2.0F, 0.0F, -2.0F, 4, 6, 4, false, true);
     }
 
     /** 渲染左腿pants层（独立物品上下文，纹理坐标：x=0, y=32） */
-    public static boolean renderLeftPants(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay) {
+    public static boolean renderLeftPants(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay) {
         return renderCuboid(matrices, vertices, texture, light, overlay, 0, 32, -4.0F, -12.0F, -4.0F, 4, 12, 4);
     }
 
     /** 渲染左腿pants层（PlayerEntityModel上下文，纹理坐标：x=0, y=48，Y偏移归零） */
-    public static boolean renderPlayerLeftPants(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay) {
+    public static boolean renderPlayerLeftPants(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay) {
         return renderCuboid(matrices, vertices, texture, light, overlay, 0, 48, -2.0F, 0.0F, -2.0F, 4, 12, 4);
     }
 
-    public static boolean renderPlayerUpperLeftPants(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay) {
+    public static boolean renderPlayerUpperLeftPants(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay) {
         return renderCuboidSegment(matrices, vertices, texture, light, overlay, 0, 48,
                 0, -2.0F, 0.0F, -2.0F, 4, 6, 4, true, false);
     }
 
-    public static boolean renderPlayerLowerLeftPants(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay) {
+    public static boolean renderPlayerLowerLeftPants(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay) {
         return renderCuboidSegment(matrices, vertices, texture, light, overlay, 0, 48,
                 6, -2.0F, 0.0F, -2.0F, 4, 6, 4, false, true);
     }
@@ -157,7 +156,7 @@ public final class SkinOuterLayerVoxelRenderer {
      * @param height   长方体Y方向尺寸（纹理像素高度）
      * @param depth    长方体Z方向尺寸（纹理像素深度）
      */
-    private static boolean renderCuboid(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay,
+    private static boolean renderCuboid(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay,
                                      int textureX, int textureY, float x, float y, float z, int width, int height, int depth) {
         SkinPixels pixels = getPixels(texture);
         if (pixels == null) {
@@ -185,7 +184,7 @@ public final class SkinOuterLayerVoxelRenderer {
         return true;
     }
 
-    private static boolean renderCuboidSegment(MatrixStack matrices, VertexConsumer vertices, Identifier texture, int light, int overlay,
+    private static boolean renderCuboidSegment(PoseStack matrices, VertexConsumer vertices, ResourceLocation texture, int light, int overlay,
                                                int textureX, int textureY, int textureYSegment,
                                                float x, float y, float z, int width, int height, int depth,
                                                boolean renderStartCap, boolean renderEndCap) {
@@ -230,7 +229,7 @@ public final class SkinOuterLayerVoxelRenderer {
      * @param vStep     V方向步进向量（纹理垂直方向在模型空间的映射）
      * @param normal    面法线方向（指向外侧）
      */
-    private static void renderFace(MatrixStack matrices, VertexConsumer vertices, SkinPixels pixels, int light, int overlay,
+    private static void renderFace(PoseStack matrices, VertexConsumer vertices, SkinPixels pixels, int light, int overlay,
                                    int textureX, int textureY, int width, int height,
                                    Point origin, Point uStep, Point vStep, Point normal) {
         for (int row = 0; row < height; row++) {
@@ -297,7 +296,7 @@ public final class SkinOuterLayerVoxelRenderer {
      * 通过叉积判断p0→p1和p0→p2的朝向与法线的关系：
      * 若与法线方向一致则为正面（逆时针绕序p0/p1/p2/p3），否则为背面（调换为p0/p3/p2/p1）。
      */
-    private static void emitTexturedQuad(MatrixStack matrices, VertexConsumer vertices, int light, int overlay,
+    private static void emitTexturedQuad(PoseStack matrices, VertexConsumer vertices, int light, int overlay,
                                          Point p0, Point p1, Point p2, Point p3, Point normal,
                                          float u0, float v0, float u1, float v1) {
         // 叉积与法线的点积判断正面/背面，决定顶点绕序
@@ -315,7 +314,7 @@ public final class SkinOuterLayerVoxelRenderer {
     }
 
     /** 输出侧面四边形（纯色UV填充，所有顶点共享同一个纹理坐标，用于连接内外层的侧面） */
-    private static void emitSolidUvQuad(MatrixStack matrices, VertexConsumer vertices, int light, int overlay,
+    private static void emitSolidUvQuad(PoseStack matrices, VertexConsumer vertices, int light, int overlay,
                                         Point p0, Point p1, Point p2, Point p3, Point normal, float u, float v) {
         if (p1.subtract(p0).cross(p2.subtract(p0)).dot(normal) >= 0.0F) {
             emitVertex(matrices, vertices, light, overlay, p0, normal, u, v);
@@ -331,15 +330,15 @@ public final class SkinOuterLayerVoxelRenderer {
     }
 
     /** 输出单个顶点：将Point坐标除以16转换为模型空间坐标，并设置颜色/纹理/光照/法线 */
-    private static void emitVertex(MatrixStack matrices, VertexConsumer vertices, int light, int overlay, Point point, Point normal, float u, float v) {
-        Matrix4f positionMatrix = matrices.peek().getPositionMatrix();
+    private static void emitVertex(PoseStack matrices, VertexConsumer vertices, int light, int overlay, Point point, Point normal, float u, float v) {
+        Matrix4f positionMatrix = matrices.last().pose();
         // Point内部坐标单位是1像素=1单位，需除以16转为模型空间（1模型单位=16像素）
-        vertices.vertex(positionMatrix, point.x() / 16.0F, point.y() / 16.0F, point.z() / 16.0F)
-                .color(255, 255, 255, 255)
-                .texture(u, v)
-                .overlay(overlay)
-                .light(light)
-                .normal(normal.x(), normal.y(), normal.z());
+        vertices.addVertex(positionMatrix, point.x() / 16.0F, point.y() / 16.0F, point.z() / 16.0F)
+                .setColor(255, 255, 255, 255)
+                .setUv(u, v)
+                .setOverlay(overlay)
+                .setLight(light)
+                .setNormal(normal.x(), normal.y(), normal.z());
     }
 
     /**
@@ -347,7 +346,7 @@ public final class SkinOuterLayerVoxelRenderer {
      * 优先从TextureManager中查找已加载的纹理，找不到时回退到ResourceManager加载。
      * 纹理尺寸需至少64x64（标准皮肤纹理最小尺寸），否则返回null。
      */
-    private static SkinPixels getPixels(Identifier textureId) {
+    private static SkinPixels getPixels(ResourceLocation textureId) {
         SkinPixels cached = PIXEL_CACHE.get(textureId);
         if (cached != null) {
             return cached;
@@ -356,9 +355,9 @@ public final class SkinOuterLayerVoxelRenderer {
         NativeImage ownedImage = null;
         NativeImage image = null;
         try {
-            AbstractTexture texture = MinecraftClient.getInstance().getTextureManager().getTexture(textureId);
-            if (texture instanceof NativeImageBackedTexture nativeTexture) {
-                image = nativeTexture.getImage();
+            AbstractTexture texture = Minecraft.getInstance().getTextureManager().getTexture(textureId);
+            if (texture instanceof DynamicTexture nativeTexture) {
+                image = nativeTexture.getPixels();
             }
         } catch (Exception ignored) {
             // 纹理管理器加载失败，尝试从资源管理器回退加载
@@ -366,9 +365,9 @@ public final class SkinOuterLayerVoxelRenderer {
 
         if (image == null) {
             try {
-                var resource = MinecraftClient.getInstance().getResourceManager().getResource(textureId);
+                var resource = Minecraft.getInstance().getResourceManager().getResource(textureId);
                 if (resource.isPresent()) {
-                    ownedImage = NativeImage.read(resource.get().getInputStream());
+                    ownedImage = NativeImage.read(resource.get().open());
                     image = ownedImage;
                 }
             } catch (IOException ignored) {
@@ -390,7 +389,7 @@ public final class SkinOuterLayerVoxelRenderer {
         int[] argb = new int[width * height];
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
-                argb[y * width + x] = image.getColorArgb(x, y);
+                argb[y * width + x] = image.getPixel(x, y);
             }
         }
 

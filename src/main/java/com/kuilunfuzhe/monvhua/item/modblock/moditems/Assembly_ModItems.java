@@ -2,14 +2,14 @@ package com.kuilunfuzhe.monvhua.item.modblock.moditems;
 
 import com.kuilunfuzhe.monvhua.item.modblock.ModBlocks;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemGroups;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.util.Identifier;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.minecraft.world.item.Item;
 
 /**
  * 身体部件方块物品注册类
@@ -53,12 +53,12 @@ public class Assembly_ModItems {
      * @param block 关联的方块实例
      * @return 配置好注册键和最大堆叠数（64）的 BlockItem
      */
-    private static BlockItem createBlockItem(String path, net.minecraft.block.Block block) {
-        Identifier id = Identifier.of("monvhua", path);
-        RegistryKey<Item> key = RegistryKey.of(RegistryKeys.ITEM, id);
-        Item.Settings settings = new Item.Settings()
-                .registryKey(key)
-                .maxCount(64); // 身体部件方块的物品形式可堆叠 64 个
+    private static BlockItem createBlockItem(String path, net.minecraft.world.level.block.Block block) {
+        ResourceLocation id = ResourceLocation.fromNamespaceAndPath("monvhua", path);
+        ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, id);
+        Item.Properties settings = new Item.Properties()
+                .setId(key)
+                .stacksTo(64); // 身体部件方块的物品形式可堆叠 64 个
         return new BlockItem(block, settings);
     }
 
@@ -84,27 +84,27 @@ public class Assembly_ModItems {
         register(DRAWING_BOARD_ITEM, "drawing_board");
 
 
-        ItemGroupEvents.modifyEntriesEvent(ItemGroups.BUILDING_BLOCKS)
+        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.BUILDING_BLOCKS)
                 .register(entries -> {
-                    entries.add(TORSO_ITEM);
-                    entries.add(LEFT_ARM_ITEM);
-                    entries.add(RIGHT_ARM_ITEM);
-                    entries.add(LEFT_LEG_ITEM);
-                    entries.add(RIGHT_LEG_ITEM);
-                    entries.add(HEAD_ITEM);
-                    entries.add(SKELETAL_TORSO_ITEM);
-                    entries.add(SKELETAL_HEAD_ITEM);
-                    entries.add(SKELETAL_LEFT_ARM_ITEM);
-                    entries.add(SKELETAL_RIGHT_ARM_ITEM);
-                    entries.add(SKELETAL_LEFT_LEG_ITEM);
-                    entries.add(SKELETAL_RIGHT_LEG_ITEM);
-                    entries.add(DRAWING_BOARD_ITEM);
+                    entries.accept(TORSO_ITEM);
+                    entries.accept(LEFT_ARM_ITEM);
+                    entries.accept(RIGHT_ARM_ITEM);
+                    entries.accept(LEFT_LEG_ITEM);
+                    entries.accept(RIGHT_LEG_ITEM);
+                    entries.accept(HEAD_ITEM);
+                    entries.accept(SKELETAL_TORSO_ITEM);
+                    entries.accept(SKELETAL_HEAD_ITEM);
+                    entries.accept(SKELETAL_LEFT_ARM_ITEM);
+                    entries.accept(SKELETAL_RIGHT_ARM_ITEM);
+                    entries.accept(SKELETAL_LEFT_LEG_ITEM);
+                    entries.accept(SKELETAL_RIGHT_LEG_ITEM);
+                    entries.accept(DRAWING_BOARD_ITEM);
                 });
     }
 
     private static void register(BlockItem item, String path) {
-        Identifier id = Identifier.of("monvhua", path);
-        Registry.register(Registries.ITEM, id, item);
+        ResourceLocation id = ResourceLocation.fromNamespaceAndPath("monvhua", path);
+        Registry.register(BuiltInRegistries.ITEM, id, item);
     }
 }
 

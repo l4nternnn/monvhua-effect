@@ -1,9 +1,9 @@
 package com.kuilunfuzhe.monvhua.features.forensics;
 
 import com.google.gson.JsonParser;
-import net.minecraft.Bootstrap;
 import net.minecraft.SharedConstants;
 import net.minecraft.nbt.*;
+import net.minecraft.server.Bootstrap;
 import org.junit.jupiter.api.Test;
 import java.nio.file.*;
 import java.util.UUID;
@@ -12,19 +12,19 @@ import static org.junit.jupiter.api.Assertions.*;
 public class ForensicRegressionTest {
     @Test public void inspectionRequestPreservesRenderedEyeThroughNetworkCodec(){
         bootstrap();
-        var buf=new net.minecraft.network.RegistryByteBuf(io.netty.buffer.Unpooled.buffer(),net.minecraft.registry.DynamicRegistryManager.EMPTY);
+        var buf=new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(),net.minecraft.core.RegistryAccess.EMPTY);
         try{
-            var packet=new com.kuilunfuzhe.monvhua.network.forensics.ForensicPackets.Request(123,"__open",false,17,1.25,62.73,-4.5);
-            com.kuilunfuzhe.monvhua.network.forensics.ForensicPackets.Request.CODEC.encode(buf,packet);
-            assertEquals(packet,com.kuilunfuzhe.monvhua.network.forensics.ForensicPackets.Request.CODEC.decode(buf));
+            var packet=new com.kuilunfuzhe.monvhua.features.forensics.network.ForensicPackets.Request(123,"__open",false,17,1.25,62.73,-4.5);
+            com.kuilunfuzhe.monvhua.features.forensics.network.ForensicPackets.Request.CODEC.encode(buf,packet);
+            assertEquals(packet,com.kuilunfuzhe.monvhua.features.forensics.network.ForensicPackets.Request.CODEC.decode(buf));
         }finally{buf.release();}
     }
-    private static void bootstrap() { SharedConstants.createGameVersion(); Bootstrap.initialize(); }
+    private static void bootstrap() { SharedConstants.tryDetectVersion(); Bootstrap.bootStrap(); }
 
     @Test public void runtimeMixinsActuallyApply() {
         bootstrap();
-        assertTrue(ProjectileEvidence.class.isAssignableFrom(net.minecraft.entity.projectile.ProjectileEntity.class));
-        assertTrue(java.util.Arrays.stream(net.minecraft.entity.player.PlayerEntity.class.getDeclaredMethods())
+        assertTrue(ProjectileEvidence.class.isAssignableFrom(net.minecraft.world.entity.projectile.Projectile.class));
+        assertTrue(java.util.Arrays.stream(net.minecraft.world.entity.player.Player.class.getDeclaredMethods())
                 .anyMatch(method -> method.getName().contains("monvhua$record")), "The post-absorption injury hook must be applied");
     }
 
@@ -55,23 +55,23 @@ public class ForensicRegressionTest {
         bootstrap();
         ForensicStore store = new ForensicStore();
         UUID player = UUID.randomUUID();
-        String lifeId = store.life(player).getString("id", "");
+        String lifeId = store.life(player).getStringOr("id", "");
         for (int i = 0; i < 260; i++) {
-            NbtCompound hit = new NbtCompound(); hit.putString("id", "hit-" + i); hit.putString("part", "torso"); hit.putString("kinds", "cut");
+            CompoundTag hit = new CompoundTag(); hit.putString("id", "hit-" + i); hit.putString("part", "torso"); hit.putString("kinds", "cut");
             store.append(player, hit);
         }
         assertEquals(256, store.life(player).getListOrEmpty("hits").size());
-        assertEquals(4, store.life(player).getCompoundOrEmpty("summary").getInt("torso/cut", 0));
+        assertEquals(4, store.life(player).getCompoundOrEmpty("summary").getIntOr("torso/cut", 0));
         String corpse = store.freeze(player, "victim", "minecraft:overworld", 10, 1, 2, 3, "player");
         assertEquals(corpse, store.freeze(player, "victim", "minecraft:overworld", 11, 1, 2, 3, "player"));
-        NbtElement serialized = ForensicStore.CODEC.encodeStart(NbtOps.INSTANCE, store).getOrThrow();
+        Tag serialized = ForensicStore.CODEC.encodeStart(NbtOps.INSTANCE, store).getOrThrow();
         ForensicStore restored = ForensicStore.CODEC.parse(NbtOps.INSTANCE, serialized).getOrThrow();
-        assertEquals(lifeId, restored.life(player).getString("id", ""));
-        assertEquals("hit-259", restored.corpse(corpse).getListOrEmpty("hits").getCompound(255).orElseThrow().getString("id", ""));
+        assertEquals(lifeId, restored.life(player).getStringOr("id", ""));
+        assertEquals("hit-259", restored.corpse(corpse).getListOrEmpty("hits").getCompound(255).orElseThrow().getStringOr("id", ""));
         restored.newLife(player);
-        assertNotEquals(lifeId, restored.life(player).getString("id", ""));
+        assertNotEquals(lifeId, restored.life(player).getStringOr("id", ""));
         assertEquals(256, restored.corpse(corpse).getListOrEmpty("hits").size());
-        NbtCompound bad = new NbtCompound(); bad.putInt("schema_version", 999);
+        CompoundTag bad = new CompoundTag(); bad.putInt("schema_version", 999);
         assertThrows(IllegalStateException.class, () -> ForensicStore.CODEC.parse(NbtOps.INSTANCE, bad).getOrThrow());
     }
 
@@ -85,8 +85,8 @@ public class ForensicRegressionTest {
 
     @Test public void ordinaryGravityAndAllSixBodyRegions() {
         assertTrue(BodyHitGeometry.normalGravity(null), "No gravity override is ordinary gravity, not an unsupported pose");
-        assertTrue(BodyHitGeometry.normalGravity(net.minecraft.util.math.Direction.DOWN));
-        assertFalse(BodyHitGeometry.normalGravity(net.minecraft.util.math.Direction.UP));
+        assertTrue(BodyHitGeometry.normalGravity(net.minecraft.core.Direction.DOWN));
+        assertFalse(BodyHitGeometry.normalGravity(net.minecraft.core.Direction.UP));
         assertEquals("head", BodyHitGeometry.part(.9, 0));
         assertEquals("torso", BodyHitGeometry.part(.6, 0));
         assertEquals("left_arm", BodyHitGeometry.part(.6, -.4));
@@ -98,13 +98,13 @@ public class ForensicRegressionTest {
     @Test public void carpetRejoinCreatesNewLifeButNormalRejoinKeepsInjuries() {
         bootstrap();
         ForensicStore store = new ForensicStore(); UUID player = UUID.randomUUID();
-        String firstLife = store.life(player).getString("id", "");
+        String firstLife = store.life(player).getStringOr("id", "");
         store.ensureLivingLife(player);
-        assertEquals(firstLife, store.life(player).getString("id", ""));
+        assertEquals(firstLife, store.life(player).getStringOr("id", ""));
         String firstCorpse = store.freeze(player, "bot", "minecraft:overworld", 1, 0, 0, 0, "player");
         store.life(player).putBoolean("spawn_started", true);
         store.ensureLivingLife(player);
-        assertFalse(store.life(player).getBoolean("spawn_started", false));
+        assertFalse(store.life(player).getBooleanOr("spawn_started", false));
         String secondCorpse = store.freeze(player, "bot", "minecraft:overworld", 2, 0, 0, 0, "player");
         assertNotEquals(firstCorpse, secondCorpse);
         assertEquals(secondCorpse, store.freeze(player, "bot", "minecraft:overworld", 2, 0, 0, 0, "player"));
@@ -115,15 +115,15 @@ public class ForensicRegressionTest {
         bootstrap();
         ForensicStore store = new ForensicStore(); UUID player = UUID.randomUUID();
         for (int i = 0; i < 300; i++) {
-            NbtCompound hit = new NbtCompound(); hit.putString("id", "hit-" + i);
+            CompoundTag hit = new CompoundTag(); hit.putString("id", "hit-" + i);
             hit.putString("part", i == 1 ? "head" : "torso"); hit.putString("kinds", "blunt");
             hit.putFloat("amount", i < 5 ? 100 - i : 1); store.append(player, hit);
         }
         var selected = InspectionRecords.strongest(store.life(player).getListOrEmpty("inspection_hits"), "torso", 3);
         assertEquals(3, selected.size());
-        assertEquals("hit-0", selected.get(0).getString("id", ""));
-        assertEquals("hit-2", selected.get(1).getString("id", ""));
-        assertEquals("hit-3", selected.get(2).getString("id", ""));
+        assertEquals("hit-0", selected.get(0).getStringOr("id", ""));
+        assertEquals("hit-2", selected.get(1).getStringOr("id", ""));
+        assertEquals("hit-3", selected.get(2).getStringOr("id", ""));
         assertEquals(1, InspectionRecords.strongest(store.life(player).getListOrEmpty("inspection_hits"), "head", 3).size());
     }
 

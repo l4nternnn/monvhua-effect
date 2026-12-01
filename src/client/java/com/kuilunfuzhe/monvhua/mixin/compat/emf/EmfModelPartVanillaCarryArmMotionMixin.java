@@ -6,10 +6,8 @@ import com.kuilunfuzhe.monvhua.features.carryentity.CarryPoseTuning;
 import com.kuilunfuzhe.monvhua.features.gravity.GravityExtractPoseClientState;
 import com.kuilunfuzhe.monvhua.features.hold_hands.HoldHandsClientState;
 import com.kuilunfuzhe.monvhua.features.hold_hands.HoldHandsSkeletalPose;
-import net.minecraft.client.model.ModelPart;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.util.math.MatrixStack;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
@@ -20,6 +18,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.lang.reflect.Field;
 import java.util.Locale;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.renderer.entity.state.PlayerRenderState;
 
 @Pseudo
 @Mixin(targets = "traben.entity_model_features.models.parts.EMFModelPartVanilla", remap = false)
@@ -42,23 +42,23 @@ public abstract class EmfModelPartVanillaCarryArmMotionMixin {
 	@Shadow(remap = false)
 	private String name;
 
-	@Inject(method = "render(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumer;III)V", at = @At("HEAD"), require = 0)
-	private void monvhua$scaleCarrierArmMotion(MatrixStack matrices, VertexConsumer vertices, int light, int overlay, int color, CallbackInfo ci) {
+	@Inject(method = "render(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V", at = @At("HEAD"), require = 0)
+	private void monvhua$scaleCarrierArmMotion(PoseStack matrices, VertexConsumer vertices, int light, int overlay, int color, CallbackInfo ci) {
 		monvhua$beginScaleCarrierArmMotion();
 	}
 
 	@Inject(method = "method_22699(Lnet/minecraft/class_4587;Lnet/minecraft/class_4588;III)V", at = @At("HEAD"), require = 0)
-	private void monvhua$scaleCarrierArmMotionIntermediary(MatrixStack matrices, VertexConsumer vertices, int light, int overlay, int color, CallbackInfo ci) {
+	private void monvhua$scaleCarrierArmMotionIntermediary(PoseStack matrices, VertexConsumer vertices, int light, int overlay, int color, CallbackInfo ci) {
 		monvhua$beginScaleCarrierArmMotion();
 	}
 
-	@Inject(method = "render(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumer;III)V", at = @At("RETURN"), require = 0)
-	private void monvhua$restoreCarrierArmMotion(MatrixStack matrices, VertexConsumer vertices, int light, int overlay, int color, CallbackInfo ci) {
+	@Inject(method = "render(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V", at = @At("RETURN"), require = 0)
+	private void monvhua$restoreCarrierArmMotion(PoseStack matrices, VertexConsumer vertices, int light, int overlay, int color, CallbackInfo ci) {
 		monvhua$restoreCarrierArmMotion();
 	}
 
 	@Inject(method = "method_22699(Lnet/minecraft/class_4587;Lnet/minecraft/class_4588;III)V", at = @At("RETURN"), require = 0)
-	private void monvhua$restoreCarrierArmMotionIntermediary(MatrixStack matrices, VertexConsumer vertices, int light, int overlay, int color, CallbackInfo ci) {
+	private void monvhua$restoreCarrierArmMotionIntermediary(PoseStack matrices, VertexConsumer vertices, int light, int overlay, int color, CallbackInfo ci) {
 		monvhua$restoreCarrierArmMotion();
 	}
 
@@ -99,9 +99,9 @@ public abstract class EmfModelPartVanillaCarryArmMotionMixin {
 			return;
 		}
 		ModelPart part = (ModelPart) (Object) this;
-		part.pitch = monvhua$originalPitch;
-		part.yaw = monvhua$originalYaw;
-		part.roll = monvhua$originalRoll;
+		part.xRot = monvhua$originalPitch;
+		part.yRot = monvhua$originalYaw;
+		part.zRot = monvhua$originalRoll;
 		monvhua$scaledArmMotion = false;
 	}
 
@@ -109,25 +109,25 @@ public abstract class EmfModelPartVanillaCarryArmMotionMixin {
 	private void monvhua$scaleCurrentArmMotion(float basePitch, float baseYaw, float baseRoll) {
 		ModelPart part = (ModelPart) (Object) this;
 		monvhua$scaledArmMotion = true;
-		monvhua$originalPitch = part.pitch;
-		monvhua$originalYaw = part.yaw;
-		monvhua$originalRoll = part.roll;
+		monvhua$originalPitch = part.xRot;
+		monvhua$originalYaw = part.yRot;
+		monvhua$originalRoll = part.zRot;
 		float scale = CarryPoseTuning.CARRIER_ARM_MOTION_SCALE;
-		part.pitch = basePitch + (part.pitch - basePitch) * scale;
-		part.yaw = baseYaw + (part.yaw - baseYaw) * scale;
-		part.roll = baseRoll + (part.roll - baseRoll) * scale;
+		part.xRot = basePitch + (part.xRot - basePitch) * scale;
+		part.yRot = baseYaw + (part.yRot - baseYaw) * scale;
+		part.zRot = baseRoll + (part.zRot - baseRoll) * scale;
 	}
 
 	@Unique
 	private void monvhua$setCurrentArmPose(float pitch, float yaw, float roll) {
 		ModelPart part = (ModelPart) (Object) this;
 		monvhua$scaledArmMotion = true;
-		monvhua$originalPitch = part.pitch;
-		monvhua$originalYaw = part.yaw;
-		monvhua$originalRoll = part.roll;
-		part.pitch = pitch;
-		part.yaw = yaw;
-		part.roll = roll;
+		monvhua$originalPitch = part.xRot;
+		monvhua$originalYaw = part.yRot;
+		monvhua$originalRoll = part.zRot;
+		part.xRot = pitch;
+		part.yRot = yaw;
+		part.zRot = roll;
 	}
 
 	@Unique
@@ -166,7 +166,7 @@ public abstract class EmfModelPartVanillaCarryArmMotionMixin {
 				monvhua$currentRenderStateField = field;
 			}
 			Object state = field.get(null);
-			return state instanceof PlayerEntityRenderState playerState && CarryPoseClientState.isAnyCarrier(playerState.id);
+			return state instanceof PlayerRenderState playerState && CarryPoseClientState.isAnyCarrier(playerState.id);
 		} catch (ReflectiveOperationException ignored) {
 			return false;
 		}
@@ -182,7 +182,7 @@ public abstract class EmfModelPartVanillaCarryArmMotionMixin {
 				monvhua$currentRenderStateField = field;
 			}
 			Object state = field.get(null);
-			if (state instanceof PlayerEntityRenderState playerState && HoldHandsClientState.isHoldingHands(playerState.id)) {
+			if (state instanceof PlayerRenderState playerState && HoldHandsClientState.isHoldingHands(playerState.id)) {
 				return HoldHandsClientState.getHandSide(playerState.id);
 			}
 		} catch (ReflectiveOperationException ignored) {
@@ -199,7 +199,7 @@ public abstract class EmfModelPartVanillaCarryArmMotionMixin {
 				monvhua$currentRenderStateField = field;
 			}
 			Object state = field.get(null);
-			return state instanceof PlayerEntityRenderState playerState && GravityExtractPoseClientState.isActive(playerState.id);
+			return state instanceof PlayerRenderState playerState && GravityExtractPoseClientState.isActive(playerState.id);
 		} catch (ReflectiveOperationException ignored) {
 			return false;
 		}

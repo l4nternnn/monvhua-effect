@@ -1,12 +1,12 @@
 package com.kuilunfuzhe.monvhua.client.commandpanel;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.item.ItemStack;
-import net.minecraft.entity.player.PlayerEntity;
 import com.kuilunfuzhe.monvhua.item.commandpanel.CommandPanelItems;
 import com.kuilunfuzhe.monvhua.item.commandpanel.CommandPanelItem;
 import com.kuilunfuzhe.monvhua.network.commandpanel.CommandPanelPackets;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import java.util.*;
 import com.google.gson.*;
 
@@ -68,13 +68,13 @@ public final class CommandPanelItemUiState {
         return selected != old;
     }
 
-    public static void trigger(PlayerEntity player, String animation) {
-        ItemStack stack = player.getMainHandStack();
-        if (!stack.isOf(CommandPanelItems.COMMAND_PANEL)) return;
+    public static void trigger(Player player, String animation) {
+        ItemStack stack = player.getMainHandItem();
+        if (!stack.is(CommandPanelItems.COMMAND_PANEL)) return;
         CommandPanelItem.requestAnimation(animation);
     }
 
-    public static void tick(MinecraftClient client) {
+    public static void tick(Minecraft client) {
         if (client.player == null) {
             resetConnection();
         }
@@ -140,6 +140,6 @@ public final class CommandPanelItemUiState {
     }
 
     public static boolean shouldRender(ItemStack stack, boolean firstPerson) {
-        return visible && firstPerson && stack.isOf(CommandPanelItems.COMMAND_PANEL);
+        return visible && firstPerson && stack.is(CommandPanelItems.COMMAND_PANEL);
     }
 }

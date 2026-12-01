@@ -1,13 +1,12 @@
 package com.kuilunfuzhe.monvhua.features.area_tip;
 
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.AABB;
 
 /** Immutable broad phase. One leaf per area, independent of its block volume. Server thread only. */
 final class AreaTipSpatialIndex {
@@ -31,17 +30,17 @@ final class AreaTipSpatialIndex {
         root = build(leaves, 0, leaves.size());
     }
 
-    Optional<AreaTipAreaStore.StoredArea> first(Box box, Predicate<AreaTipAreaStore.StoredArea> matches) {
+    Optional<AreaTipAreaStore.StoredArea> first(AABB box, Predicate<AreaTipAreaStore.StoredArea> matches) {
         Node hit = first(root, box, matches, null);
         return hit == null ? Optional.empty() : Optional.of(hit.area);
     }
 
-    LocalCandidates nearby(Box coverage) {
+    LocalCandidates nearby(AABB coverage) {
         return new LocalCandidates(coverage, restrict(root, coverage));
     }
 
     /** Retains intersecting branches, sharing unchanged immutable subtrees with the main index. */
-    private static Node restrict(Node node, Box coverage) {
+    private static Node restrict(Node node, AABB coverage) {
         if (node == null || !overlaps(node, coverage)) return null;
         if (node.area != null || encloses(coverage, node)) return node;
         Node left = restrict(node.left, coverage), right = restrict(node.right, coverage);
@@ -54,27 +53,27 @@ final class AreaTipSpatialIndex {
     }
 
     static final class LocalCandidates {
-        private final Box coverage;
+        private final AABB coverage;
         private final Node root;
 
-        private LocalCandidates(Box coverage, Node root) {
+        private LocalCandidates(AABB coverage, Node root) {
             this.coverage = coverage;
             this.root = root;
         }
 
-        boolean covers(Box box) {
+        boolean covers(AABB box) {
             return box.minX >= coverage.minX && box.maxX <= coverage.maxX
                     && box.minY >= coverage.minY && box.maxY <= coverage.maxY
                     && box.minZ >= coverage.minZ && box.maxZ <= coverage.maxZ;
         }
 
-        Optional<AreaTipAreaStore.StoredArea> first(Box box, Predicate<AreaTipAreaStore.StoredArea> matches) {
+        Optional<AreaTipAreaStore.StoredArea> first(AABB box, Predicate<AreaTipAreaStore.StoredArea> matches) {
             if (!covers(box)) throw new IllegalArgumentException("Query outside cached coverage");
             Node hit = AreaTipSpatialIndex.first(root, box, matches, null);
             return hit == null ? Optional.empty() : Optional.of(hit.area);
         }
 
-        double boundaryDistance(Box box, double maximum) {
+        double boundaryDistance(AABB box, double maximum) {
             if (!covers(box)) throw new IllegalArgumentException("Query outside cached coverage");
             // Uncached areas can be just beyond coverage, so never schedule using a larger clearance.
             double clearance = Math.min(Math.min(box.minX - coverage.minX, coverage.maxX - box.maxX),
@@ -92,7 +91,7 @@ final class AreaTipSpatialIndex {
         }
     }
 
-    private static double nearestBoundary(Node node, Box box, double best) {
+    private static double nearestBoundary(Node node, AABB box, double best) {
         if (node == null || best == 0 || gapSquared(node, box) >= best * best) return best;
         if (node.area != null) {
             double distance;
@@ -114,26 +113,26 @@ final class AreaTipSpatialIndex {
         return nearestBoundary(far, box, nearestBoundary(near, box, best));
     }
 
-    private static double gapSquared(Node node, Box box) {
+    private static double gapSquared(Node node, AABB box) {
         double dx = Math.max(0, Math.max(node.minX - box.maxX, box.minX - node.maxX));
         double dy = Math.max(0, Math.max(node.minY - box.maxY, box.minY - node.maxY));
         double dz = Math.max(0, Math.max(node.minZ - box.maxZ, box.minZ - node.maxZ));
         return dx * dx + dy * dy + dz * dz;
     }
 
-    private static boolean overlaps(Node node, Box box) {
+    private static boolean overlaps(Node node, AABB box) {
         return box.maxX >= node.minX && box.minX <= node.maxX
                 && box.maxY >= node.minY && box.minY <= node.maxY
                 && box.maxZ >= node.minZ && box.minZ <= node.maxZ;
     }
 
-    private static boolean encloses(Box box, Node node) {
+    private static boolean encloses(AABB box, Node node) {
         return box.minX <= node.minX && box.maxX >= node.maxX
                 && box.minY <= node.minY && box.maxY >= node.maxY
                 && box.minZ <= node.minZ && box.maxZ >= node.maxZ;
     }
 
-    private static Node first(Node node, Box box, Predicate<AreaTipAreaStore.StoredArea> matches, Node best) {
+    private static Node first(Node node, AABB box, Predicate<AreaTipAreaStore.StoredArea> matches, Node best) {
         if (node == null || (best != null && node.order >= best.order)
                 || box.maxX < node.minX || box.minX > node.maxX
                 || box.maxY < node.minY || box.minY > node.maxY

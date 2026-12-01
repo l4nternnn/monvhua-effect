@@ -1,20 +1,20 @@
 package com.kuilunfuzhe.monvhua.features.imitate;
 
-import com.kuilunfuzhe.monvhua.WitchStage;
+import com.kuilunfuzhe.monvhua.features.witchcraft.WitchStage;
 import com.kuilunfuzhe.monvhua.event.tag_pitch;
 import com.kuilunfuzhe.monvhua.item.config.ImitateConfig;
-import net.minecraft.scoreboard.Scoreboard;
-import net.minecraft.scoreboard.ScoreboardObjective;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.world.World;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.Scoreboard;
 
 import static com.kuilunfuzhe.monvhua.features.evil_eyes.Evil_Eyes.configManager;
 
@@ -38,9 +38,9 @@ public class ImitateManager {
         public final double centerY;
         public final double centerZ;
         public final double radius;
-        public final RegistryKey<World> worldKey;
+        public final ResourceKey<Level> worldKey;
 
-        public AreaInfo(String roleName, double centerX, double centerY, double centerZ, double radius, RegistryKey<World> worldKey) {
+        public AreaInfo(String roleName, double centerX, double centerY, double centerZ, double radius, ResourceKey<Level> worldKey) {
             this.roleName = roleName;
             this.centerX = centerX;
             this.centerY = centerY;
@@ -71,43 +71,43 @@ public class ImitateManager {
             "月代雪"
     };
 
-    public static WitchStage getWitchStage(ServerPlayerEntity player) {
+    public static WitchStage getWitchStage(ServerPlayer player) {
         Scoreboard scoreboard = player.getScoreboard();
-        ScoreboardObjective objective = scoreboard.getNullableObjective("monvhua");
+        Objective objective = scoreboard.getObjective("monvhua");
         if (objective == null) {
             return WitchStage.SANE;
         }
-        var info = scoreboard.getScore(player, objective);
-        int value = info == null ? 0 : info.getScore();
+        var info = scoreboard.getPlayerScoreInfo(player, objective);
+        int value = info == null ? 0 : info.value();
         return WitchStage.fromScore(value);
     }
 
-    public static int getWitchScore(ServerPlayerEntity player) {
+    public static int getWitchScore(ServerPlayer player) {
         Scoreboard scoreboard = player.getScoreboard();
-        ScoreboardObjective objective = scoreboard.getNullableObjective("monvhua");
+        Objective objective = scoreboard.getObjective("monvhua");
         if (objective == null) {
             return 0;
         }
-        var info = scoreboard.getScore(player, objective);
-        return info == null ? 0 : info.getScore();
+        var info = scoreboard.getPlayerScoreInfo(player, objective);
+        return info == null ? 0 : info.value();
     }
 
     /**
      * 获取玩家的阶段值（1-8），用于查询对应阶段的配置参数。
      * @return 阶段值，若配置管理器未初始化则默认返回1
      */
-    public static int getPlayerStage(ServerPlayerEntity player) {
+    public static int getPlayerStage(ServerPlayer player) {
         if (configManager == null) return 1;
         return com.kuilunfuzhe.monvhua.features.evil_eyes.Evil_Eyes.getPlayerStage(player, configManager);
     }
 
-    public static void setImitate(ServerPlayerEntity player, String roleName) {
+    public static void setImitate(ServerPlayer player, String roleName) {
         if (isInSwitchCooldown(player)) {
-            player.sendMessage(Text.literal("§c模仿冷却中，请等待").append(Text.literal(String.valueOf(getSwitchCooldownRemaining(player))).formatted(Formatting.RED)).append(Text.literal("秒")), true);
+            player.displayClientMessage(Component.literal("§c模仿冷却中，请等待").append(Component.literal(String.valueOf(getSwitchCooldownRemaining(player))).withStyle(ChatFormatting.RED)).append(Component.literal("秒")), true);
             return;
         }
 
-        imitateMap.put(player.getUuid(), roleName);
+        imitateMap.put(player.getUUID(), roleName);
 
         int stage = getPlayerStage(player);
         ImitateConfig config = ImitateConfig.getInstance();
@@ -119,26 +119,26 @@ public class ImitateManager {
 
         if (duration > 0) {
             long endTime = System.currentTimeMillis() + duration * 1000L;
-            imitateEndTime.put(player.getUuid(), endTime);
+            imitateEndTime.put(player.getUUID(), endTime);
         }
 
         if (cooldown > 0) {
             long cooldownEnd = System.currentTimeMillis() + cooldown * 1000L;
-            switchCooldownEnd.put(player.getUuid(), cooldownEnd);
+            switchCooldownEnd.put(player.getUUID(), cooldownEnd);
         }
 
-        player.sendMessage(Text.literal("§a开始模仿 ").append(getColoredRoleName(roleName)), true);
-        player.sendMessage(Text.literal("§a你已开始模仿 ").append(getColoredRoleName(roleName)).append(Text.literal("§a，持续时间: ").append(Text.literal(duration > 0 ? duration + "秒" : "无限")).formatted(Formatting.GREEN)), false);
-        notifiedImitateEnd.remove(player.getUuid());
+        player.displayClientMessage(Component.literal("§a开始模仿 ").append(getColoredRoleName(roleName)), true);
+        player.displayClientMessage(Component.literal("§a你已开始模仿 ").append(getColoredRoleName(roleName)).append(Component.literal("§a，持续时间: ").append(Component.literal(duration > 0 ? duration + "秒" : "无限")).withStyle(ChatFormatting.GREEN)), false);
+        notifiedImitateEnd.remove(player.getUUID());
     }
 
-    public static void setAreaImitate(ServerPlayerEntity player, String roleName, double centerX, double centerY, double centerZ, double radius) {
+    public static void setAreaImitate(ServerPlayer player, String roleName, double centerX, double centerY, double centerZ, double radius) {
         if (isInSwitchCooldown(player)) {
-            player.sendMessage(Text.literal("§c模仿冷却中，请等待").append(Text.literal(String.valueOf(getSwitchCooldownRemaining(player))).formatted(Formatting.RED)).append(Text.literal("秒")), true);
+            player.displayClientMessage(Component.literal("§c模仿冷却中，请等待").append(Component.literal(String.valueOf(getSwitchCooldownRemaining(player))).withStyle(ChatFormatting.RED)).append(Component.literal("秒")), true);
             return;
         }
 
-        areaImitateMap.put(player.getUuid(), new AreaInfo(roleName, centerX, centerY, centerZ, radius, player.getWorld().getRegistryKey()));
+        areaImitateMap.put(player.getUUID(), new AreaInfo(roleName, centerX, centerY, centerZ, radius, player.level().dimension()));
 
         int stage = getPlayerStage(player);
         ImitateConfig config = ImitateConfig.getInstance();
@@ -150,26 +150,26 @@ public class ImitateManager {
 
         if (duration > 0) {
             long endTime = System.currentTimeMillis() + duration * 1000L;
-            areaImitateEndTime.put(player.getUuid(), endTime);
+            areaImitateEndTime.put(player.getUUID(), endTime);
         } else {
-            areaImitateEndTime.remove(player.getUuid());
+            areaImitateEndTime.remove(player.getUUID());
         }
 
         if (cooldown > 0) {
             long cooldownEnd = System.currentTimeMillis() + cooldown * 1000L;
-            switchCooldownEnd.put(player.getUuid(), cooldownEnd);
+            switchCooldownEnd.put(player.getUUID(), cooldownEnd);
         }
 
-        player.sendMessage(Text.literal("§a开始区域模仿 ").append(getColoredRoleName(roleName)), true);
-        player.sendMessage(Text.literal("§a你已开始区域模仿 ").append(getColoredRoleName(roleName)).append(Text.literal("§a，范围: " + radius + "格")).formatted(Formatting.GREEN), false);
-        notifiedImitateEnd.remove(player.getUuid());
+        player.displayClientMessage(Component.literal("§a开始区域模仿 ").append(getColoredRoleName(roleName)), true);
+        player.displayClientMessage(Component.literal("§a你已开始区域模仿 ").append(getColoredRoleName(roleName)).append(Component.literal("§a，范围: " + radius + "格")).withStyle(ChatFormatting.GREEN), false);
+        notifiedImitateEnd.remove(player.getUUID());
     }
 
-    public static void clearImitate(ServerPlayerEntity player) {
-        imitateMap.remove(player.getUuid());
-        imitateEndTime.remove(player.getUuid());
-        areaImitateMap.remove(player.getUuid());
-        areaImitateEndTime.remove(player.getUuid());
+    public static void clearImitate(ServerPlayer player) {
+        imitateMap.remove(player.getUUID());
+        imitateEndTime.remove(player.getUUID());
+        areaImitateMap.remove(player.getUUID());
+        areaImitateEndTime.remove(player.getUUID());
 
         int stage = getPlayerStage(player);
         ImitateConfig config = ImitateConfig.getInstance();
@@ -177,31 +177,31 @@ public class ImitateManager {
 
         if (cooldown > 0) {
             long cooldownEnd = System.currentTimeMillis() + cooldown * 1000L;
-            switchCooldownEnd.put(player.getUuid(), cooldownEnd);
+            switchCooldownEnd.put(player.getUUID(), cooldownEnd);
         }
 
-        player.sendMessage(Text.literal("§a已取消模仿"), true);
+        player.displayClientMessage(Component.literal("§a已取消模仿"), true);
     }
 
-    public static AreaInfo getAreaInfo(ServerPlayerEntity player) {
-        return areaImitateMap.get(player.getUuid());
+    public static AreaInfo getAreaInfo(ServerPlayer player) {
+        return areaImitateMap.get(player.getUUID());
     }
 
-    public static boolean hasAreaImitate(ServerPlayerEntity player) {
-        return areaImitateMap.containsKey(player.getUuid());
+    public static boolean hasAreaImitate(ServerPlayer player) {
+        return areaImitateMap.containsKey(player.getUUID());
     }
 
-    public static String getAreaImitateName(ServerPlayerEntity player) {
-        AreaInfo areaInfo = areaImitateMap.get(player.getUuid());
+    public static String getAreaImitateName(ServerPlayer player) {
+        AreaInfo areaInfo = areaImitateMap.get(player.getUUID());
         return areaInfo == null ? null : areaInfo.roleName;
     }
 
-    public static boolean isInAreaImitateArea(ServerPlayerEntity recipient, ServerPlayerEntity sender) {
-        AreaInfo areaInfo = areaImitateMap.get(sender.getUuid());
+    public static boolean isInAreaImitateArea(ServerPlayer recipient, ServerPlayer sender) {
+        AreaInfo areaInfo = areaImitateMap.get(sender.getUUID());
         if (areaInfo == null) {
             return false;
         }
-        if (areaInfo.worldKey != null && !recipient.getWorld().getRegistryKey().equals(areaInfo.worldKey)) {
+        if (areaInfo.worldKey != null && !recipient.level().dimension().equals(areaInfo.worldKey)) {
             return false;
         }
 
@@ -211,66 +211,66 @@ public class ImitateManager {
         return dx * dx + dy * dy + dz * dz <= areaInfo.radius * areaInfo.radius;
     }
 
-    public static void markAreaImitateSupplementalChat(ServerPlayerEntity recipient, String message) {
+    public static void markAreaImitateSupplementalChat(ServerPlayer recipient, String message) {
         if (recipient == null || message == null || message.isEmpty()) {
             return;
         }
-        areaImitateSupplementalChats.put(recipient.getUuid(), new PendingAreaChat(message, System.currentTimeMillis() + 2000L));
+        areaImitateSupplementalChats.put(recipient.getUUID(), new PendingAreaChat(message, System.currentTimeMillis() + 2000L));
     }
 
-    public static boolean consumeAreaImitateSupplementalDuplicate(ServerPlayerEntity recipient, Text content) {
+    public static boolean consumeAreaImitateSupplementalDuplicate(ServerPlayer recipient, Component content) {
         if (recipient == null || content == null) {
             return false;
         }
 
-        PendingAreaChat pending = areaImitateSupplementalChats.get(recipient.getUuid());
+        PendingAreaChat pending = areaImitateSupplementalChats.get(recipient.getUUID());
         if (pending == null) {
             return false;
         }
 
         long now = System.currentTimeMillis();
         if (now > pending.expiresAt()) {
-            areaImitateSupplementalChats.remove(recipient.getUuid(), pending);
+            areaImitateSupplementalChats.remove(recipient.getUUID(), pending);
             return false;
         }
 
         if (content.getString().contains(pending.message())) {
-            areaImitateSupplementalChats.remove(recipient.getUuid(), pending);
+            areaImitateSupplementalChats.remove(recipient.getUUID(), pending);
             return true;
         }
         return false;
     }
 
-    public static String getImitateName(ServerPlayerEntity player) {
-        return imitateMap.get(player.getUuid());
+    public static String getImitateName(ServerPlayer player) {
+        return imitateMap.get(player.getUUID());
     }
 
-    public static boolean isImitating(ServerPlayerEntity player) {
-        return imitateMap.containsKey(player.getUuid());
+    public static boolean isImitating(ServerPlayer player) {
+        return imitateMap.containsKey(player.getUUID());
     }
 
-    public static boolean hasPlayerTag(ServerPlayerEntity player) {
-        return player.getCommandTags().contains("player");
+    public static boolean hasPlayerTag(ServerPlayer player) {
+        return player.getTags().contains("player");
     }
 
-    public static boolean isInSwitchCooldown(ServerPlayerEntity player) {
-        Long endTime = switchCooldownEnd.get(player.getUuid());
+    public static boolean isInSwitchCooldown(ServerPlayer player) {
+        Long endTime = switchCooldownEnd.get(player.getUUID());
         return endTime != null && System.currentTimeMillis() < endTime;
     }
 
-    public static int getSwitchCooldownRemaining(ServerPlayerEntity player) {
-        Long endTime = switchCooldownEnd.get(player.getUuid());
+    public static int getSwitchCooldownRemaining(ServerPlayer player) {
+        Long endTime = switchCooldownEnd.get(player.getUUID());
         if (endTime == null) return 0;
         long remaining = (endTime - System.currentTimeMillis()) / 1000;
         return remaining > 0 ? (int) remaining : 0;
     }
 
-    public static boolean canUseSoundWave(ServerPlayerEntity player) {
-        Long endTime = soundWaveCooldownEnd.get(player.getUuid());
+    public static boolean canUseSoundWave(ServerPlayer player) {
+        Long endTime = soundWaveCooldownEnd.get(player.getUUID());
         return endTime == null || System.currentTimeMillis() >= endTime;
     }
 
-    public static void startSoundWaveCooldown(ServerPlayerEntity player) {
+    public static void startSoundWaveCooldown(ServerPlayer player) {
         int stage = getPlayerStage(player);
         ImitateConfig config = ImitateConfig.getInstance();
         int cooldown = config.getSoundWaveCooldown(stage);
@@ -280,12 +280,12 @@ public class ImitateManager {
 
         if (cooldown > 0) {
             long cooldownEnd = System.currentTimeMillis() + cooldown * 1000L;
-            soundWaveCooldownEnd.put(player.getUuid(), cooldownEnd);
+            soundWaveCooldownEnd.put(player.getUUID(), cooldownEnd);
         }
     }
 
-    public static int getSoundWaveCooldownRemaining(ServerPlayerEntity player) {
-        Long endTime = soundWaveCooldownEnd.get(player.getUuid());
+    public static int getSoundWaveCooldownRemaining(ServerPlayer player) {
+        Long endTime = soundWaveCooldownEnd.get(player.getUUID());
         if (endTime == null) return 0;
         long remaining = (endTime - System.currentTimeMillis()) / 1000;
         return remaining > 0 ? (int) remaining : 0;
@@ -308,9 +308,9 @@ public class ImitateManager {
 
         imitateEndTime.forEach((uuid, endTime) -> {
             if (now >= endTime) {
-                ServerPlayerEntity player = server.getPlayerManager().getPlayer(uuid);
+                ServerPlayer player = server.getPlayerList().getPlayer(uuid);
                 if (player != null && !notifiedImitateEnd.containsKey(uuid)) {
-                    player.sendMessage(Text.literal("§a模仿已结束").formatted(Formatting.GREEN), false);
+                    player.displayClientMessage(Component.literal("§a模仿已结束").withStyle(ChatFormatting.GREEN), false);
                     notifiedImitateEnd.put(uuid, true);
                 }
                 imitateMap.remove(uuid);
@@ -332,24 +332,24 @@ public class ImitateManager {
         });
     }
 
-    public static Text getColoredRoleName(String roleName) {
+    public static Component getColoredRoleName(String roleName) {
         return tag_pitch.coloredNameForName(roleName);
     }
 
-    public static boolean canUseSilence(ServerPlayerEntity player) {
-        Long endTime = silenceCooldownEnd.get(player.getUuid());
+    public static boolean canUseSilence(ServerPlayer player) {
+        Long endTime = silenceCooldownEnd.get(player.getUUID());
         if (endTime == null) return true;
         return System.currentTimeMillis() >= endTime;
     }
 
-    public static int getSilenceCooldownRemaining(ServerPlayerEntity player) {
-        Long endTime = silenceCooldownEnd.get(player.getUuid());
+    public static int getSilenceCooldownRemaining(ServerPlayer player) {
+        Long endTime = silenceCooldownEnd.get(player.getUUID());
         if (endTime == null) return 0;
         long remaining = (endTime - System.currentTimeMillis()) / 1000;
         return remaining > 0 ? (int) remaining : 0;
     }
 
-    public static void startSilenceCooldown(ServerPlayerEntity player) {
+    public static void startSilenceCooldown(ServerPlayer player) {
         int stage = getPlayerStage(player);
         ImitateConfig config = ImitateConfig.getInstance();
         int cooldown = config.getSilenceCooldown(stage);
@@ -359,7 +359,7 @@ public class ImitateManager {
 
         if (cooldown > 0) {
             long cooldownEnd = System.currentTimeMillis() + cooldown * 1000L;
-            silenceCooldownEnd.put(player.getUuid(), cooldownEnd);
+            silenceCooldownEnd.put(player.getUUID(), cooldownEnd);
         }
     }
 
@@ -367,7 +367,7 @@ public class ImitateManager {
         return silenceCooldownEnd.getOrDefault(uuid, 0L);
     }
 
-    public static Text getFormattedName(ServerPlayerEntity player) {
+    public static Component getFormattedName(ServerPlayer player) {
         String imitateName = getImitateName(player);
         if (imitateName != null) {
             return getColoredRoleName(imitateName);

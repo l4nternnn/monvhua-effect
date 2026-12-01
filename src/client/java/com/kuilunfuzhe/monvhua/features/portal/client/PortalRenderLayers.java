@@ -1,24 +1,23 @@
 package com.kuilunfuzhe.monvhua.features.portal.client;
 
 import com.kuilunfuzhe.monvhua.compat.PortalIrisCompat;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.RenderPhase;
-import net.minecraft.util.Identifier;
-
 import java.util.LinkedHashMap;
 import java.util.Map;
+import net.minecraft.client.renderer.RenderStateShard;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.resources.ResourceLocation;
 
 public final class PortalRenderLayers {
     private static final int MAX_CACHED_LAYERS = 64;
-    private static final RenderPhase.Texturing IRIS_PORTAL_SURFACE_BYPASS = new RenderPhase.Texturing(
+    private static final RenderStateShard.TexturingStateShard IRIS_PORTAL_SURFACE_BYPASS = new RenderStateShard.TexturingStateShard(
             "monvhua_iris_portal_surface_bypass",
             PortalIrisCompat::beginPortalSurfaceRender,
             PortalIrisCompat::endPortalSurfaceRender
     );
-    private static final Map<Identifier, RenderLayer> SURFACE_LAYERS =
+    private static final Map<ResourceLocation, RenderType> SURFACE_LAYERS =
             new LinkedHashMap<>(16, 0.75F, true) {
                 @Override
-                protected boolean removeEldestEntry(Map.Entry<Identifier, RenderLayer> eldest) {
+                protected boolean removeEldestEntry(Map.Entry<ResourceLocation, RenderType> eldest) {
                     return size() > MAX_CACHED_LAYERS;
                 }
             };
@@ -26,21 +25,21 @@ public final class PortalRenderLayers {
     private PortalRenderLayers() {
     }
 
-    public static synchronized RenderLayer surface(Identifier texture) {
+    public static synchronized RenderType surface(ResourceLocation texture) {
         return SURFACE_LAYERS.computeIfAbsent(texture, PortalRenderLayers::createSurface);
     }
 
-    private static RenderLayer createSurface(Identifier texture) {
-        return RenderLayer.of(
+    private static RenderType createSurface(ResourceLocation texture) {
+        return RenderType.create(
                 "monvhua_portal_surface_" + Integer.toUnsignedString(texture.hashCode(), 36),
-                RenderLayer.DEFAULT_BUFFER_SIZE,
+                RenderType.TRANSIENT_BUFFER_SIZE,
                 false,
                 true,
                 PortalRenderPipelines.PORTAL_SURFACE,
-                RenderLayer.MultiPhaseParameters.builder()
-                        .texture(RenderPhase.Textures.create().add(texture, false).build())
-                        .texturing(IRIS_PORTAL_SURFACE_BYPASS)
-                        .build(false)
+                RenderType.CompositeState.builder()
+                        .setTextureState(RenderStateShard.MultiTextureStateShard.builder().add(texture, false).build())
+                        .setTexturingState(IRIS_PORTAL_SURFACE_BYPASS)
+                        .createCompositeState(false)
         );
     }
 }

@@ -1,17 +1,17 @@
 package com.kuilunfuzhe.monvhua.item.paint;
 
 import com.kuilunfuzhe.monvhua.features.paint.PaintOverlayStore;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.NbtComponent;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemUsageContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.phys.Vec3;
 
 public class PaintBrushItem extends Item {
     public static final int MAX_PAINT_PIXELS = 100;
@@ -26,19 +26,19 @@ public class PaintBrushItem extends Item {
     private static final String SLOT_REMAINING_PREFIX = "paint_remaining_";
     private static final String SLOT_REMAINING_EXACT_PREFIX = "paint_remaining_percent_";
 
-    public PaintBrushItem(Settings settings) {
+    public PaintBrushItem(Properties settings) {
         super(settings);
     }
 
     @Override
-    public ActionResult useOnBlock(ItemUsageContext context) {
-        return ActionResult.FAIL;
+    public InteractionResult useOn(UseOnContext context) {
+        return InteractionResult.FAIL;
     }
 
-    public static int[] getPixel(Vec3d hitPos, BlockPos blockPos, Direction face) {
-        double localX = MathHelper.clamp(hitPos.x - blockPos.getX(), 0.0D, 0.999999D);
-        double localY = MathHelper.clamp(hitPos.y - blockPos.getY(), 0.0D, 0.999999D);
-        double localZ = MathHelper.clamp(hitPos.z - blockPos.getZ(), 0.0D, 0.999999D);
+    public static int[] getPixel(Vec3 hitPos, BlockPos blockPos, Direction face) {
+        double localX = Mth.clamp(hitPos.x - blockPos.getX(), 0.0D, 0.999999D);
+        double localY = Mth.clamp(hitPos.y - blockPos.getY(), 0.0D, 0.999999D);
+        double localZ = Mth.clamp(hitPos.z - blockPos.getZ(), 0.0D, 0.999999D);
         double u;
         double v;
         switch (face) {
@@ -72,8 +72,8 @@ public class PaintBrushItem extends Item {
             }
         }
         return new int[]{
-                MathHelper.clamp((int) (u * PaintOverlayStore.SIZE), 0, PaintOverlayStore.SIZE - 1),
-                MathHelper.clamp((int) (v * PaintOverlayStore.SIZE), 0, PaintOverlayStore.SIZE - 1)
+                Mth.clamp((int) (u * PaintOverlayStore.SIZE), 0, PaintOverlayStore.SIZE - 1),
+                Mth.clamp((int) (v * PaintOverlayStore.SIZE), 0, PaintOverlayStore.SIZE - 1)
         };
     }
 
@@ -85,13 +85,13 @@ public class PaintBrushItem extends Item {
         if (stack.getItem() instanceof PaintBrushItem) {
             migrateLegacyPaint(stack);
         }
-        NbtCompound nbt = customData(stack);
+        CompoundTag nbt = customData(stack);
         slot = clampSlot(slot);
         if (nbt.contains(SLOT_COLOR_PREFIX + slot)) {
-            return storedColor(nbt, nbt.getInt(SLOT_COLOR_PREFIX + slot, 0xFFFFFFFF));
+            return storedColor(nbt, nbt.getIntOr(SLOT_COLOR_PREFIX + slot, 0xFFFFFFFF));
         }
         if (!hasAnySlotData(nbt) && slot == getSelectedSlot(stack)) {
-            return storedColor(nbt, nbt.getInt(PAINT_COLOR_KEY, 0xFFFFFFFF));
+            return storedColor(nbt, nbt.getIntOr(PAINT_COLOR_KEY, 0xFFFFFFFF));
         }
         return 0xFFFFFFFF;
     }
@@ -101,7 +101,7 @@ public class PaintBrushItem extends Item {
             return false;
         }
         migrateLegacyPaint(stack);
-        NbtCompound nbt = customData(stack);
+        CompoundTag nbt = customData(stack);
         slot = clampSlot(slot);
         return nbt.contains(SLOT_COLOR_PREFIX + slot)
                 || (!hasAnySlotData(nbt) && slot == getSelectedSlot(stack) && nbt.contains(PAINT_COLOR_KEY));
@@ -113,7 +113,7 @@ public class PaintBrushItem extends Item {
 
     public static int getRemainingPaint(ItemStack stack, int slot) {
         double remaining = getRemainingPaintPercent(stack, slot);
-        return remaining <= 0.0D ? 0 : MathHelper.clamp((int) Math.ceil(remaining), 0, MAX_PAINT_PIXELS);
+        return remaining <= 0.0D ? 0 : Mth.clamp((int) Math.ceil(remaining), 0, MAX_PAINT_PIXELS);
     }
 
     public static double getRemainingPaintPercent(ItemStack stack) {
@@ -124,19 +124,19 @@ public class PaintBrushItem extends Item {
         if (stack.getItem() instanceof PaintBrushItem) {
             migrateLegacyPaint(stack);
         }
-        NbtCompound nbt = customData(stack);
+        CompoundTag nbt = customData(stack);
         slot = clampSlot(slot);
         if (nbt.contains(SLOT_REMAINING_EXACT_PREFIX + slot)) {
-            return Math.clamp(nbt.getDouble(SLOT_REMAINING_EXACT_PREFIX + slot, 0.0D), 0.0D, MAX_PAINT_PIXELS);
+            return Math.clamp(nbt.getDoubleOr(SLOT_REMAINING_EXACT_PREFIX + slot, 0.0D), 0.0D, MAX_PAINT_PIXELS);
         }
         if (nbt.contains(SLOT_REMAINING_PREFIX + slot)) {
-            return MathHelper.clamp(nbt.getInt(SLOT_REMAINING_PREFIX + slot, 0), 0, MAX_PAINT_PIXELS);
+            return Mth.clamp(nbt.getIntOr(SLOT_REMAINING_PREFIX + slot, 0), 0, MAX_PAINT_PIXELS);
         }
         if (!hasAnySlotData(nbt) && slot == getSelectedSlot(stack)) {
             if (nbt.contains(PAINT_REMAINING_EXACT_KEY)) {
-                return Math.clamp(nbt.getDouble(PAINT_REMAINING_EXACT_KEY, 0.0D), 0.0D, MAX_PAINT_PIXELS);
+                return Math.clamp(nbt.getDoubleOr(PAINT_REMAINING_EXACT_KEY, 0.0D), 0.0D, MAX_PAINT_PIXELS);
             }
-            return MathHelper.clamp(nbt.getInt(PAINT_REMAINING_KEY, 0), 0, MAX_PAINT_PIXELS);
+            return Mth.clamp(nbt.getIntOr(PAINT_REMAINING_KEY, 0), 0, MAX_PAINT_PIXELS);
         }
         return 0;
     }
@@ -177,7 +177,7 @@ public class PaintBrushItem extends Item {
             return;
         }
         migrateLegacyPaint(stack);
-        NbtCompound nbt = customData(stack);
+        CompoundTag nbt = customData(stack);
         slot = clampSlot(slot);
         nbt.putBoolean(COLOR_FORMAT_KEY, true);
         nbt.putInt(SLOT_COLOR_PREFIX + slot, color);
@@ -187,7 +187,7 @@ public class PaintBrushItem extends Item {
         nbt.remove(PAINT_COLOR_KEY);
         nbt.remove(PAINT_REMAINING_KEY);
         nbt.remove(PAINT_REMAINING_EXACT_KEY);
-        stack.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(nbt));
+        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(nbt));
     }
 
     public static void storePresetColor(ItemStack stack, int slot, int color) {
@@ -204,14 +204,14 @@ public class PaintBrushItem extends Item {
             return;
         }
         migrateLegacyPaint(stack);
-        NbtCompound nbt = customData(stack);
+        CompoundTag nbt = customData(stack);
         slot = clampSlot(slot);
         nbt.putBoolean(COLOR_FORMAT_KEY, true);
         nbt.putInt(SLOT_COLOR_PREFIX + slot, color);
         nbt.remove(PAINT_COLOR_KEY);
         nbt.remove(PAINT_REMAINING_KEY);
         nbt.remove(PAINT_REMAINING_EXACT_KEY);
-        stack.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(nbt));
+        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(nbt));
     }
 
     public static void swapSlots(ItemStack stack, int firstSlot, int secondSlot) {
@@ -219,7 +219,7 @@ public class PaintBrushItem extends Item {
             return;
         }
         migrateLegacyPaint(stack);
-        NbtCompound nbt = customData(stack);
+        CompoundTag nbt = customData(stack);
         firstSlot = clampSlot(firstSlot);
         secondSlot = clampSlot(secondSlot);
         if (firstSlot == secondSlot) {
@@ -229,7 +229,7 @@ public class PaintBrushItem extends Item {
         swapInt(nbt, SLOT_REMAINING_PREFIX + firstSlot, SLOT_REMAINING_PREFIX + secondSlot);
         swapDouble(nbt, SLOT_REMAINING_EXACT_PREFIX + firstSlot, SLOT_REMAINING_EXACT_PREFIX + secondSlot);
         nbt.putBoolean(COLOR_FORMAT_KEY, true);
-        stack.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(nbt));
+        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(nbt));
     }
 
     public static int consumePaint(ItemStack stack, int amount) {
@@ -245,7 +245,7 @@ public class PaintBrushItem extends Item {
             return 0;
         }
         migrateLegacyPaint(stack);
-        NbtCompound nbt = customData(stack);
+        CompoundTag nbt = customData(stack);
         slot = clampSlot(slot);
         double remaining = getRemainingPaintPercent(stack, slot);
         double used = Math.min(remaining, amount);
@@ -254,25 +254,25 @@ public class PaintBrushItem extends Item {
             nbt.remove(SLOT_REMAINING_PREFIX + slot);
             nbt.remove(SLOT_REMAINING_EXACT_PREFIX + slot);
         } else {
-            nbt.putInt(SLOT_REMAINING_PREFIX + slot, MathHelper.clamp((int) Math.ceil(next), 0, MAX_PAINT_PIXELS));
+            nbt.putInt(SLOT_REMAINING_PREFIX + slot, Mth.clamp((int) Math.ceil(next), 0, MAX_PAINT_PIXELS));
             nbt.putDouble(SLOT_REMAINING_EXACT_PREFIX + slot, next);
         }
-        stack.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(nbt));
+        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(nbt));
         return used;
     }
 
     public static int getSelectedSlot(ItemStack stack) {
-        NbtCompound nbt = customData(stack);
-        return clampSlot(nbt.getInt(SELECTED_SLOT_KEY, 0));
+        CompoundTag nbt = customData(stack);
+        return clampSlot(nbt.getIntOr(SELECTED_SLOT_KEY, 0));
     }
 
     public static void setSelectedSlot(ItemStack stack, int slot) {
         if (!(stack.getItem() instanceof PaintBrushItem)) {
             return;
         }
-        NbtCompound nbt = customData(stack);
+        CompoundTag nbt = customData(stack);
         nbt.putInt(SELECTED_SLOT_KEY, 0);
-        stack.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(nbt));
+        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(nbt));
     }
 
     public static SlotInfo slotInfo(ItemStack stack, int slot) {
@@ -284,10 +284,10 @@ public class PaintBrushItem extends Item {
     }
 
     private static int clampSlot(int slot) {
-        return MathHelper.clamp(slot, 0, COLOR_SLOTS - 1);
+        return Mth.clamp(slot, 0, COLOR_SLOTS - 1);
     }
 
-    private static boolean hasAnySlotData(NbtCompound nbt) {
+    private static boolean hasAnySlotData(CompoundTag nbt) {
         for (int slot = 0; slot < LEGACY_COLOR_SLOTS; slot++) {
             if (nbt.contains(SLOT_COLOR_PREFIX + slot) || nbt.contains(SLOT_REMAINING_PREFIX + slot)
                     || nbt.contains(SLOT_REMAINING_EXACT_PREFIX + slot)) {
@@ -298,11 +298,11 @@ public class PaintBrushItem extends Item {
     }
 
     private static void migrateLegacyPaint(ItemStack stack) {
-        NbtCompound nbt = customData(stack);
+        CompoundTag nbt = customData(stack);
         if (isSingleSlotData(nbt) && !hasLegacySimplePaint(nbt)) {
             return;
         }
-        int legacySlot = MathHelper.clamp(nbt.getInt(SELECTED_SLOT_KEY, 0), 0, LEGACY_COLOR_SLOTS - 1);
+        int legacySlot = Mth.clamp(nbt.getIntOr(SELECTED_SLOT_KEY, 0), 0, LEGACY_COLOR_SLOTS - 1);
         boolean hasColor = hasLegacySlotColor(nbt, legacySlot) || hasLegacySlotColor(nbt, 0) || hasAnyLegacySlotColor(nbt)
                 || nbt.contains(PAINT_COLOR_KEY);
         int color = findLegacyColor(nbt, legacySlot);
@@ -312,7 +312,7 @@ public class PaintBrushItem extends Item {
             nbt.putInt(SLOT_COLOR_PREFIX + 0, color);
         }
         if (remaining > 0.0D) {
-            nbt.putInt(SLOT_REMAINING_PREFIX + 0, MathHelper.clamp((int) Math.ceil(remaining), 0, MAX_PAINT_PIXELS));
+            nbt.putInt(SLOT_REMAINING_PREFIX + 0, Mth.clamp((int) Math.ceil(remaining), 0, MAX_PAINT_PIXELS));
             nbt.putDouble(SLOT_REMAINING_EXACT_PREFIX + 0, remaining);
         }
         nbt.putInt(SELECTED_SLOT_KEY, 0);
@@ -320,14 +320,14 @@ public class PaintBrushItem extends Item {
         nbt.remove(PAINT_COLOR_KEY);
         nbt.remove(PAINT_REMAINING_KEY);
         nbt.remove(PAINT_REMAINING_EXACT_KEY);
-        stack.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(nbt));
+        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(nbt));
     }
 
-    private static boolean hasLegacySlotColor(NbtCompound nbt, int slot) {
+    private static boolean hasLegacySlotColor(CompoundTag nbt, int slot) {
         return nbt.contains(SLOT_COLOR_PREFIX + slot);
     }
 
-    private static boolean hasAnyLegacySlotColor(NbtCompound nbt) {
+    private static boolean hasAnyLegacySlotColor(CompoundTag nbt) {
         for (int slot = 0; slot < LEGACY_COLOR_SLOTS; slot++) {
             if (hasLegacySlotColor(nbt, slot)) {
                 return true;
@@ -336,37 +336,37 @@ public class PaintBrushItem extends Item {
         return false;
     }
 
-    private static boolean isSingleSlotData(NbtCompound nbt) {
+    private static boolean isSingleSlotData(CompoundTag nbt) {
         for (int slot = COLOR_SLOTS; slot < LEGACY_COLOR_SLOTS; slot++) {
             if (nbt.contains(SLOT_COLOR_PREFIX + slot) || nbt.contains(SLOT_REMAINING_PREFIX + slot)
                     || nbt.contains(SLOT_REMAINING_EXACT_PREFIX + slot)) {
                 return false;
             }
         }
-        return nbt.getInt(SELECTED_SLOT_KEY, 0) == 0;
+        return nbt.getIntOr(SELECTED_SLOT_KEY, 0) == 0;
     }
 
-    private static boolean hasLegacySimplePaint(NbtCompound nbt) {
+    private static boolean hasLegacySimplePaint(CompoundTag nbt) {
         return nbt.contains(PAINT_COLOR_KEY) || nbt.contains(PAINT_REMAINING_KEY)
                 || nbt.contains(PAINT_REMAINING_EXACT_KEY);
     }
 
-    private static int findLegacyColor(NbtCompound nbt, int preferredSlot) {
+    private static int findLegacyColor(CompoundTag nbt, int preferredSlot) {
         if (nbt.contains(SLOT_COLOR_PREFIX + preferredSlot)) {
-            return storedColor(nbt, nbt.getInt(SLOT_COLOR_PREFIX + preferredSlot, 0xFFFFFFFF));
+            return storedColor(nbt, nbt.getIntOr(SLOT_COLOR_PREFIX + preferredSlot, 0xFFFFFFFF));
         }
         if (nbt.contains(SLOT_COLOR_PREFIX + 0)) {
-            return storedColor(nbt, nbt.getInt(SLOT_COLOR_PREFIX + 0, 0xFFFFFFFF));
+            return storedColor(nbt, nbt.getIntOr(SLOT_COLOR_PREFIX + 0, 0xFFFFFFFF));
         }
         for (int slot = 0; slot < LEGACY_COLOR_SLOTS; slot++) {
             if (nbt.contains(SLOT_COLOR_PREFIX + slot)) {
-                return storedColor(nbt, nbt.getInt(SLOT_COLOR_PREFIX + slot, 0xFFFFFFFF));
+                return storedColor(nbt, nbt.getIntOr(SLOT_COLOR_PREFIX + slot, 0xFFFFFFFF));
             }
         }
-        return nbt.contains(PAINT_COLOR_KEY) ? legacyOpaqueColor(nbt.getInt(PAINT_COLOR_KEY, 0xFFFFFF)) : 0;
+        return nbt.contains(PAINT_COLOR_KEY) ? legacyOpaqueColor(nbt.getIntOr(PAINT_COLOR_KEY, 0xFFFFFF)) : 0;
     }
 
-    private static double findLegacyRemaining(NbtCompound nbt, int preferredSlot) {
+    private static double findLegacyRemaining(CompoundTag nbt, int preferredSlot) {
         double remaining = legacyRemaining(nbt, preferredSlot);
         if (remaining > 0.0D) {
             return remaining;
@@ -382,19 +382,19 @@ public class PaintBrushItem extends Item {
             }
         }
         if (nbt.contains(PAINT_REMAINING_EXACT_KEY)) {
-            return Math.clamp(nbt.getDouble(PAINT_REMAINING_EXACT_KEY, 0.0D), 0.0D, MAX_PAINT_PIXELS);
+            return Math.clamp(nbt.getDoubleOr(PAINT_REMAINING_EXACT_KEY, 0.0D), 0.0D, MAX_PAINT_PIXELS);
         }
-        return MathHelper.clamp(nbt.getInt(PAINT_REMAINING_KEY, 0), 0, MAX_PAINT_PIXELS);
+        return Mth.clamp(nbt.getIntOr(PAINT_REMAINING_KEY, 0), 0, MAX_PAINT_PIXELS);
     }
 
-    private static double legacyRemaining(NbtCompound nbt, int slot) {
+    private static double legacyRemaining(CompoundTag nbt, int slot) {
         if (nbt.contains(SLOT_REMAINING_EXACT_PREFIX + slot)) {
-            return Math.clamp(nbt.getDouble(SLOT_REMAINING_EXACT_PREFIX + slot, 0.0D), 0.0D, MAX_PAINT_PIXELS);
+            return Math.clamp(nbt.getDoubleOr(SLOT_REMAINING_EXACT_PREFIX + slot, 0.0D), 0.0D, MAX_PAINT_PIXELS);
         }
-        return MathHelper.clamp(nbt.getInt(SLOT_REMAINING_PREFIX + slot, 0), 0, MAX_PAINT_PIXELS);
+        return Mth.clamp(nbt.getIntOr(SLOT_REMAINING_PREFIX + slot, 0), 0, MAX_PAINT_PIXELS);
     }
 
-    private static void clearLegacySlots(NbtCompound nbt) {
+    private static void clearLegacySlots(CompoundTag nbt) {
         for (int slot = 0; slot < LEGACY_COLOR_SLOTS; slot++) {
             nbt.remove(SLOT_COLOR_PREFIX + slot);
             nbt.remove(SLOT_REMAINING_PREFIX + slot);
@@ -402,19 +402,19 @@ public class PaintBrushItem extends Item {
         }
     }
 
-    private static int storedColor(NbtCompound nbt, int color) {
-        return nbt.getBoolean(COLOR_FORMAT_KEY, false) ? color : legacyOpaqueColor(color);
+    private static int storedColor(CompoundTag nbt, int color) {
+        return nbt.getBooleanOr(COLOR_FORMAT_KEY, false) ? color : legacyOpaqueColor(color);
     }
 
     private static int legacyOpaqueColor(int color) {
         return (color >>> 24) == 0 ? color | 0xFF000000 : color;
     }
 
-    private static void swapInt(NbtCompound nbt, String firstKey, String secondKey) {
+    private static void swapInt(CompoundTag nbt, String firstKey, String secondKey) {
         boolean hasFirst = nbt.contains(firstKey);
         boolean hasSecond = nbt.contains(secondKey);
-        int first = nbt.getInt(firstKey, 0);
-        int second = nbt.getInt(secondKey, 0);
+        int first = nbt.getIntOr(firstKey, 0);
+        int second = nbt.getIntOr(secondKey, 0);
         if (hasSecond) {
             nbt.putInt(firstKey, second);
         } else {
@@ -427,11 +427,11 @@ public class PaintBrushItem extends Item {
         }
     }
 
-    private static void swapDouble(NbtCompound nbt, String firstKey, String secondKey) {
+    private static void swapDouble(CompoundTag nbt, String firstKey, String secondKey) {
         boolean hasFirst = nbt.contains(firstKey);
         boolean hasSecond = nbt.contains(secondKey);
-        double first = nbt.getDouble(firstKey, 0.0D);
-        double second = nbt.getDouble(secondKey, 0.0D);
+        double first = nbt.getDoubleOr(firstKey, 0.0D);
+        double second = nbt.getDoubleOr(secondKey, 0.0D);
         if (hasSecond) {
             nbt.putDouble(firstKey, second);
         } else {
@@ -444,8 +444,8 @@ public class PaintBrushItem extends Item {
         }
     }
 
-    private static NbtCompound customData(ItemStack stack) {
-        NbtComponent component = stack.get(DataComponentTypes.CUSTOM_DATA);
-        return component == null ? new NbtCompound() : component.copyNbt();
+    private static CompoundTag customData(ItemStack stack) {
+        CustomData component = stack.get(DataComponents.CUSTOM_DATA);
+        return component == null ? new CompoundTag() : component.copyTag();
     }
 }

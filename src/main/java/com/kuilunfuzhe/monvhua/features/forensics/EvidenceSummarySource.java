@@ -1,12 +1,12 @@
 package com.kuilunfuzhe.monvhua.features.forensics;
 
-import net.minecraft.server.network.ServerPlayerEntity;
 import java.util.List;
 import java.util.UUID;
+import net.minecraft.server.level.ServerPlayer;
 
 /** Read-only boundary between collected evidence permissions and summary screens. */
 public interface EvidenceSummarySource {
-    EvidenceSummarySnapshot snapshot(ServerPlayerEntity viewer, EvidenceFilter filter);
+    EvidenceSummarySnapshot snapshot(ServerPlayer viewer, EvidenceFilter filter);
 
     record EvidenceFilter(UUID corpseId, String part, boolean collectedOnly) {
         public EvidenceFilter {

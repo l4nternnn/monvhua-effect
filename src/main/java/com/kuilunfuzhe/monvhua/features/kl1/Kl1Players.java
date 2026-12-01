@@ -1,7 +1,5 @@
 package com.kuilunfuzhe.monvhua.features.kl1;
 
-import net.minecraft.network.packet.c2s.common.CustomClickActionC2SPacket;
-import net.minecraft.server.network.ServerPlayerEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -17,8 +15,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import net.minecraft.network.protocol.common.ServerboundCustomClickActionPacket;
+import net.minecraft.server.level.ServerPlayer;
 
 import static com.kuilunfuzhe.monvhua.features.kl1.Kl1Communications.Phone;
+
+import com.kuilunfuzhe.monvhua.features.kl1.Kl1Communications.Phone;
 
 final class Kl1Players {
     private static final Logger LOGGER = LoggerFactory.getLogger(Kl1Players.class);
@@ -27,14 +29,14 @@ final class Kl1Players {
     private static final int FALLBACK_LIMIT = 8;
 
     private static final class Online {
-        final ServerPlayerEntity player;
+        final ServerPlayer player;
         EnumSet<Phone> phones = EnumSet.noneOf(Phone.class);
         Phone sender;
         String lastAmbiguousTags = "";
         long fallbackDue;
         long lastCheckedTick = -1;
 
-        Online(ServerPlayerEntity player) {
+        Online(ServerPlayer player) {
             this.player = player;
         }
     }
@@ -56,8 +58,8 @@ final class Kl1Players {
         }
     }
 
-    void add(ServerPlayerEntity player) {
-        UUID id = player.getUuid();
+    void add(ServerPlayer player) {
+        UUID id = player.getUUID();
         var entry = new Online(player);
         online.put(id, entry);
         scheduleFallback(id, entry, tick + 1 + Math.floorMod(id.hashCode(), PERIOD));
@@ -82,8 +84,8 @@ final class Kl1Players {
         }
     }
 
-    void changed(ServerPlayerEntity player) {
-        UUID id = player.getUuid();
+    void changed(ServerPlayer player) {
+        UUID id = player.getUUID();
         var entry = online.get(id);
         if (entry != null && entry.player == player && !id.equals(checking)) {
             dirty.putIfAbsent(id, tick);
@@ -91,15 +93,15 @@ final class Kl1Players {
         }
     }
 
-    void tagsChanged(ServerPlayerEntity player) {
-        var entry = online.get(player.getUuid());
+    void tagsChanged(ServerPlayer player) {
+        var entry = online.get(player.getUUID());
         if (entry != null && entry.player == player) {
-            updateWarden(player.getUuid(), player);
+            updateWarden(player.getUUID(), player);
             changed(player);
         }
     }
 
-    private boolean updateWarden(UUID id, ServerPlayerEntity player) {
+    private boolean updateWarden(UUID id, ServerPlayer player) {
         return Kl1Communications.isWardenRecipient(player) ? wardens.add(id) : wardens.remove(id);
     }
 
@@ -157,7 +159,7 @@ final class Kl1Players {
         entry.lastCheckedTick = tick;
         var player = entry.player;
         boolean corrected = refreshIndex(id, entry);
-        if (player.isAlive() && player.getCommandTags().contains("player")) {
+        if (player.isAlive() && player.getTags().contains("player")) {
             checking = id;
             try {
                 int count = MagicReplacements.count(player);
@@ -180,7 +182,7 @@ final class Kl1Players {
     }
 
     private MagicReplacements.Rule chooseRule(Online entry) {
-        var tags = entry.player.getCommandTags();
+        var tags = entry.player.getTags();
         MagicReplacements.Rule first = null;
         List<String> matches = new ArrayList<>();
         for (var rule : rules) {
@@ -193,26 +195,26 @@ final class Kl1Players {
         }
         String ambiguous = matches.size() > 1 ? String.join(", ", matches) : "";
         if (!ambiguous.isEmpty() && !ambiguous.equals(entry.lastAmbiguousTags)) {
-            LOGGER.warn("KL1 player {} has multiple magic tags: {}", entry.player.getUuid(), ambiguous);
+            LOGGER.warn("KL1 player {} has multiple magic tags: {}", entry.player.getUUID(), ambiguous);
         }
         entry.lastAmbiguousTags = ambiguous;
         return first;
     }
 
-    void openPhone(ServerPlayerEntity player) {
-        var entry = online.get(player.getUuid());
+    void openPhone(ServerPlayer player) {
+        var entry = online.get(player.getUUID());
         if (entry != null && entry.player == player) {
             entry.sender = Kl1Communications.openPhone(player);
         }
     }
 
-    private List<ServerPlayerEntity> wardenRecipients() {
+    private List<ServerPlayer> wardenRecipients() {
         return wardens.stream().map(online::get).map(entry -> entry.player)
                 .filter(Kl1Communications::isWardenRecipient).toList();
     }
 
-    void dialog(ServerPlayerEntity player, CustomClickActionC2SPacket packet, int receivedTick) {
-        var entry = online.get(player.getUuid());
+    void dialog(ServerPlayer player, ServerboundCustomClickActionPacket packet, int receivedTick) {
+        var entry = online.get(player.getUUID());
         if (entry == null || entry.player != player) {
             return;
         }
@@ -233,7 +235,7 @@ final class Kl1Players {
                 var recipients = wardenRecipients();
                 Kl1Communications.sendToWarden(player, message.text(), recipients);
                 if (!recipients.isEmpty()) {
-                    metrics.deliveryDelay(player.getServer().getTicks() - receivedTick);
+                    metrics.deliveryDelay(player.getServer().getTickCount() - receivedTick);
                 }
                 entry.sender = null;
                 return;
@@ -250,7 +252,7 @@ final class Kl1Players {
                     .filter(holder -> Kl1Communications.holds(holder, message.target())).toList();
             Kl1Communications.sendPrivate(player, entry.sender, message, recipients, wardenRecipients());
             if (!recipients.isEmpty()) {
-                metrics.deliveryDelay(player.getServer().getTicks() - receivedTick);
+                metrics.deliveryDelay(player.getServer().getTickCount() - receivedTick);
             }
             entry.sender = null;
         } finally {

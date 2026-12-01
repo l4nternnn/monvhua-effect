@@ -2,7 +2,6 @@ package com.kuilunfuzhe.monvhua.features.portal.client;
 
 import com.kuilunfuzhe.monvhua.features.portal.PortalViewConfig;
 import com.kuilunfuzhe.monvhua.features.portal.PortalViewTransform;
-import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -10,12 +9,13 @@ import org.joml.Vector3f;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import net.minecraft.world.phys.Vec3;
 
 final class PortalApertureProjection {
     private PortalApertureProjection() {
     }
 
-    static Matrix4f create(Vec3d cameraPosition, Quaternionf cameraRotation,
+    static Matrix4f create(Vec3 cameraPosition, Quaternionf cameraRotation,
                             PortalViewTransform.Aperture aperture) {
         ProjectionBounds bounds = projectionBounds(cameraPosition, cameraRotation, aperture);
         if (bounds == null) {
@@ -32,7 +32,7 @@ final class PortalApertureProjection {
         );
     }
 
-    static CornerUvs textureCoordinates(Vec3d cameraPosition, Quaternionf cameraRotation,
+    static CornerUvs textureCoordinates(Vec3 cameraPosition, Quaternionf cameraRotation,
                                          PortalViewTransform.Aperture aperture) {
         ProjectionBounds bounds = projectionBounds(cameraPosition, cameraRotation, aperture);
         if (bounds == null) {
@@ -47,7 +47,7 @@ final class PortalApertureProjection {
         );
     }
 
-    static String describeFailure(Vec3d cameraPosition, Quaternionf cameraRotation,
+    static String describeFailure(Vec3 cameraPosition, Quaternionf cameraRotation,
                                   PortalViewTransform.Aperture aperture) {
         if (cameraPosition == null || cameraRotation == null || aperture == null) {
             return "invalid_projection_inputs";
@@ -71,7 +71,7 @@ final class PortalApertureProjection {
                 + "/4 clippedCorners=" + clipped.size() + " " + depths;
     }
 
-    private static ProjectionBounds projectionBounds(Vec3d cameraPosition, Quaternionf cameraRotation,
+    private static ProjectionBounds projectionBounds(Vec3 cameraPosition, Quaternionf cameraRotation,
                                                      PortalViewTransform.Aperture aperture) {
         if (cameraPosition == null || cameraRotation == null || aperture == null) {
             return null;
@@ -133,7 +133,7 @@ final class PortalApertureProjection {
         );
     }
 
-    private static CameraPoint toCamera(Vec3d cameraPosition, Quaternionf worldToCamera, Vec3d worldPoint) {
+    private static CameraPoint toCamera(Vec3 cameraPosition, Quaternionf worldToCamera, Vec3 worldPoint) {
         Vector3f point = new Vector3f(
                 (float) (worldPoint.x - cameraPosition.x),
                 (float) (worldPoint.y - cameraPosition.y),

@@ -1,10 +1,12 @@
 package com.kuilunfuzhe.monvhua.features.forensics.cards;
 
 import com.mojang.brigadier.CommandDispatcher;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.nbt.*;
-import net.minecraft.server.command.*;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.*;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -19,7 +21,7 @@ class ClueCaseManagementTest {
     }
     private final UUID a=UUID.randomUUID(),b=UUID.randomUUID();
     private Map<UUID,String> members(){return Map.of(a,"甲",b,"乙");}
-    private String card(ClueCardStore store,UUID owner){return store.create(owner,new ClueCardStore.Fields("标题","","","",""),new NbtCompound(),new NbtCompound());}
+    private String card(ClueCardStore store,UUID owner){return store.create(owner,new ClueCardStore.Fields("标题","","","",""),new CompoundTag(),new CompoundTag());}
     private ClueCardStore roundtrip(ClueCardStore store){return ClueCardStore.CODEC.parse(NbtOps.INSTANCE,ClueCardStore.CODEC.encodeStart(NbtOps.INSTANCE,store).getOrThrow()).getOrThrow();}
     @Test void addingDoesNotOpenAndDistributionRequiresOpenCaseAndItsMembers(){
         var store=new ClueCardStore();assertThrows(IllegalArgumentException.class,()->store.requireDistribution(List.of(a)));
@@ -40,7 +42,7 @@ class ClueCaseManagementTest {
         var store=new ClueCardStore();store.start("first",members());String one=card(store,a),copy=store.duplicate(a,one);store.lock(a,one);store.rememberShare("share",b,one);store.openShare(b,"share");store.collect(b,one);store.compare(a,one,copy);
         store.start("second",members());String keep=card(store,b);store.deleteCase("first");assertTrue(store.readable(b,keep));assertEquals(1,store.cases().size());
         assertThrows(IllegalArgumentException.class,()->store.openCase("first"));assertFalse(store.hasCase("first"));assertEquals("",store.openShare(b,"share"));
-        var encoded=ClueCardStore.CODEC.encodeStart(NbtOps.INSTANCE,store).getOrThrow();var n=(NbtCompound)encoded;
+        var encoded=ClueCardStore.CODEC.encodeStart(NbtOps.INSTANCE,store).getOrThrow();var n=(CompoundTag)encoded;
         assertFalse(n.getCompoundOrEmpty("cards").contains(one));assertFalse(n.getCompoundOrEmpty("cards").contains(copy));assertFalse(n.getCompoundOrEmpty("snapshots").contains(one));assertFalse(n.getCompoundOrEmpty("shares").contains("share"));
         assertFalse(n.getCompoundOrEmpty("collected").getCompoundOrEmpty(b.toString()).contains(one));
         store.deleteCase("second");assertEquals("",store.session());assertTrue(store.summaries(b).isEmpty());assertTrue(roundtrip(store).cases().isEmpty());
@@ -49,7 +51,7 @@ class ClueCaseManagementTest {
         var store=new ClueCardStore();assertEquals(1,store.defaultBags());assertEquals(8,store.defaultCards());int rev=store.adminRevision();store.defaults(2,12);assertTrue(store.adminRevision()>rev);
         assertThrows(IllegalArgumentException.class,()->store.defaults(0,8));assertThrows(IllegalArgumentException.class,()->store.defaults(1,65));
         var restored=roundtrip(store);assertEquals(2,restored.defaultBags());assertEquals(12,restored.defaultCards());assertEquals(store.adminRevision(),restored.adminRevision());
-        var legacy=new NbtCompound();legacy.putString("current","legacy");var runs=new NbtCompound();var run=new NbtCompound();var players=new NbtCompound();players.putString(a.toString(),"甲");run.put("players",players);run.putBoolean("recording",true);runs.put("legacy",run);legacy.put("runs",runs);
+        var legacy=new CompoundTag();legacy.putString("current","legacy");var runs=new CompoundTag();var run=new CompoundTag();var players=new CompoundTag();players.putString(a.toString(),"甲");run.put("players",players);run.putBoolean("recording",true);runs.put("legacy",run);legacy.put("runs",runs);
         var migrated=ClueCardStore.CODEC.parse(NbtOps.INSTANCE,legacy).getOrThrow();assertTrue(migrated.recording(a));assertEquals("legacy",migrated.cases().getFirst().id());assertEquals(8,migrated.defaultCards());
     }
     @Test void invalidOrReusedCasesFailWithoutChangingTheActiveCase(){
@@ -60,7 +62,7 @@ class ClueCaseManagementTest {
         var store=new ClueCardStore();store.start("reused",members());String oldToken=store.accessToken(),oldCard=card(store,a);store.deleteCase("reused");store.start("reused",members());
         assertEquals("reused",store.session());assertNotEquals(oldToken,store.accessToken());assertFalse(store.readable(a,oldCard));assertTrue(store.summaries(a).isEmpty());
         var restored=roundtrip(store);assertEquals(store.accessToken(),restored.accessToken());assertTrue(restored.recording(a));
-        var legacy=new NbtCompound();var deleted=new NbtCompound();deleted.putBoolean("used_before",true);legacy.put("deleted_runs",deleted);
+        var legacy=new CompoundTag();var deleted=new CompoundTag();deleted.putBoolean("used_before",true);legacy.put("deleted_runs",deleted);
         var migrated=ClueCardStore.CODEC.parse(NbtOps.INSTANCE,legacy).getOrThrow();assertDoesNotThrow(()->migrated.start("used_before",members()));assertNotEquals("used_before",migrated.accessToken());
     }
     @Test void stableIdentityReconnectRetainsPermissionsAndChangedIdentityNeedsExplicitAdminAction(){
@@ -86,10 +88,10 @@ class ClueCaseManagementTest {
         assertThrows(IllegalArgumentException.class,()->store.addMembers("members",tooMany));assertEquals(3,store.cases().getFirst().players().size());
     }
     @Test void adminCommandsRequirePermissionAndSeparateDistributionRequiresExplicitTargetAndCount(){
-        net.minecraft.SharedConstants.createGameVersion();net.minecraft.Bootstrap.initialize();
-        var dispatcher=new CommandDispatcher<ServerCommandSource>();dispatcher.register(net.minecraft.server.command.CommandManager.literal("mvclue").then(ClueCaseAdmin.commands("case")).then(ClueCaseAdmin.commands("experiment")));
-        var normal=new ServerCommandSource(CommandOutput.DUMMY,Vec3d.ZERO,Vec2f.ZERO,null,0,"test",Text.literal("test"),null,null);
-        var admin=normal.withLevel(2);
+        net.minecraft.SharedConstants.tryDetectVersion();net.minecraft.server.Bootstrap.bootStrap();
+        var dispatcher=new CommandDispatcher<CommandSourceStack>();dispatcher.register(net.minecraft.commands.Commands.literal("mvclue").then(ClueCaseAdmin.commands("case")).then(ClueCaseAdmin.commands("experiment")));
+        var normal=new CommandSourceStack(CommandSource.NULL,Vec3.ZERO,Vec2.ZERO,null,0,"test",Component.literal("test"),null,null);
+        var admin=normal.withPermission(2);
         for(String root:List.of("case","experiment")){var node=dispatcher.getRoot().getChild("mvclue").getChild(root);assertFalse(node.canUse(normal));assertTrue(node.canUse(admin));
             assertNotNull(node.getChild("start").getChild("id").getCommand());
             assertNotNull(node.getChild("start").getCommand());

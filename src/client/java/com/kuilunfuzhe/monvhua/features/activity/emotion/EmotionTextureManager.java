@@ -3,14 +3,14 @@ package com.kuilunfuzhe.monvhua.features.activity.emotion;
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.kuilunfuzhe.monvhua.features.activity.EmotionCatalog;
 import com.kuilunfuzhe.monvhua.util.ExternalTextures;
+import com.mojang.blaze3d.platform.NativeImage;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.resource.ResourceManager;
-import net.minecraft.resource.ResourceType;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.resources.ResourceManager;
 import org.w3c.dom.Node;
 
 import javax.imageio.ImageIO;
@@ -56,24 +56,24 @@ public final class EmotionTextureManager {
             return;
         }
         initialized = true;
-        ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(
+        ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(
                 new SimpleSynchronousResourceReloadListener() {
-                    private static final Identifier ID = Identifier.of(MonvhuaMod.MOD_ID, "emotion_textures");
+                    private static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "emotion_textures");
 
                     @Override
-                    public Identifier getFabricId() {
+                    public ResourceLocation getFabricId() {
                         return ID;
                     }
 
                     @Override
-                    public void reload(ResourceManager manager) {
+                    public void onResourceManagerReload(ResourceManager manager) {
                         clear();
                     }
                 }
         );
     }
 
-    public static Identifier textureFor(int contentId, boolean animate, long timeMillis) {
+    public static ResourceLocation textureFor(int contentId, boolean animate, long timeMillis) {
         EmotionCatalog.Entry entry = EmotionCatalog.byId(contentId);
         if (entry == null) {
             return null;
@@ -93,7 +93,7 @@ public final class EmotionTextureManager {
         return slot.texture == null ? null : slot.textureId;
     }
 
-    public static Identifier textureForPreview(int contentId, boolean animate, long timeMillis) {
+    public static ResourceLocation textureForPreview(int contentId, boolean animate, long timeMillis) {
         EmotionCatalog.Entry entry = EmotionCatalog.byId(contentId);
         if (entry == null) {
             return null;
@@ -166,13 +166,13 @@ public final class EmotionTextureManager {
 
     public static void clear() {
         generation++;
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         for (TextureSlot slot : SLOTS.values()) {
             if (slot.texture != null) {
-                client.getTextureManager().destroyTexture(slot.textureId);
+                client.getTextureManager().release(slot.textureId);
             }
             if (slot.previewTexture != null) {
-                client.getTextureManager().destroyTexture(slot.previewTextureId);
+                client.getTextureManager().release(slot.previewTextureId);
             }
             slot.closeFrames();
         }
@@ -369,7 +369,7 @@ public final class EmotionTextureManager {
         NativeImage image = new NativeImage(buffered.getWidth(), buffered.getHeight(), false);
         for (int y = 0; y < buffered.getHeight(); y++) {
             for (int x = 0; x < buffered.getWidth(); x++) {
-                image.setColorArgb(x, y, buffered.getRGB(x, y));
+                image.setPixel(x, y, buffered.getRGB(x, y));
             }
         }
         return image;
@@ -383,10 +383,10 @@ public final class EmotionTextureManager {
 
     private static final class TextureSlot {
         private final EmotionCatalog.Entry entry;
-        private final Identifier textureId;
-        private final Identifier previewTextureId;
-        private NativeImageBackedTexture texture;
-        private NativeImageBackedTexture previewTexture;
+        private final ResourceLocation textureId;
+        private final ResourceLocation previewTextureId;
+        private DynamicTexture texture;
+        private DynamicTexture previewTexture;
         private AnimatedData animation;
         private boolean thumbnailLoading;
         private boolean animationLoading;
@@ -398,8 +398,8 @@ public final class EmotionTextureManager {
 
         private TextureSlot(EmotionCatalog.Entry entry) {
             this.entry = entry;
-            this.textureId = Identifier.of(MonvhuaMod.MOD_ID, "dynamic/emotion/" + entry.id());
-            this.previewTextureId = Identifier.of(MonvhuaMod.MOD_ID, "dynamic/emotion_preview/" + entry.id());
+            this.textureId = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dynamic/emotion/" + entry.id());
+            this.previewTextureId = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dynamic/emotion_preview/" + entry.id());
         }
 
         private void requestThumbnail() {
@@ -414,7 +414,7 @@ public final class EmotionTextureManager {
                 } catch (IOException exception) {
                     throw new RuntimeException(exception);
                 }
-            }, DECODE_EXECUTOR).whenComplete((decoded, error) -> MinecraftClient.getInstance().execute(() -> {
+            }, DECODE_EXECUTOR).whenComplete((decoded, error) -> Minecraft.getInstance().execute(() -> {
                 thumbnailLoading = false;
                 if (error != null) {
                     MonvhuaMod.LOGGER.warn("Failed to load emotion thumbnail {}", entry.file(), error);
@@ -427,13 +427,13 @@ public final class EmotionTextureManager {
                 sourceWidth = decoded.sourceWidth();
                 sourceHeight = decoded.sourceHeight();
                 NativeImage previewImage = copyNativeImage(decoded.image());
-                texture = new NativeImageBackedTexture(() -> "monvhua emotion " + entry.id(), decoded.image());
-                previewTexture = new NativeImageBackedTexture(
+                texture = new DynamicTexture(() -> "monvhua emotion " + entry.id(), decoded.image());
+                previewTexture = new DynamicTexture(
                         () -> "monvhua emotion preview " + entry.id(),
                         previewImage
                 );
-                MinecraftClient.getInstance().getTextureManager().registerTexture(textureId, texture);
-                MinecraftClient.getInstance().getTextureManager().registerTexture(previewTextureId, previewTexture);
+                Minecraft.getInstance().getTextureManager().register(textureId, texture);
+                Minecraft.getInstance().getTextureManager().register(previewTextureId, previewTexture);
             }));
         }
 
@@ -453,7 +453,7 @@ public final class EmotionTextureManager {
                 } catch (IOException exception) {
                     throw new RuntimeException(exception);
                 }
-            }, DECODE_EXECUTOR).whenComplete((data, error) -> MinecraftClient.getInstance().execute(() -> {
+            }, DECODE_EXECUTOR).whenComplete((data, error) -> Minecraft.getInstance().execute(() -> {
                 animationLoading = false;
                 if (error != null) {
                     MonvhuaMod.LOGGER.warn("Failed to decode emotion GIF {}", entry.file(), error);
@@ -469,18 +469,18 @@ public final class EmotionTextureManager {
                 sourceHeight = data.sourceHeight();
                 lastFrame = -1;
                 if (texture == null) {
-                    texture = new NativeImageBackedTexture(
+                    texture = new DynamicTexture(
                             () -> "monvhua emotion " + entry.id(),
                             copyNativeImage(data.frames().get(0).image())
                     );
-                    MinecraftClient.getInstance().getTextureManager().registerTexture(textureId, texture);
+                    Minecraft.getInstance().getTextureManager().register(textureId, texture);
                 }
                 if (previewTexture == null) {
-                    previewTexture = new NativeImageBackedTexture(
+                    previewTexture = new DynamicTexture(
                             () -> "monvhua emotion preview " + entry.id(),
                             copyNativeImage(data.frames().get(0).image())
                     );
-                    MinecraftClient.getInstance().getTextureManager().registerTexture(previewTextureId, previewTexture);
+                    Minecraft.getInstance().getTextureManager().register(previewTextureId, previewTexture);
                 }
             }));
         }
@@ -506,7 +506,7 @@ public final class EmotionTextureManager {
             if (frameIndex == lastFrame) {
                 return;
             }
-            texture.setImage(copyNativeImage(animation.frames().get(frameIndex).image()));
+            texture.setPixels(copyNativeImage(animation.frames().get(frameIndex).image()));
             texture.upload();
             lastFrame = frameIndex;
         }

@@ -71,15 +71,15 @@ class BloodResidueMigrationTest {
     }
 
     @Test void legacyVisibleHistoryRemainsUnknownButWetTransfersRemainKnown() {
-        var legacy = new NbtCompound(); legacy.putInt("version", 1);
-        var records = new NbtCompound(); var record = new NbtCompound();
+        var legacy = new CompoundTag(); legacy.putInt("version", 1);
+        var records = new CompoundTag(); var record = new CompoundTag();
         record.putInt("visible", 4);
-        var batches = new NbtList(); var batch = new NbtCompound();
+        var batches = new ListTag(); var batch = new CompoundTag();
         batch.putString("source", "life-a"); batch.putInt("amount", 2); batch.putLong("until", 100);
         batches.add(batch); record.put("batches", batches); records.put("weapon", record);
         legacy.put("records", records);
         var store = BloodTransferStore.CODEC.parse(NbtOps.INSTANCE, legacy).getOrThrow();
-        assertEquals(1, legacy.getInt("version", 0)); // Input is never migrated in place.
+        assertEquals(1, legacy.getIntOr("version", 0)); // Input is never migrated in place.
         assertEquals("unknown", reload(store).residueSummary("weapon"));
         assertEquals("life-a", store.sourceSummary("weapon", 1));
         assertEquals(2, store.transfer("weapon", "hands", 2, 4, 1));
@@ -95,15 +95,15 @@ class BloodResidueMigrationTest {
                 <= ForensicConfig.current.transfer.maxSourcesPerHolder);
         assertEquals("mixed", reload(store).residueSummary("weapon"));
         assertEquals(16, store.visible("weapon"));
-        var future = new NbtCompound(); future.putInt("version", 3);
+        var future = new CompoundTag(); future.putInt("version", 3);
         assertThrows(IllegalStateException.class,
                 () -> BloodTransferStore.CODEC.parse(NbtOps.INSTANCE, future).getOrThrow());
-        var corrupt = new NbtCompound(); corrupt.putString("records", "broken");
+        var corrupt = new CompoundTag(); corrupt.putString("records", "broken");
         assertThrows(IllegalStateException.class,
                 () -> BloodTransferStore.CODEC.parse(NbtOps.INSTANCE, corrupt).getOrThrow());
         for (int version : new int[]{1, 2}) {
-            var invalid = new NbtCompound(); invalid.putInt("version", version);
-            var records = new NbtCompound(); records.putString("weapon", "broken");
+            var invalid = new CompoundTag(); invalid.putInt("version", version);
+            var records = new CompoundTag(); records.putString("weapon", "broken");
             invalid.put("records", records);
             assertThrows(IllegalStateException.class,
                     () -> BloodTransferStore.CODEC.parse(NbtOps.INSTANCE, invalid).getOrThrow());

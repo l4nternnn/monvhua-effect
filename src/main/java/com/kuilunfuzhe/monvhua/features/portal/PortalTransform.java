@@ -1,21 +1,21 @@
 package com.kuilunfuzhe.monvhua.features.portal;
 
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 
 public final class PortalTransform {
     private PortalTransform() {
     }
 
     public static float yawDelta(Direction sourceFacing, Direction targetFacing) {
-        return MathHelper.wrapDegrees(mapYaw(0.0F, sourceFacing, targetFacing));
+        return Mth.wrapDegrees(mapYaw(0.0F, sourceFacing, targetFacing));
     }
 
-    public static Vec3d mapPosition(Vec3d position,
-                                    Vec3d sourceCenter,
+    public static Vec3 mapPosition(Vec3 position,
+                                    Vec3 sourceCenter,
                                     Direction sourceFacing,
-                                    Vec3d targetCenter,
+                                    Vec3 targetCenter,
                                     Direction targetFacing) {
         return mapPoint(
                 position,
@@ -24,24 +24,24 @@ public final class PortalTransform {
         );
     }
 
-    public static Vec3d mapPoint(Vec3d position, PortalFrame source, PortalFrame target) {
+    public static Vec3 mapPoint(Vec3 position, PortalFrame source, PortalFrame target) {
         return target.center().add(mapVector(position.subtract(source.center()), source, target));
     }
 
-    public static Vec3d mapPointToExitSide(Vec3d position, PortalFrame source, PortalFrame target, double minimumExitOffset) {
+    public static Vec3 mapPointToExitSide(Vec3 position, PortalFrame source, PortalFrame target, double minimumExitOffset) {
         return moveToNormalSide(mapPoint(position, source, target), target, minimumExitOffset);
     }
 
-    public static Vec3d mapPointForView(Vec3d position, PortalFrame source, PortalFrame target, double minimumDepth) {
-        Vec3d local = position.subtract(source.center());
-        double width = local.dotProduct(source.widthAxis());
-        double height = local.dotProduct(source.heightAxis());
-        double depth = local.dotProduct(source.normal());
+    public static Vec3 mapPointForView(Vec3 position, PortalFrame source, PortalFrame target, double minimumDepth) {
+        Vec3 local = position.subtract(source.center());
+        double width = local.dot(source.widthAxis());
+        double height = local.dot(source.heightAxis());
+        double depth = local.dot(source.normal());
         double safeDepth = withSignedMinimum(depth, minimumDepth);
         return target.center()
-                .add(target.widthAxis().multiply(-width))
-                .add(target.heightAxis().multiply(height))
-                .add(target.contentNormal().multiply(safeDepth));
+                .add(target.widthAxis().scale(-width))
+                .add(target.heightAxis().scale(height))
+                .add(target.contentNormal().scale(safeDepth));
     }
 
     private static double withSignedMinimum(double value, double minimumMagnitude) {
@@ -52,48 +52,48 @@ public final class PortalTransform {
         return value < 0.0D ? -safeMinimum : safeMinimum;
     }
 
-    public static Vec3d moveToNormalSide(Vec3d position, PortalFrame frame, double minimumOffset) {
-        Vec3d normal = frame.normal();
-        double currentOffset = position.subtract(frame.center()).dotProduct(normal);
+    public static Vec3 moveToNormalSide(Vec3 position, PortalFrame frame, double minimumOffset) {
+        Vec3 normal = frame.normal();
+        double currentOffset = position.subtract(frame.center()).dot(normal);
         double targetOffset = Math.max(Math.abs(currentOffset), Math.max(0.0D, minimumOffset));
-        return position.add(normal.multiply(targetOffset - currentOffset));
+        return position.add(normal.scale(targetOffset - currentOffset));
     }
 
-    public static Vec3d mapPointFrontToFront(Vec3d position, PortalFrame source, PortalFrame target) {
+    public static Vec3 mapPointFrontToFront(Vec3 position, PortalFrame source, PortalFrame target) {
         return target.center().add(mapVectorFrontToFront(position.subtract(source.center()), source, target));
     }
 
-    public static Vec3d mapVector(Vec3d vector, PortalFrame source, PortalFrame target) {
-        double width = vector.dotProduct(source.widthAxis());
-        double height = vector.dotProduct(source.heightAxis());
-        double normal = vector.dotProduct(source.normal());
-        return target.widthAxis().multiply(-width)
-                .add(target.heightAxis().multiply(height))
-                .add(target.contentNormal().multiply(normal));
+    public static Vec3 mapVector(Vec3 vector, PortalFrame source, PortalFrame target) {
+        double width = vector.dot(source.widthAxis());
+        double height = vector.dot(source.heightAxis());
+        double normal = vector.dot(source.normal());
+        return target.widthAxis().scale(-width)
+                .add(target.heightAxis().scale(height))
+                .add(target.contentNormal().scale(normal));
     }
 
-    public static Vec3d mapVectorFrontToFront(Vec3d vector, PortalFrame source, PortalFrame target) {
-        double width = vector.dotProduct(source.widthAxis());
-        double height = vector.dotProduct(source.heightAxis());
-        double normal = vector.dotProduct(source.normal());
-        return target.widthAxis().multiply(width)
-                .add(target.heightAxis().multiply(height))
-                .add(target.normal().multiply(normal));
+    public static Vec3 mapVectorFrontToFront(Vec3 vector, PortalFrame source, PortalFrame target) {
+        double width = vector.dot(source.widthAxis());
+        double height = vector.dot(source.heightAxis());
+        double normal = vector.dot(source.normal());
+        return target.widthAxis().scale(width)
+                .add(target.heightAxis().scale(height))
+                .add(target.normal().scale(normal));
     }
 
-    public static Vec3d mapVector(Vec3d vector, Direction sourceFacing, Direction targetFacing) {
+    public static Vec3 mapVector(Vec3 vector, Direction sourceFacing, Direction targetFacing) {
         return mapVector(
                 vector,
-                PortalFrame.centered(Vec3d.ZERO, sourceFacing, 1, 1),
-                PortalFrame.centered(Vec3d.ZERO, targetFacing, 1, 1)
+                PortalFrame.centered(Vec3.ZERO, sourceFacing, 1, 1),
+                PortalFrame.centered(Vec3.ZERO, targetFacing, 1, 1)
         );
     }
 
-    public static Vec3d mapVectorFrontToFront(Vec3d vector, Direction sourceFacing, Direction targetFacing) {
+    public static Vec3 mapVectorFrontToFront(Vec3 vector, Direction sourceFacing, Direction targetFacing) {
         return mapVectorFrontToFront(
                 vector,
-                PortalFrame.centered(Vec3d.ZERO, sourceFacing, 1, 1),
-                PortalFrame.centered(Vec3d.ZERO, targetFacing, 1, 1)
+                PortalFrame.centered(Vec3.ZERO, sourceFacing, 1, 1),
+                PortalFrame.centered(Vec3.ZERO, targetFacing, 1, 1)
         );
     }
 
@@ -102,30 +102,30 @@ public final class PortalTransform {
     }
 
     public static Rotation mapRotation(float yaw, float pitch, Direction sourceFacing, Direction targetFacing) {
-        return rotationFromVector(mapVector(Vec3d.fromPolar(pitch, yaw), sourceFacing, targetFacing));
+        return rotationFromVector(mapVector(Vec3.directionFromRotation(pitch, yaw), sourceFacing, targetFacing));
     }
 
     public static Rotation mapRotationFrontToFront(float yaw, float pitch, Direction sourceFacing, Direction targetFacing) {
-        return rotationFromVector(mapVectorFrontToFront(Vec3d.fromPolar(pitch, yaw), sourceFacing, targetFacing));
+        return rotationFromVector(mapVectorFrontToFront(Vec3.directionFromRotation(pitch, yaw), sourceFacing, targetFacing));
     }
 
     public static Rotation mapRotation(float yaw, float pitch, PortalFrame source, PortalFrame target) {
-        return rotationFromVector(mapVector(Vec3d.fromPolar(pitch, yaw), source, target));
+        return rotationFromVector(mapVector(Vec3.directionFromRotation(pitch, yaw), source, target));
     }
 
-    public static Vec3d normal(Direction direction) {
+    public static Vec3 normal(Direction direction) {
         return PortalFrame.normal(direction);
     }
 
-    public static Vec3d surfaceWidthAxis(Direction facing) {
+    public static Vec3 surfaceWidthAxis(Direction facing) {
         return PortalFrame.gridWidthAxis(facing);
     }
 
-    public static Vec3d surfaceHeightAxis(Direction facing) {
+    public static Vec3 surfaceHeightAxis(Direction facing) {
         return PortalFrame.gridHeightAxis(facing);
     }
 
-    public static Rotation rotationFromVector(Vec3d vector) {
+    public static Rotation rotationFromVector(Vec3 vector) {
         double horizontal = Math.sqrt(vector.x * vector.x + vector.z * vector.z);
         if (horizontal < 1.0E-6D) {
             if (Math.abs(vector.y) < 1.0E-6D) {
@@ -136,8 +136,8 @@ public final class PortalTransform {
         float yaw = (float) Math.toDegrees(Math.atan2(-vector.x, vector.z));
         float pitch = (float) Math.toDegrees(Math.atan2(-vector.y, horizontal));
         return new Rotation(
-                MathHelper.wrapDegrees(yaw),
-                MathHelper.clamp(pitch, -90.0F, 90.0F)
+                Mth.wrapDegrees(yaw),
+                Mth.clamp(pitch, -90.0F, 90.0F)
         );
     }
 

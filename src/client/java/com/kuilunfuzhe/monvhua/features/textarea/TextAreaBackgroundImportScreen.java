@@ -1,16 +1,7 @@
 package com.kuilunfuzhe.monvhua.features.textarea;
 
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
-
+import com.mojang.blaze3d.platform.NativeImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,6 +14,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 
 public class TextAreaBackgroundImportScreen extends Screen {
     private static final int PANEL_WIDTH = 560;
@@ -41,7 +40,7 @@ public class TextAreaBackgroundImportScreen extends Screen {
     private String status = "";
 
     public TextAreaBackgroundImportScreen(TextGroupEditScreen parent) {
-        super(Text.literal("导入文字区域背景"));
+        super(Component.literal("导入文字区域背景"));
         this.parent = parent;
     }
 
@@ -53,9 +52,9 @@ public class TextAreaBackgroundImportScreen extends Screen {
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
         context.fill(panelX, panelY, panelX + PANEL_WIDTH, panelY + PANEL_HEIGHT, 0xE0101015);
-        context.drawText(textRenderer, title, panelX + 12, panelY + 10, 0xFFFFFFFF, false);
+        context.drawString(font, title, panelX + 12, panelY + 10, 0xFFFFFFFF, false);
         drawList(context, mouseX, mouseY);
         drawPreview(context);
         drawControls(context);
@@ -80,7 +79,7 @@ public class TextAreaBackgroundImportScreen extends Screen {
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
         if (isInside(listX(), listY(), LIST_WIDTH, listHeight(), mouseX, mouseY)) {
             int maxScroll = Math.max(0, images.size() - visibleRows());
-            scroll = MathHelper.clamp(scroll - (int) Math.signum(verticalAmount), 0, maxScroll);
+            scroll = Mth.clamp(scroll - (int) Math.signum(verticalAmount), 0, maxScroll);
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
@@ -147,14 +146,14 @@ public class TextAreaBackgroundImportScreen extends Screen {
         }
     }
 
-    private void drawList(DrawContext context, int mouseX, int mouseY) {
+    private void drawList(GuiGraphics context, int mouseX, int mouseY) {
         int x = listX();
         int y = listY();
         context.fill(x, y, x + LIST_WIDTH, y + listHeight(), 0x66000000);
         drawBorder(context, x, y, LIST_WIDTH, listHeight());
         if (images.isEmpty()) {
-            context.drawText(textRenderer, Text.literal("将图片放入:"), x + 8, y + 8, 0xFFE6E6E6, false);
-            context.drawText(textRenderer, Text.literal(TextGroupRenderer.textureDir().toString()), x + 8, y + 22, 0xFF9A9AA4, false);
+            context.drawString(font, Component.literal("将图片放入:"), x + 8, y + 8, 0xFFE6E6E6, false);
+            context.drawString(font, Component.literal(TextGroupRenderer.textureDir().toString()), x + 8, y + 22, 0xFF9A9AA4, false);
             return;
         }
         for (int i = 0; i < visibleRows(); i++) {
@@ -168,39 +167,39 @@ public class TextAreaBackgroundImportScreen extends Screen {
             boolean hover = isInside(x + 4, rowY, LIST_WIDTH - 8, ROW_HEIGHT - 2, mouseX, mouseY);
             context.fill(x + 4, rowY, x + LIST_WIDTH - 4, rowY + ROW_HEIGHT - 2,
                     selected ? 0xFF2E5E7D : (hover ? 0x66303038 : 0x00000000));
-            context.drawText(textRenderer, Text.literal(trimToWidth(entry.name(), LIST_WIDTH - 74)), x + 8, rowY + 4, 0xFFFFFFFF, false);
-            context.drawText(textRenderer, Text.literal(entry.width() + "x" + entry.height()), x + LIST_WIDTH - 62, rowY + 4, 0xFFB8B8C2, false);
+            context.drawString(font, Component.literal(trimToWidth(entry.name(), LIST_WIDTH - 74)), x + 8, rowY + 4, 0xFFFFFFFF, false);
+            context.drawString(font, Component.literal(entry.width() + "x" + entry.height()), x + LIST_WIDTH - 62, rowY + 4, 0xFFB8B8C2, false);
         }
     }
 
-    private void drawPreview(DrawContext context) {
+    private void drawPreview(GuiGraphics context) {
         int x = previewX();
         int y = previewY();
         context.fill(x, y, x + PREVIEW_SIZE, y + PREVIEW_SIZE, 0x66000000);
         drawBorder(context, x, y, PREVIEW_SIZE, PREVIEW_SIZE);
         ImageEntry entry = selectedEntry();
         if (entry == null) {
-            context.drawText(textRenderer, Text.literal("选择图片"), x + 70, y + 90, 0xFFE6E6E6, false);
+            context.drawString(font, Component.literal("选择图片"), x + 70, y + 90, 0xFFE6E6E6, false);
             return;
         }
         int[] size = fitSize(entry.width(), entry.height(), PREVIEW_SIZE - 12, PREVIEW_SIZE - 12);
         int drawX = x + (PREVIEW_SIZE - size[0]) / 2;
         int drawY = y + (PREVIEW_SIZE - size[1]) / 2;
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, entry.textureId(), drawX, drawY, 0.0F, 0.0F,
+        context.blit(RenderPipelines.GUI_TEXTURED, entry.textureId(), drawX, drawY, 0.0F, 0.0F,
                 size[0], size[1], size[0], size[1]);
     }
 
-    private void drawControls(DrawContext context) {
+    private void drawControls(GuiGraphics context) {
         ImageEntry entry = selectedEntry();
         int infoX = previewX() + PREVIEW_SIZE + 16;
         if (entry != null) {
-            context.drawText(textRenderer, Text.literal("图片 " + entry.width() + "x" + entry.height()), infoX, previewY(), 0xFFB8B8C2, false);
+            context.drawString(font, Component.literal("图片 " + entry.width() + "x" + entry.height()), infoX, previewY(), 0xFFB8B8C2, false);
         }
         drawButton(context, refreshX(), buttonY(), 58, 18, "刷新", true);
         drawButton(context, importX(), buttonY(), 64, 18, "导入", entry != null);
         drawButton(context, cancelX(), buttonY(), 54, 18, "返回", true);
         if (!status.isEmpty()) {
-            context.drawText(textRenderer, Text.literal(status), infoX, buttonY() - 18, 0xFFE6E6E6, false);
+            context.drawString(font, Component.literal(status), infoX, buttonY() - 18, 0xFFE6E6E6, false);
         }
     }
 
@@ -226,7 +225,7 @@ public class TextAreaBackgroundImportScreen extends Screen {
     }
 
     private void closeToParent() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         client.execute(() -> client.setScreen(parent));
     }
 
@@ -282,15 +281,15 @@ public class TextAreaBackgroundImportScreen extends Screen {
         return true;
     }
 
-    private void drawButton(DrawContext context, int x, int y, int width, int height, String label, boolean enabled) {
+    private void drawButton(GuiGraphics context, int x, int y, int width, int height, String label, boolean enabled) {
         context.fill(x, y, x + width, y + height, enabled ? 0xFF2F4E61 : 0xFF303038);
         context.fill(x, y, x + width, y + 1, enabled ? 0xFF88B8D8 : 0xFF666670);
         context.fill(x, y + height - 1, x + width, y + height, 0xFF101018);
-        context.drawText(textRenderer, Text.literal(label), x + (width - textRenderer.getWidth(label)) / 2, y + 5,
+        context.drawString(font, Component.literal(label), x + (width - font.width(label)) / 2, y + 5,
                 enabled ? 0xFFFFFFFF : 0xFF999999, false);
     }
 
-    private void drawBorder(DrawContext context, int x, int y, int width, int height) {
+    private void drawBorder(GuiGraphics context, int x, int y, int width, int height) {
         context.fill(x - 1, y - 1, x + width + 1, y, 0xFFB8B8C2);
         context.fill(x - 1, y + height, x + width + 1, y + height + 1, 0xFF111116);
         context.fill(x - 1, y - 1, x, y + height + 1, 0xFFB8B8C2);
@@ -298,11 +297,11 @@ public class TextAreaBackgroundImportScreen extends Screen {
     }
 
     private String trimToWidth(String text, int maxWidth) {
-        if (textRenderer.getWidth(text) <= maxWidth) {
+        if (font.width(text) <= maxWidth) {
             return text;
         }
         String result = text;
-        while (!result.isEmpty() && textRenderer.getWidth(result + "...") > maxWidth) {
+        while (!result.isEmpty() && font.width(result + "...") > maxWidth) {
             result = result.substring(0, result.length() - 1);
         }
         return result + "...";
@@ -338,9 +337,9 @@ public class TextAreaBackgroundImportScreen extends Screen {
             destroyTexture(cached.textureId());
         }
         NativeImage image = readNativeImage(path);
-        Identifier textureId = Identifier.of(MonvhuaMod.MOD_ID, "dynamic/text_area_import/" + Integer.toUnsignedString(path.toString().hashCode(), 16));
-        NativeImageBackedTexture texture = new NativeImageBackedTexture(() -> "monvhua text area import " + path.getFileName(), image);
-        MinecraftClient.getInstance().execute(() -> MinecraftClient.getInstance().getTextureManager().registerTexture(textureId, texture));
+        ResourceLocation textureId = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dynamic/text_area_import/" + Integer.toUnsignedString(path.toString().hashCode(), 16));
+        DynamicTexture texture = new DynamicTexture(() -> "monvhua text area import " + path.getFileName(), image);
+        Minecraft.getInstance().execute(() -> Minecraft.getInstance().getTextureManager().register(textureId, texture));
         cached = new CachedImage(lastModified, size, image.getWidth(), image.getHeight(), textureId, texture);
         IMAGE_CACHE.put(path, cached);
         return cached;
@@ -357,7 +356,7 @@ public class TextAreaBackgroundImportScreen extends Screen {
                 stale.add(path);
             }
         }
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         for (Path path : stale) {
             CachedImage cached = IMAGE_CACHE.remove(path);
             if (cached != null) {
@@ -366,15 +365,15 @@ public class TextAreaBackgroundImportScreen extends Screen {
         }
     }
 
-    private static void destroyTexture(Identifier textureId) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        client.execute(() -> client.getTextureManager().destroyTexture(textureId));
+    private static void destroyTexture(ResourceLocation textureId) {
+        Minecraft client = Minecraft.getInstance();
+        client.execute(() -> client.getTextureManager().release(textureId));
     }
 
-    private record ImageEntry(Path path, String name, int width, int height, Identifier textureId, String background) {
+    private record ImageEntry(Path path, String name, int width, int height, ResourceLocation textureId, String background) {
     }
 
     private record CachedImage(long lastModified, long size, int width, int height,
-                               Identifier textureId, NativeImageBackedTexture texture) {
+                               ResourceLocation textureId, DynamicTexture texture) {
     }
 }

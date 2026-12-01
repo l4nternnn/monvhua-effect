@@ -6,17 +6,16 @@ import com.kuilunfuzhe.monvhua.network.camerawatch.CameraUpdateS2CPacket;
 import com.kuilunfuzhe.monvhua.network.camerawatch.CameraWatchUnbindS2CPacket;
 import com.kuilunfuzhe.monvhua.network.evil_eyes.EvilEyesPackets.ClairvoyanceEnergyS2C;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.entity.Entity;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.RaycastContext;
-
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -38,7 +37,7 @@ public class CameraWatchManager {
     /** 平滑后的实体yaw值：观看者UUID → 平滑yaw（用于相机跟随目标旋转） */
     private static final Map<UUID, Float> smoothYaws = new ConcurrentHashMap<>();
     /** 上一帧的相机位置：观看者UUID → Vec3d（用于帧间平滑插值） */
-    private static final Map<UUID, Vec3d> prevCamPos = new ConcurrentHashMap<>();
+    private static final Map<UUID, Vec3> prevCamPos = new ConcurrentHashMap<>();
     /** 上一帧的有效相机距离：观看者UUID → Double（用于碰撞距离平滑） */
     private static final Map<UUID, Double> prevCamDistance = new ConcurrentHashMap<>();
     private static final double MAX_ENERGY = 100.0D;
@@ -57,18 +56,18 @@ public class CameraWatchManager {
      * @param player 目标玩家
      * @return 是否在观看某个实体
      */
-    public static boolean isWatching(ServerPlayerEntity player) {
-        return SESSIONS.containsKey(player.getUuid());
+    public static boolean isWatching(ServerPlayer player) {
+        return SESSIONS.containsKey(player.getUUID());
     }
 
-    public static void setUiState(ServerPlayerEntity player, boolean open, int previewCount, boolean hovered, boolean expanded) {
-        UUID uuid = player.getUuid();
+    public static void setUiState(ServerPlayer player, boolean open, int previewCount, boolean hovered, boolean expanded) {
+        UUID uuid = player.getUUID();
         playerEnergy.putIfAbsent(uuid, MAX_ENERGY);
         if (!open) {
             UI_STATES.remove(uuid);
             return;
         }
-        UI_STATES.put(uuid, new UiState(true, MathHelper.clamp(previewCount, 0, 6), hovered, expanded));
+        UI_STATES.put(uuid, new UiState(true, Mth.clamp(previewCount, 0, 6), hovered, expanded));
     }
 
     /**
@@ -79,23 +78,23 @@ public class CameraWatchManager {
      * @param targetUuid 被观看实体的UUID
      * @param server     服务端实例
      */
-    public static void startWatching(ServerPlayerEntity viewer, UUID targetUuid, MinecraftServer server) {
-        ServerWorld world = viewer.getWorld();
+    public static void startWatching(ServerPlayer viewer, UUID targetUuid, MinecraftServer server) {
+        ServerLevel world = viewer.level();
         Entity target = world.getEntity(targetUuid);
         if (target == null || !target.isAlive()) {
-            viewer.sendMessage(Text.literal("§c目标不存在或已死亡"), true);
+            viewer.displayClientMessage(Component.literal("§c目标不存在或已死亡"), true);
             return;
         }
         if (!Evil_Eyes.canMarkTarget(target)) {
-            viewer.sendMessage(Text.literal("搂c鐩爣涓嶅彲琚崈閲岀溂瑙傜湅"), true);
+            viewer.displayClientMessage(Component.literal("搂c鐩爣涓嶅彲琚崈閲岀溂瑙傜湅"), true);
             stopWatching(viewer, server);
             return;
         }
         stopWatching(viewer, server);
-        SESSIONS.put(viewer.getUuid(), new CameraSession(targetUuid, world.getTime()));
-        playerEnergy.putIfAbsent(viewer.getUuid(), MAX_ENERGY);
-        ClairvoyanceChunkLoader.startWatching(viewer.getUuid(), world, target.getPos(), world.getTime());
-        viewer.sendMessage(Text.literal("§a正在观看 " + tag_pitch.entityDisplayName(target)), true);
+        SESSIONS.put(viewer.getUUID(), new CameraSession(targetUuid, world.getGameTime()));
+        playerEnergy.putIfAbsent(viewer.getUUID(), MAX_ENERGY);
+        ClairvoyanceChunkLoader.startWatching(viewer.getUUID(), world, target.position(), world.getGameTime());
+        viewer.displayClientMessage(Component.literal("§a正在观看 " + tag_pitch.entityDisplayName(target)), true);
     }
 
     /**
@@ -104,13 +103,13 @@ public class CameraWatchManager {
      * @param viewer 观看者玩家
      * @param server 服务端实例
      */
-    public static void stopWatching(ServerPlayerEntity viewer, MinecraftServer server) {
-        UUID uuid = viewer.getUuid();
+    public static void stopWatching(ServerPlayer viewer, MinecraftServer server) {
+        UUID uuid = viewer.getUUID();
         SESSIONS.remove(uuid);
         smoothYaws.remove(uuid);
         prevCamPos.remove(uuid);
         prevCamDistance.remove(uuid);
-        ClairvoyanceChunkLoader.stopWatching(uuid, viewer.getWorld().getTime());
+        ClairvoyanceChunkLoader.stopWatching(uuid, viewer.level().getGameTime());
         ServerPlayNetworking.send(viewer, new CameraWatchUnbindS2CPacket());
     }
 
@@ -122,10 +121,10 @@ public class CameraWatchManager {
      */
     public static void tick(MinecraftServer server) {
         for (Map.Entry<UUID, CameraSession> entry : SESSIONS.entrySet()) {
-            ServerPlayerEntity viewer = server.getPlayerManager().getPlayer(entry.getKey());
+            ServerPlayer viewer = server.getPlayerList().getPlayer(entry.getKey());
             if (viewer == null) {
                 SESSIONS.remove(entry.getKey());
-                ClairvoyanceChunkLoader.stopWatching(entry.getKey(), server.getOverworld().getTime());
+                ClairvoyanceChunkLoader.stopWatching(entry.getKey(), server.overworld().getGameTime());
                 continue;
             }
             updateCameraForViewer(viewer, server);
@@ -140,8 +139,8 @@ public class CameraWatchManager {
         if (sync) {
             energySyncTick = 0;
         }
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-            UUID uuid = player.getUuid();
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            UUID uuid = player.getUUID();
             double energy = playerEnergy.getOrDefault(uuid, MAX_ENERGY);
             EnergyRates rates = energyRates(player);
             UiState uiState = UI_STATES.get(uuid);
@@ -165,7 +164,7 @@ public class CameraWatchManager {
                 if (energy <= 0.0D) {
                     UI_STATES.remove(uuid);
                     Evil_Eyes.forceStopWatching(player, server);
-                    player.sendMessage(Text.literal("搂8鍗冮噷鐪艰兘閲忚€楀敖"), true);
+                    player.displayClientMessage(Component.literal("搂8鍗冮噷鐪艰兘閲忚€楀敖"), true);
                 }
             } else {
                 energy = Math.min(MAX_ENERGY, energy + rates.regenRate() / 20.0D);
@@ -175,10 +174,10 @@ public class CameraWatchManager {
                 ServerPlayNetworking.send(player, new ClairvoyanceEnergyS2C(energy, MAX_ENERGY));
             }
         }
-        UI_STATES.keySet().removeIf(uuid -> server.getPlayerManager().getPlayer(uuid) == null);
+        UI_STATES.keySet().removeIf(uuid -> server.getPlayerList().getPlayer(uuid) == null);
     }
 
-    private static EnergyRates energyRates(ServerPlayerEntity player) {
+    private static EnergyRates energyRates(ServerPlayer player) {
         if (Evil_Eyes.configManager == null) {
             return new EnergyRates(1.0D, 8.0D, 2.0D);
         }
@@ -204,48 +203,48 @@ public class CameraWatchManager {
      *   <li>计算相机yaw/pitch使镜头始终朝向实体眼睛</li>
      * </ol>
      */
-    private static void updateCameraForViewer(ServerPlayerEntity viewer, MinecraftServer server) {
-        CameraSession session = SESSIONS.get(viewer.getUuid());
+    private static void updateCameraForViewer(ServerPlayer viewer, MinecraftServer server) {
+        CameraSession session = SESSIONS.get(viewer.getUUID());
         if (session == null) return;
-        ServerWorld world = viewer.getWorld();
+        ServerLevel world = viewer.level();
         Entity target = world.getEntity(session.targetUuid);
         if (target == null || !target.isAlive()) {
             stopWatching(viewer, server);
             Evil_Eyes.forceStopWatching(viewer, server);
-            viewer.sendMessage(Text.literal("§c目标已消失"), true);
+            viewer.displayClientMessage(Component.literal("§c目标已消失"), true);
             return;
         }
 
-        ClairvoyanceChunkLoader.update(viewer.getUuid(), world, target.getPos(), world.getTime());
+        ClairvoyanceChunkLoader.update(viewer.getUUID(), world, target.position(), world.getGameTime());
 
         CameraOffset offset = getOffset(viewer);
         double distance = offset.distance;
-        UUID viewerId = viewer.getUuid();
+        UUID viewerId = viewer.getUUID();
 
         // yaw平滑插值：0.5系数使相机跟随目标旋转时不会突变
-        float targetYaw = target.getYaw();
+        float targetYaw = target.getYRot();
         float prevSmoothYaw = smoothYaws.getOrDefault(viewerId, targetYaw);
-        float smoothYaw = prevSmoothYaw + MathHelper.wrapDegrees(targetYaw - prevSmoothYaw) * 0.5f;
+        float smoothYaw = prevSmoothYaw + Mth.wrapDegrees(targetYaw - prevSmoothYaw) * 0.5f;
         smoothYaws.put(viewerId, smoothYaw);
 
         // 实体视线方向: (-sin(yaw), 0, cos(yaw))，背后=反方向=(sin(yaw), 0, -cos(yaw))
-        Vec3d targetPos = target.getPos();
+        Vec3 targetPos = target.position();
         double radYaw = Math.toRadians(smoothYaw);
         double bx = Math.sin(radYaw);   // 背后方向的x分量
         double bz = -Math.cos(radYaw);  // 背后方向的z分量
-        Vec3d targetEye = target.getEyePos();
-        Vec3d idealEnd = targetPos.add(bx * distance, 1.5, bz * distance); // 相机设在目标脚底+1.5格高度
+        Vec3 targetEye = target.getEyePosition();
+        Vec3 idealEnd = targetPos.add(bx * distance, 1.5, bz * distance); // 相机设在目标脚底+1.5格高度
 
         // 射线检测（从实体眼睛到摄像机位置）
-        RaycastContext ctx = new RaycastContext(targetEye, idealEnd,
-                RaycastContext.ShapeType.COLLIDER,
-                RaycastContext.FluidHandling.NONE, target);
-        BlockHitResult hit = world.raycast(ctx);
+        ClipContext ctx = new ClipContext(targetEye, idealEnd,
+                ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE, target);
+        BlockHitResult hit = world.clip(ctx);
 
         // 射线碰撞处理：有遮挡则取碰撞点距离-0.2格缓冲，下限0.5格防止相机贴脸
         double rawDist;
         if (hit.getType() == HitResult.Type.BLOCK) {
-            double hitDist = hit.getPos().distanceTo(targetEye);
+            double hitDist = hit.getLocation().distanceTo(targetEye);
             rawDist = Math.max(0.5, hitDist - 0.2); // 离墙保留0.2格缓冲
         } else {
             rawDist = distance;
@@ -259,11 +258,11 @@ public class CameraWatchManager {
         prevCamDistance.put(viewerId, rawDist);
 
         // 计算理想相机位置（使用平滑后的距离，高度=目标脚底+1.5格）
-        Vec3d rawCamPos = targetPos.add(bx * rawDist, 1.5, bz * rawDist);
+        Vec3 rawCamPos = targetPos.add(bx * rawDist, 1.5, bz * rawDist);
 
         // 位置平滑插值：lerp系数0.35使相机移动柔和，消除目标急转/瞬移时的画面抖动
-        Vec3d prevPos = prevCamPos.get(viewerId);
-        Vec3d camPos;
+        Vec3 prevPos = prevCamPos.get(viewerId);
+        Vec3 camPos;
         if (prevPos != null) {
             camPos = prevPos.lerp(rawCamPos, 0.35);
         } else {
@@ -277,10 +276,10 @@ public class CameraWatchManager {
         double dz = targetEye.z - camPos.z;
         // atan2(dz,dx)得出从相机指向目标的角度，-90°转换为Minecraft yaw坐标系（0°=正南）
         float camYaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90);
-        camYaw = MathHelper.wrapDegrees(camYaw);
+        camYaw = Mth.wrapDegrees(camYaw);
         // pitch：俯仰角，负号使向上看为正，clamp限制-90°~90°避免翻转
         float camPitch = (float) (-Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz))));
-        camPitch = MathHelper.clamp(camPitch, -90, 90);
+        camPitch = Mth.clamp(camPitch, -90, 90);
 
         ServerPlayNetworking.send(viewer, new CameraUpdateS2CPacket(camPos, camYaw, camPitch));
     }
@@ -312,8 +311,8 @@ public class CameraWatchManager {
      * @param pitch    垂直俯仰偏移（度）
      * @param distance 相机距离（格）
      */
-    public static void setOffset(ServerPlayerEntity player, float yaw, float pitch, double distance) {
-        PLAYER_OFFSETS.put(player.getUuid(), new CameraOffset(yaw, pitch, distance));
+    public static void setOffset(ServerPlayer player, float yaw, float pitch, double distance) {
+        PLAYER_OFFSETS.put(player.getUUID(), new CameraOffset(yaw, pitch, distance));
     }
 
     /**
@@ -321,12 +320,12 @@ public class CameraWatchManager {
      *
      * @param player 目标玩家
      */
-    public static void resetOffset(ServerPlayerEntity player) {
-        PLAYER_OFFSETS.remove(player.getUuid());
+    public static void resetOffset(ServerPlayer player) {
+        PLAYER_OFFSETS.remove(player.getUUID());
     }
 
-    private static CameraOffset getOffset(ServerPlayerEntity player) {
-        return PLAYER_OFFSETS.getOrDefault(player.getUuid(),
+    private static CameraOffset getOffset(ServerPlayer player) {
+        return PLAYER_OFFSETS.getOrDefault(player.getUUID(),
                 new CameraOffset(0f, 0f, 4.0f));
     }
 }

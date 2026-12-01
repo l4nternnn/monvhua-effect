@@ -1,15 +1,14 @@
 package com.kuilunfuzhe.monvhua.features.dissolve.client;
 
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.util.Identifier;
-
 import java.util.LinkedHashMap;
 import java.util.Map;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.resources.ResourceLocation;
 
 final class DissolveRenderLayers {
-    private static final Map<Identifier, RenderLayer> EDGE_LAYERS = new LinkedHashMap<>() {
+    private static final Map<ResourceLocation, RenderType> EDGE_LAYERS = new LinkedHashMap<>() {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<Identifier, RenderLayer> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<ResourceLocation, RenderType> eldest) {
             return size() > 64;
         }
     };
@@ -17,7 +16,7 @@ final class DissolveRenderLayers {
     private DissolveRenderLayers() {
     }
 
-    static synchronized RenderLayer edge(Identifier texture) {
-        return EDGE_LAYERS.computeIfAbsent(texture, RenderLayer::getEntityTranslucent);
+    static synchronized RenderType edge(ResourceLocation texture) {
+        return EDGE_LAYERS.computeIfAbsent(texture, RenderType::entityTranslucent);
     }
 }

@@ -1,8 +1,8 @@
 package com.kuilunfuzhe.monvhua.features.paint;
 
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
 
 /** Shared coordinate system for a paintable block face. */
 public final class PaintSurface {
@@ -12,27 +12,27 @@ public final class PaintSurface {
     public static BlockPos blockAt(BlockPos origin, Direction face, int blockU, int blockV) {
         BlockPos right = rightOffset(face);
         BlockPos down = downOffset(face);
-        return origin.add(
+        return origin.offset(
                 right.getX() * blockU + down.getX() * blockV,
                 right.getY() * blockU + down.getY() * blockV,
                 right.getZ() * blockU + down.getZ() * blockV);
     }
 
-    public static Vec3d point(BlockPos pos, Direction face, int microU, int microV, double microStep, double offset) {
+    public static Vec3 point(BlockPos pos, Direction face, int microU, int microV, double microStep, double offset) {
         double u = microU * microStep;
         double v = microV * microStep;
         return switch (face) {
-            case UP -> new Vec3d(pos.getX() + u, pos.getY() + 1.0D + offset, pos.getZ() + v);
-            case DOWN -> new Vec3d(pos.getX() + u, pos.getY() - offset, pos.getZ() + 1.0D - v);
-            case NORTH -> new Vec3d(pos.getX() + 1.0D - u, pos.getY() + 1.0D - v, pos.getZ() - offset);
-            case SOUTH -> new Vec3d(pos.getX() + u, pos.getY() + 1.0D - v, pos.getZ() + 1.0D + offset);
-            case WEST -> new Vec3d(pos.getX() - offset, pos.getY() + 1.0D - v, pos.getZ() + u);
-            case EAST -> new Vec3d(pos.getX() + 1.0D + offset, pos.getY() + 1.0D - v, pos.getZ() + 1.0D - u);
+            case UP -> new Vec3(pos.getX() + u, pos.getY() + 1.0D + offset, pos.getZ() + v);
+            case DOWN -> new Vec3(pos.getX() + u, pos.getY() - offset, pos.getZ() + 1.0D - v);
+            case NORTH -> new Vec3(pos.getX() + 1.0D - u, pos.getY() + 1.0D - v, pos.getZ() - offset);
+            case SOUTH -> new Vec3(pos.getX() + u, pos.getY() + 1.0D - v, pos.getZ() + 1.0D + offset);
+            case WEST -> new Vec3(pos.getX() - offset, pos.getY() + 1.0D - v, pos.getZ() + u);
+            case EAST -> new Vec3(pos.getX() + 1.0D + offset, pos.getY() + 1.0D - v, pos.getZ() + 1.0D - u);
         };
     }
 
-    public static Vec3d normal(Direction face) {
-        return new Vec3d(face.getOffsetX(), face.getOffsetY(), face.getOffsetZ());
+    public static Vec3 normal(Direction face) {
+        return new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
     }
 
     public static int blockU(BlockPos origin, BlockPos pos, Direction face) {

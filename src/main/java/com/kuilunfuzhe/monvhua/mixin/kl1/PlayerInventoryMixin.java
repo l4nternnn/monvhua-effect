@@ -1,11 +1,6 @@
 package com.kuilunfuzhe.monvhua.mixin.kl1;
 
 import com.kuilunfuzhe.monvhua.features.kl1.Kl1Integration;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.inventory.Inventory;
-import net.minecraft.item.ItemStack;
-import net.minecraft.server.network.ServerPlayerEntity;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -15,37 +10,42 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.function.Predicate;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 
-@Mixin(PlayerInventory.class)
+@Mixin(Inventory.class)
 abstract class PlayerInventoryMixin {
-    @Shadow @Final public PlayerEntity player;
+    @Shadow @Final public Player player;
 
-    @Inject(method = {"setStack", "markDirty", "clear", "dropAll", "removeOne"}, at = @At("RETURN"))
+    @Inject(method = {"setItem", "setChanged", "clearContent", "dropAll", "removeItem(Lnet/minecraft/world/item/ItemStack;)V"}, at = @At("RETURN"))
     private void monvhua$inventoryChanged(CallbackInfo ci) {
-        if (player instanceof ServerPlayerEntity serverPlayer) {
+        if (player instanceof ServerPlayer serverPlayer) {
             Kl1Integration.inventoryChanged(serverPlayer);
         }
     }
 
-    @Inject(method = {"removeStack(II)Lnet/minecraft/item/ItemStack;",
-            "removeStack(I)Lnet/minecraft/item/ItemStack;", "dropSelectedItem"}, at = @At("RETURN"))
+    @Inject(method = {"removeItem(II)Lnet/minecraft/world/item/ItemStack;",
+            "removeItemNoUpdate(I)Lnet/minecraft/world/item/ItemStack;", "removeFromSelected"}, at = @At("RETURN"))
     private void monvhua$stackRemoved(CallbackInfoReturnable<ItemStack> cir) {
-        if (!cir.getReturnValue().isEmpty() && player instanceof ServerPlayerEntity serverPlayer) {
+        if (!cir.getReturnValue().isEmpty() && player instanceof ServerPlayer serverPlayer) {
             Kl1Integration.inventoryChanged(serverPlayer);
         }
     }
 
-    @Inject(method = "insertStack(ILnet/minecraft/item/ItemStack;)Z", at = @At("RETURN"))
+    @Inject(method = "add(ILnet/minecraft/world/item/ItemStack;)Z", at = @At("RETURN"))
     private void monvhua$stackInserted(CallbackInfoReturnable<Boolean> cir) {
-        if (cir.getReturnValueZ() && player instanceof ServerPlayerEntity serverPlayer) {
+        if (cir.getReturnValueZ() && player instanceof ServerPlayer serverPlayer) {
             Kl1Integration.inventoryChanged(serverPlayer);
         }
     }
 
-    @Inject(method = "remove", at = @At("RETURN"))
-    private void monvhua$matchingStacksRemoved(Predicate<ItemStack> filter, int maxCount, Inventory crafting,
+    @Inject(method = "clearOrCountMatchingItems", at = @At("RETURN"))
+    private void monvhua$matchingStacksRemoved(Predicate<ItemStack> filter, int maxCount, Container crafting,
                                                CallbackInfoReturnable<Integer> cir) {
-        if (maxCount != 0 && cir.getReturnValueI() > 0 && player instanceof ServerPlayerEntity serverPlayer) {
+        if (maxCount != 0 && cir.getReturnValueI() > 0 && player instanceof ServerPlayer serverPlayer) {
             Kl1Integration.inventoryChanged(serverPlayer);
         }
     }

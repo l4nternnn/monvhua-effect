@@ -2,10 +2,10 @@ package com.kuilunfuzhe.monvhua.mixin.gravity;
 
 import com.kuilunfuzhe.monvhua.features.gravity.GravityMagic;
 import com.kuilunfuzhe.monvhua.features.gravity.SurfaceGravityBasis;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -15,9 +15,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(LivingEntity.class)
 public abstract class SurfaceGravityLimbAnimatorMixin {
     @Shadow
-    protected abstract void updateLimbs(float posDelta);
+    protected abstract void updateWalkAnimation(float posDelta);
 
-    @Inject(method = "updateLimbs(Z)V", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "calculateEntityAnimation(Z)V", at = @At("HEAD"), cancellable = true)
     private void monvhua$updateSurfaceGravityLimbs(boolean flutter, CallbackInfo ci) {
         LivingEntity living = (LivingEntity) (Object) this;
         Entity entity = living;
@@ -26,20 +26,20 @@ public abstract class SurfaceGravityLimbAnimatorMixin {
             return;
         }
 
-        if (living.hasVehicle() || !living.isAlive()) {
-            this.updateLimbs(0.0F);
+        if (living.isPassenger() || !living.isAlive()) {
+            this.updateWalkAnimation(0.0F);
             ci.cancel();
             return;
         }
 
-        Vec3d delta = new Vec3d(
-                living.getX() - living.lastX,
-                living.getY() - living.lastY,
-                living.getZ() - living.lastZ
+        Vec3 delta = new Vec3(
+                living.getX() - living.xo,
+                living.getY() - living.yo,
+                living.getZ() - living.zo
         );
-        Vec3d down = SurfaceGravityBasis.directionVector(downDirection);
+        Vec3 down = SurfaceGravityBasis.directionVector(downDirection);
         float surfaceDistance = (float) SurfaceGravityBasis.reject(delta, down).length();
-        this.updateLimbs(surfaceDistance);
+        this.updateWalkAnimation(surfaceDistance);
         ci.cancel();
     }
 }

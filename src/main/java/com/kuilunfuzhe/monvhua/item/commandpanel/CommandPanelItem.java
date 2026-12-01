@@ -1,10 +1,10 @@
 package com.kuilunfuzhe.monvhua.item.commandpanel;
 
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.Item;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Hand;
-import net.minecraft.world.World;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.Level;
 import software.bernie.geckolib.animatable.GeoItem;
 import software.bernie.geckolib.animatable.instance.AnimatableInstanceCache;
 import software.bernie.geckolib.animatable.manager.AnimatableManager;
@@ -17,7 +17,7 @@ public class CommandPanelItem extends Item implements GeoItem {
     private static volatile String requestedAnimation;
     private final AnimatableInstanceCache animationCache = GeckoLibUtil.createInstanceCache(this);
 
-    public CommandPanelItem(Settings settings) { super(settings); }
+    public CommandPanelItem(Properties settings) { super(settings); }
 
     public static void requestAnimation(String animation) {
         requestedAnimation = animation;
@@ -61,7 +61,7 @@ public class CommandPanelItem extends Item implements GeoItem {
         return animationCache;
     }
 
-    @Override public ActionResult use(World world, PlayerEntity user, Hand hand) {
-        return ActionResult.CONSUME;
+    @Override public InteractionResult use(Level world, Player user, InteractionHand hand) {
+        return InteractionResult.CONSUME;
     }
 }

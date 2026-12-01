@@ -1,16 +1,15 @@
 package com.kuilunfuzhe.monvhua.features.forensics;
 
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.math.Box;
 import java.util.UUID;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.AABB;
 
 /** Server validated target contract for future crosshair activation. */
 public interface EvidenceDisplayTarget {
     UUID anchorId();
-    Box interactionBounds();
-    boolean acceptsCrosshair(ServerPlayerEntity player);
-    EvidenceOpenResult open(ServerPlayerEntity player);
+    AABB interactionBounds();
+    boolean acceptsCrosshair(ServerPlayer player);
+    EvidenceOpenResult open(ServerPlayer player);
 
     record EvidenceOpenResult(boolean accepted, String reason) {
         public static EvidenceOpenResult openAccepted() { return new EvidenceOpenResult(true, ""); }

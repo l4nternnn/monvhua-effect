@@ -1,19 +1,19 @@
 package com.kuilunfuzhe.monvhua.entity;
 
-import net.minecraft.entity.EntityType;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.attribute.DefaultAttributeContainer;
-import net.minecraft.entity.attribute.EntityAttributes;
-import net.minecraft.entity.damage.DamageSource;
-import net.minecraft.util.Arm;
-import net.minecraft.world.World;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.level.Level;
 
 /**
  * 测试假人实体——用于调试和展示的无敌、无重力活体实体。
  * 继承 LivingEntity，不产生掉落物，不可移动，默认右手为主手。
  */
 public class TestMannequinEntity extends LivingEntity {
-    public TestMannequinEntity(EntityType<? extends LivingEntity> entityType, World world) {
+    public TestMannequinEntity(EntityType<? extends LivingEntity> entityType, Level world) {
         super(entityType, world);
         // 防止被推动或攻击消失（测试用）
         this.setNoGravity(true);
@@ -25,7 +25,7 @@ public class TestMannequinEntity extends LivingEntity {
      * @return 空迭代器
      */
 //    @Override
-    public Iterable<net.minecraft.item.ItemStack> getArmorItems() {
+    public Iterable<net.minecraft.world.item.ItemStack> getArmorItems() {
         return java.util.Collections.emptyList();
     }
 
@@ -35,8 +35,8 @@ public class TestMannequinEntity extends LivingEntity {
      * @return 空 ItemStack
      */
     @Override
-    public net.minecraft.item.ItemStack getEquippedStack(net.minecraft.entity.EquipmentSlot slot) {
-        return net.minecraft.item.ItemStack.EMPTY;
+    public net.minecraft.world.item.ItemStack getItemBySlot(net.minecraft.world.entity.EquipmentSlot slot) {
+        return net.minecraft.world.item.ItemStack.EMPTY;
     }
 
     /**
@@ -45,7 +45,7 @@ public class TestMannequinEntity extends LivingEntity {
      * @param stack 物品堆
      */
     @Override
-    public void equipStack(net.minecraft.entity.EquipmentSlot slot, net.minecraft.item.ItemStack stack) {
+    public void setItemSlot(net.minecraft.world.entity.EquipmentSlot slot, net.minecraft.world.item.ItemStack stack) {
     }
 
     /**
@@ -53,9 +53,9 @@ public class TestMannequinEntity extends LivingEntity {
      * @param source 伤害来源
      */
     @Override
-    public void onDeath(DamageSource source) {
+    public void die(DamageSource source) {
         // 测试实体不产生掉落物
-        super.onDeath(source);
+        super.die(source);
     }
 
     // ========== LivingEntity 中还有一个抽象方法 getMainArm() ==========
@@ -64,18 +64,18 @@ public class TestMannequinEntity extends LivingEntity {
      * @return 默认右手
      */
     @Override
-    public Arm getMainArm() {
+    public HumanoidArm getMainArm() {
         // 假人默认右手为主手（不影响显示）
-        return Arm.RIGHT;
+        return HumanoidArm.RIGHT;
     }
     // ========== 可选：覆写属性注册，使假人拥有基础的移动速度（虽然我们设为 noGravity） ==========
     /**
      * 创建假人的默认属性——最大生命值20，移动速度为0以确保不移动。
      * @return 属性构建器
      */
-    public static DefaultAttributeContainer.Builder createMobAttributes() {
+    public static AttributeSupplier.Builder createMobAttributes() {
         return LivingEntity.createLivingAttributes()
-                .add(EntityAttributes.MAX_HEALTH, 20.0)
-                .add(EntityAttributes.MOVEMENT_SPEED, 0.0); // 速度0，确保不会移动
+                .add(Attributes.MAX_HEALTH, 20.0)
+                .add(Attributes.MOVEMENT_SPEED, 0.0); // 速度0，确保不会移动
     }
 }

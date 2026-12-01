@@ -1,12 +1,12 @@
 package com.kuilunfuzhe.monvhua.model;
 
-import net.minecraft.client.model.Dilation;
-import net.minecraft.client.model.ModelData;
-import net.minecraft.client.model.ModelPartBuilder;
-import net.minecraft.client.model.ModelPartData;
-import net.minecraft.client.model.ModelTransform;
-import net.minecraft.client.model.TexturedModelData;
-import net.minecraft.client.render.entity.model.EntityModelPartNames;
+import net.minecraft.client.model.geom.PartNames;
+import net.minecraft.client.model.geom.PartPose;
+import net.minecraft.client.model.geom.builders.CubeDeformation;
+import net.minecraft.client.model.geom.builders.CubeListBuilder;
+import net.minecraft.client.model.geom.builders.LayerDefinition;
+import net.minecraft.client.model.geom.builders.MeshDefinition;
+import net.minecraft.client.model.geom.builders.PartDefinition;
 
 public class CombinedBodyModelData {
     public static final String WAIST = "waist";
@@ -28,101 +28,101 @@ public class CombinedBodyModelData {
     private CombinedBodyModelData() {
     }
 
-    public static TexturedModelData getDefaultTexturedModelData() {
+    public static LayerDefinition getDefaultTexturedModelData() {
         return getTexturedModelData(false);
     }
 
-    public static TexturedModelData getSlimTexturedModelData() {
+    public static LayerDefinition getSlimTexturedModelData() {
         return getTexturedModelData(true);
     }
 
-    private static TexturedModelData getTexturedModelData(boolean slim) {
-        ModelData modelData = new ModelData();
-        ModelPartData root = modelData.getRoot();
+    private static LayerDefinition getTexturedModelData(boolean slim) {
+        MeshDefinition modelData = new MeshDefinition();
+        PartDefinition root = modelData.getRoot();
 
-        ModelPartData head = root.addChild(EntityModelPartNames.HEAD,
-                ModelPartBuilder.create().uv(0, 0).cuboid(-4.0F, -8.0F, -4.0F, 8.0F, 8.0F, 8.0F),
-                ModelTransform.origin(0.0F, 0.0F, 0.0F));
-        head.addChild(EntityModelPartNames.HAT,
-                ModelPartBuilder.create().uv(32, 0).cuboid(-4.0F, -8.0F, -4.0F, 8.0F, 8.0F, 8.0F, new Dilation(0.5F)),
-                ModelTransform.origin(0.0F, 0.0F, 0.0F));
+        PartDefinition head = root.addOrReplaceChild(PartNames.HEAD,
+                CubeListBuilder.create().texOffs(0, 0).addBox(-4.0F, -8.0F, -4.0F, 8.0F, 8.0F, 8.0F),
+                PartPose.offset(0.0F, 0.0F, 0.0F));
+        head.addOrReplaceChild(PartNames.HAT,
+                CubeListBuilder.create().texOffs(32, 0).addBox(-4.0F, -8.0F, -4.0F, 8.0F, 8.0F, 8.0F, new CubeDeformation(0.5F)),
+                PartPose.offset(0.0F, 0.0F, 0.0F));
 
-        ModelPartData body = root.addChild(EntityModelPartNames.BODY,
-                ModelPartBuilder.create().uv(16, 16).cuboid(-4.0F, 0.0F, -2.0F, 8.0F, 6.0F, 4.0F),
-                ModelTransform.origin(0.0F, 0.0F, 0.0F));
-        body.addChild(EntityModelPartNames.JACKET,
-                ModelPartBuilder.create().uv(16, 32).cuboid(-4.0F, 0.0F, -2.0F, 8.0F, 6.0F, 4.0F, new Dilation(0.25F)),
-                ModelTransform.origin(0.0F, 0.0F, 0.0F));
-        ModelPartData waist = body.addChild(WAIST,
-                ModelPartBuilder.create().uv(16, 22).cuboid(-4.0F, 0.0F, -2.0F, 8.0F, 6.0F, 4.0F),
-                ModelTransform.origin(0.0F, 6.0F, 0.0F));
-        body.addChild(WAIST_BLEND,
-                ModelPartBuilder.create().uv(16, 21).cuboid(-4.0F, -1.0F, -2.0F, 8.0F, 2.0F, 4.0F, new Dilation(0.01F)),
-                ModelTransform.origin(0.0F, 6.0F, 0.0F));
-        waist.addChild(WAIST_JACKET,
-                ModelPartBuilder.create().uv(16, 38).cuboid(-4.0F, 0.0F, -2.0F, 8.0F, 6.0F, 4.0F, new Dilation(0.25F)),
-                ModelTransform.origin(0.0F, 0.0F, 0.0F));
+        PartDefinition body = root.addOrReplaceChild(PartNames.BODY,
+                CubeListBuilder.create().texOffs(16, 16).addBox(-4.0F, 0.0F, -2.0F, 8.0F, 6.0F, 4.0F),
+                PartPose.offset(0.0F, 0.0F, 0.0F));
+        body.addOrReplaceChild(PartNames.JACKET,
+                CubeListBuilder.create().texOffs(16, 32).addBox(-4.0F, 0.0F, -2.0F, 8.0F, 6.0F, 4.0F, new CubeDeformation(0.25F)),
+                PartPose.offset(0.0F, 0.0F, 0.0F));
+        PartDefinition waist = body.addOrReplaceChild(WAIST,
+                CubeListBuilder.create().texOffs(16, 22).addBox(-4.0F, 0.0F, -2.0F, 8.0F, 6.0F, 4.0F),
+                PartPose.offset(0.0F, 6.0F, 0.0F));
+        body.addOrReplaceChild(WAIST_BLEND,
+                CubeListBuilder.create().texOffs(16, 21).addBox(-4.0F, -1.0F, -2.0F, 8.0F, 2.0F, 4.0F, new CubeDeformation(0.01F)),
+                PartPose.offset(0.0F, 6.0F, 0.0F));
+        waist.addOrReplaceChild(WAIST_JACKET,
+                CubeListBuilder.create().texOffs(16, 38).addBox(-4.0F, 0.0F, -2.0F, 8.0F, 6.0F, 4.0F, new CubeDeformation(0.25F)),
+                PartPose.offset(0.0F, 0.0F, 0.0F));
 
         if (slim) {
-            addArm(root, EntityModelPartNames.RIGHT_ARM, RIGHT_FOREARM, RIGHT_ELBOW_BLEND, "right_sleeve", RIGHT_FOREARM_SLEEVE,
+            addArm(root, PartNames.RIGHT_ARM, RIGHT_FOREARM, RIGHT_ELBOW_BLEND, "right_sleeve", RIGHT_FOREARM_SLEEVE,
                     -5.0F, 2.5F, -2.0F, 3.0F, 40, 16, 40, 32);
-            addArm(root, EntityModelPartNames.LEFT_ARM, LEFT_FOREARM, LEFT_ELBOW_BLEND, "left_sleeve", LEFT_FOREARM_SLEEVE,
+            addArm(root, PartNames.LEFT_ARM, LEFT_FOREARM, LEFT_ELBOW_BLEND, "left_sleeve", LEFT_FOREARM_SLEEVE,
                     5.0F, 2.5F, -1.0F, 3.0F, 32, 48, 48, 48);
         } else {
-            addArm(root, EntityModelPartNames.RIGHT_ARM, RIGHT_FOREARM, RIGHT_ELBOW_BLEND, "right_sleeve", RIGHT_FOREARM_SLEEVE,
+            addArm(root, PartNames.RIGHT_ARM, RIGHT_FOREARM, RIGHT_ELBOW_BLEND, "right_sleeve", RIGHT_FOREARM_SLEEVE,
                     -5.0F, 2.0F, -3.0F, 4.0F, 40, 16, 40, 32);
-            addArm(root, EntityModelPartNames.LEFT_ARM, LEFT_FOREARM, LEFT_ELBOW_BLEND, "left_sleeve", LEFT_FOREARM_SLEEVE,
+            addArm(root, PartNames.LEFT_ARM, LEFT_FOREARM, LEFT_ELBOW_BLEND, "left_sleeve", LEFT_FOREARM_SLEEVE,
                     5.0F, 2.0F, -1.0F, 4.0F, 32, 48, 48, 48);
         }
 
-        addLeg(root, EntityModelPartNames.RIGHT_LEG, RIGHT_LOWER_LEG, RIGHT_KNEE_BLEND, "right_pants", RIGHT_LOWER_PANTS,
+        addLeg(root, PartNames.RIGHT_LEG, RIGHT_LOWER_LEG, RIGHT_KNEE_BLEND, "right_pants", RIGHT_LOWER_PANTS,
                 -1.9F, 0, 16, 0, 32);
-        addLeg(root, EntityModelPartNames.LEFT_LEG, LEFT_LOWER_LEG, LEFT_KNEE_BLEND, "left_pants", LEFT_LOWER_PANTS,
+        addLeg(root, PartNames.LEFT_LEG, LEFT_LOWER_LEG, LEFT_KNEE_BLEND, "left_pants", LEFT_LOWER_PANTS,
                 1.9F, 16, 48, 0, 48);
 
-        root.addChild("cloak", ModelPartBuilder.create(), ModelTransform.origin(0.0F, 0.0F, 0.0F));
+        root.addOrReplaceChild("cloak", CubeListBuilder.create(), PartPose.offset(0.0F, 0.0F, 0.0F));
 
-        return TexturedModelData.of(modelData, 64, 64);
+        return LayerDefinition.create(modelData, 64, 64);
     }
 
-    private static void addArm(ModelPartData root, String armName, String forearmName, String elbowBlendName,
+    private static void addArm(PartDefinition root, String armName, String forearmName, String elbowBlendName,
                                String sleeveName, String forearmSleeveName,
                                float originX, float originY, float cubeMinX, float width,
                                int skinU, int skinV, int sleeveU, int sleeveV) {
-        ModelPartData arm = root.addChild(armName,
-                ModelPartBuilder.create().uv(skinU, skinV).cuboid(cubeMinX, -2.0F, -2.0F, width, 6.0F, 4.0F),
-                ModelTransform.origin(originX, originY, 0.0F));
-        arm.addChild(sleeveName,
-                ModelPartBuilder.create().uv(sleeveU, sleeveV).cuboid(cubeMinX, -2.0F, -2.0F, width, 6.0F, 4.0F, new Dilation(0.25F)),
-                ModelTransform.origin(0.0F, 0.0F, 0.0F));
-        ModelPartData forearm = arm.addChild(forearmName,
-                ModelPartBuilder.create().uv(skinU, skinV + 6).cuboid(cubeMinX, 0.0F, -2.0F, width, 6.0F, 4.0F),
-                ModelTransform.origin(0.0F, 4.0F, 0.0F));
-        arm.addChild(elbowBlendName,
-                ModelPartBuilder.create().uv(skinU, skinV + 5).cuboid(cubeMinX, -1.0F, -2.0F, width, 2.0F, 4.0F, new Dilation(0.01F)),
-                ModelTransform.origin(0.0F, 4.0F, 0.0F));
-        forearm.addChild(forearmSleeveName,
-                ModelPartBuilder.create().uv(sleeveU, sleeveV + 6).cuboid(cubeMinX, 0.0F, -2.0F, width, 6.0F, 4.0F, new Dilation(0.25F)),
-                ModelTransform.origin(0.0F, 0.0F, 0.0F));
+        PartDefinition arm = root.addOrReplaceChild(armName,
+                CubeListBuilder.create().texOffs(skinU, skinV).addBox(cubeMinX, -2.0F, -2.0F, width, 6.0F, 4.0F),
+                PartPose.offset(originX, originY, 0.0F));
+        arm.addOrReplaceChild(sleeveName,
+                CubeListBuilder.create().texOffs(sleeveU, sleeveV).addBox(cubeMinX, -2.0F, -2.0F, width, 6.0F, 4.0F, new CubeDeformation(0.25F)),
+                PartPose.offset(0.0F, 0.0F, 0.0F));
+        PartDefinition forearm = arm.addOrReplaceChild(forearmName,
+                CubeListBuilder.create().texOffs(skinU, skinV + 6).addBox(cubeMinX, 0.0F, -2.0F, width, 6.0F, 4.0F),
+                PartPose.offset(0.0F, 4.0F, 0.0F));
+        arm.addOrReplaceChild(elbowBlendName,
+                CubeListBuilder.create().texOffs(skinU, skinV + 5).addBox(cubeMinX, -1.0F, -2.0F, width, 2.0F, 4.0F, new CubeDeformation(0.01F)),
+                PartPose.offset(0.0F, 4.0F, 0.0F));
+        forearm.addOrReplaceChild(forearmSleeveName,
+                CubeListBuilder.create().texOffs(sleeveU, sleeveV + 6).addBox(cubeMinX, 0.0F, -2.0F, width, 6.0F, 4.0F, new CubeDeformation(0.25F)),
+                PartPose.offset(0.0F, 0.0F, 0.0F));
     }
 
-    private static void addLeg(ModelPartData root, String legName, String lowerLegName, String kneeBlendName,
+    private static void addLeg(PartDefinition root, String legName, String lowerLegName, String kneeBlendName,
                                String pantsName, String lowerPantsName,
                                float originX, int skinU, int skinV, int pantsU, int pantsV) {
-        ModelPartData leg = root.addChild(legName,
-                ModelPartBuilder.create().uv(skinU, skinV).cuboid(-2.0F, 0.0F, -2.0F, 4.0F, 6.0F, 4.0F),
-                ModelTransform.origin(originX, 12.0F, 0.0F));
-        leg.addChild(pantsName,
-                ModelPartBuilder.create().uv(pantsU, pantsV).cuboid(-2.0F, 0.0F, -2.0F, 4.0F, 6.0F, 4.0F, new Dilation(0.25F)),
-                ModelTransform.origin(0.0F, 0.0F, 0.0F));
-        ModelPartData lowerLeg = leg.addChild(lowerLegName,
-                ModelPartBuilder.create().uv(skinU, skinV + 6).cuboid(-2.0F, 0.0F, -2.0F, 4.0F, 6.0F, 4.0F),
-                ModelTransform.origin(0.0F, 6.0F, 0.0F));
-        leg.addChild(kneeBlendName,
-                ModelPartBuilder.create().uv(skinU, skinV + 5).cuboid(-2.0F, -1.0F, -2.0F, 4.0F, 2.0F, 4.0F, new Dilation(0.01F)),
-                ModelTransform.origin(0.0F, 6.0F, 0.0F));
-        lowerLeg.addChild(lowerPantsName,
-                ModelPartBuilder.create().uv(pantsU, pantsV + 6).cuboid(-2.0F, 0.0F, -2.0F, 4.0F, 6.0F, 4.0F, new Dilation(0.25F)),
-                ModelTransform.origin(0.0F, 0.0F, 0.0F));
+        PartDefinition leg = root.addOrReplaceChild(legName,
+                CubeListBuilder.create().texOffs(skinU, skinV).addBox(-2.0F, 0.0F, -2.0F, 4.0F, 6.0F, 4.0F),
+                PartPose.offset(originX, 12.0F, 0.0F));
+        leg.addOrReplaceChild(pantsName,
+                CubeListBuilder.create().texOffs(pantsU, pantsV).addBox(-2.0F, 0.0F, -2.0F, 4.0F, 6.0F, 4.0F, new CubeDeformation(0.25F)),
+                PartPose.offset(0.0F, 0.0F, 0.0F));
+        PartDefinition lowerLeg = leg.addOrReplaceChild(lowerLegName,
+                CubeListBuilder.create().texOffs(skinU, skinV + 6).addBox(-2.0F, 0.0F, -2.0F, 4.0F, 6.0F, 4.0F),
+                PartPose.offset(0.0F, 6.0F, 0.0F));
+        leg.addOrReplaceChild(kneeBlendName,
+                CubeListBuilder.create().texOffs(skinU, skinV + 5).addBox(-2.0F, -1.0F, -2.0F, 4.0F, 2.0F, 4.0F, new CubeDeformation(0.01F)),
+                PartPose.offset(0.0F, 6.0F, 0.0F));
+        lowerLeg.addOrReplaceChild(lowerPantsName,
+                CubeListBuilder.create().texOffs(pantsU, pantsV + 6).addBox(-2.0F, 0.0F, -2.0F, 4.0F, 6.0F, 4.0F, new CubeDeformation(0.25F)),
+                PartPose.offset(0.0F, 0.0F, 0.0F));
     }
 }

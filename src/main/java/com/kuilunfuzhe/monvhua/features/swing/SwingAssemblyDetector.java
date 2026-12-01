@@ -1,16 +1,15 @@
 package com.kuilunfuzhe.monvhua.features.swing;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
 import java.util.ArrayList;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.state.BlockState;
 /** Geometry-based detector: searches chain pairs below the clicked beam without scanning walls/ground. */
 public final class SwingAssemblyDetector {
  private SwingAssemblyDetector() {}
- public static Result detect(ServerWorld world, BlockPos pivot) {
+ public static Result detect(ServerLevel world, BlockPos pivot) {
   return detect(world, pivot, new SwingDiagnostics());
  }
- public static Result detect(ServerWorld world, BlockPos pivot, SwingDiagnostics trace) {
+ public static Result detect(ServerLevel world, BlockPos pivot, SwingDiagnostics trace) {
   trace.log("DETECT_BEGIN " + SwingDiagnostics.describe(world,pivot));
   for (boolean zAxis : new boolean[]{false,true}) for (int left=-5; left<=4; left++) for (int width=2; width<=7; width++) {
    int right = left + width - 1;
@@ -46,7 +45,7 @@ public final class SwingAssemblyDetector {
     for (int perp : new int[]{-1, 1}) {
       ArrayList<SwingBlock> candidate = new ArrayList<>();
       for (int a=left; a<=right; a++) {
-        BlockPos bp = zAxis ? pivot.add(perp, backY, a) : pivot.add(a, backY, perp);
+        BlockPos bp = zAxis ? pivot.offset(perp, backY, a) : pivot.offset(a, backY, perp);
         BlockState bs = world.getBlockState(bp);
         if (!SwingBlockRoles.backrest(bs) || SwingBlockRoles.seat(bs) || world.getBlockEntity(bp)!=null) { candidate.clear(); break; }
         candidate.add(new SwingBlock(localBack(a, backY, zAxis, perp), bs));
@@ -64,8 +63,8 @@ public final class SwingAssemblyDetector {
   return null;
  }
  private static boolean isChain(BlockState s){return SwingBlockRoles.rope(s);}
- private static boolean isSolid(ServerWorld w, BlockPos p){return SwingBlockRoles.seat(w.getBlockState(p))&&w.getBlockEntity(p)==null;}
- private static BlockPos offset(BlockPos p,int axis,int y,boolean z){return z?p.add(0,y,axis):p.add(axis,y,0);}
+ private static boolean isSolid(ServerLevel w, BlockPos p){return SwingBlockRoles.seat(w.getBlockState(p))&&w.getBlockEntity(p)==null;}
+ private static BlockPos offset(BlockPos p,int axis,int y,boolean z){return z?p.offset(0,y,axis):p.offset(axis,y,0);}
  private static BlockPos local(int axis,int y,boolean z){return z?new BlockPos(0,y,axis):new BlockPos(axis,y,0);}
  private static BlockPos localBack(int axis,int y,boolean z,int perp){return z?new BlockPos(perp,y,axis):new BlockPos(axis,y,perp);}
  public record Result(SwingStructure structure, BlockPos pivot, boolean zAxis) {}

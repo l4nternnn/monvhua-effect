@@ -1,21 +1,21 @@
 package com.kuilunfuzhe.monvhua.network.openback;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.codec.PacketCodecs;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 客户端 -> 服务端：携带实体请求。
  * 客户端发送目标实体 ID，请求将该实体背起/携带。
  */
-public record CarryEntityPayload(int entityId) implements CustomPayload {
-    public static final CustomPayload.Id<CarryEntityPayload> ID =
-            new CustomPayload.Id<>(Identifier.of("monvhua", "carry_entity"));
-    public static final PacketCodec<RegistryByteBuf, CarryEntityPayload> CODEC =
-            PacketCodec.tuple(PacketCodecs.INTEGER, CarryEntityPayload::entityId, CarryEntityPayload::new);
+public record CarryEntityPayload(int entityId) implements CustomPacketPayload {
+    public static final CustomPacketPayload.Type<CarryEntityPayload> ID =
+            new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "carry_entity"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, CarryEntityPayload> CODEC =
+            StreamCodec.composite(ByteBufCodecs.INT, CarryEntityPayload::entityId, CarryEntityPayload::new);
 
 
     private static boolean registered = false;
@@ -32,7 +32,7 @@ public record CarryEntityPayload(int entityId) implements CustomPayload {
     }
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 }

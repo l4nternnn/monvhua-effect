@@ -1,14 +1,14 @@
 package com.kuilunfuzhe.monvhua.features.portal.client;
 
-import net.minecraft.client.gl.Framebuffer;
+import com.mojang.blaze3d.pipeline.RenderTarget;
 
 public final class PortalFramebufferOverride {
-    private static final ThreadLocal<Framebuffer> OVERRIDE = new ThreadLocal<>();
+    private static final ThreadLocal<RenderTarget> OVERRIDE = new ThreadLocal<>();
 
     private PortalFramebufferOverride() {
     }
 
-    public static void set(Framebuffer framebuffer) {
+    public static void set(RenderTarget framebuffer) {
         OVERRIDE.set(framebuffer);
     }
 
@@ -16,7 +16,7 @@ public final class PortalFramebufferOverride {
         OVERRIDE.remove();
     }
 
-    public static Framebuffer get() {
+    public static RenderTarget get() {
         return OVERRIDE.get();
     }
 }

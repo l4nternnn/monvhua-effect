@@ -8,7 +8,7 @@ import net.caffeinemc.mods.sodium.client.render.chunk.compile.ChunkBuildContext;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkJobTyped;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.executor.ChunkJobResult;
 import net.caffeinemc.mods.sodium.client.render.chunk.compile.tasks.ChunkBuilderTask;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -32,7 +32,7 @@ public abstract class SodiumChunkJobRemoteContextMixin {
         }
         BlockPos sourcePos = PortalRemoteRenderContext.getRemoteSourcePos();
         if (sourcePos != null) {
-            monvhua$remoteSourcePos = sourcePos.toImmutable();
+            monvhua$remoteSourcePos = sourcePos.immutable();
         }
     }
 

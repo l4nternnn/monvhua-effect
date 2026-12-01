@@ -1,10 +1,10 @@
 package com.kuilunfuzhe.monvhua.features.gravity;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.text.Text;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 
 public class GravityDebugScreen extends Screen {
     private static final int PANEL_WIDTH = 260;
@@ -15,7 +15,7 @@ public class GravityDebugScreen extends Screen {
     private int panelY;
 
     public GravityDebugScreen() {
-        super(Text.literal("重力调试棒"));
+        super(Component.literal("重力调试棒"));
     }
 
     @Override
@@ -28,29 +28,29 @@ public class GravityDebugScreen extends Screen {
         addModeButton(x, y, GravityDebugClient.ToolMode.NORMAL);
         addModeButton(x, y + 24, GravityDebugClient.ToolMode.IRREGULAR);
         addModeButton(x, y + 48, GravityDebugClient.ToolMode.SELECTION);
-        addDrawableChild(ButtonWidget.builder(Text.literal("关闭"), button -> close())
-                .dimensions(x, y + 76, PANEL_WIDTH - 32, BUTTON_HEIGHT).build());
+        addRenderableWidget(Button.builder(Component.literal("关闭"), button -> onClose())
+                .bounds(x, y + 76, PANEL_WIDTH - 32, BUTTON_HEIGHT).build());
     }
 
     private void addModeButton(int x, int y, GravityDebugClient.ToolMode mode) {
-        addDrawableChild(ButtonWidget.builder(Text.literal(mode.displayName() + "配置"), button -> {
-            MinecraftClient client = MinecraftClient.getInstance();
+        addRenderableWidget(Button.builder(Component.literal(mode.displayName() + "配置"), button -> {
+            Minecraft client = Minecraft.getInstance();
             GravityDebugClient.setMode(mode);
             client.setScreen(new GravityDebugModeScreen(mode));
-        }).dimensions(x, y, PANEL_WIDTH - 32, BUTTON_HEIGHT).build());
+        }).bounds(x, y, PANEL_WIDTH - 32, BUTTON_HEIGHT).build());
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
         context.fill(0, 0, width, height, 0x88000000);
         context.fill(panelX, panelY, panelX + PANEL_WIDTH, panelY + PANEL_HEIGHT, 0xE0202024);
-        context.drawBorder(panelX, panelY, PANEL_WIDTH, PANEL_HEIGHT, 0xFFE6D65A);
-        context.drawCenteredTextWithShadow(textRenderer, "重力调试棒", panelX + PANEL_WIDTH / 2, panelY + 10, 0xFFFFF4A0);
+        context.renderOutline(panelX, panelY, PANEL_WIDTH, PANEL_HEIGHT, 0xFFE6D65A);
+        context.drawCenteredString(font, "重力调试棒", panelX + PANEL_WIDTH / 2, panelY + 10, 0xFFFFF4A0);
         super.render(context, mouseX, mouseY, delta);
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 }

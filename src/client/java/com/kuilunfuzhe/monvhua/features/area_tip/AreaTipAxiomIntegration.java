@@ -16,10 +16,9 @@ import imgui.moulberry92.type.ImInt;
 import imgui.moulberry92.type.ImString;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.BlockPos;
-
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import java.lang.reflect.Method;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -104,9 +103,9 @@ public final class AreaTipAxiomIntegration {
         @Override
         public boolean callDelete() {
             if (!deleteMode) {
-                MinecraftClient client = MinecraftClient.getInstance();
+                Minecraft client = Minecraft.getInstance();
                 if (client.player != null) {
-                    client.player.sendMessage(Text.literal("§e先启用删除文字区域模式"), true);
+                    client.player.displayClientMessage(Component.literal("§e先启用删除文字区域模式"), true);
                 }
                 return true;
             }
@@ -269,11 +268,11 @@ public final class AreaTipAxiomIntegration {
         }
 
         private boolean placeCurrentAxiomSelection() {
-            MinecraftClient client = MinecraftClient.getInstance();
+            Minecraft client = Minecraft.getInstance();
             SelectionSummary selection = currentSelectionSummary();
             if (selection == null || selection.isEmpty()) {
                 if (client.player != null) {
-                    client.player.sendMessage(Text.literal("\u00a7cNo Axiom selection"), true);
+                    client.player.displayClientMessage(Component.literal("\u00a7cNo Axiom selection"), true);
                 }
                 return false;
             }
@@ -288,10 +287,10 @@ public final class AreaTipAxiomIntegration {
         }
 
         private boolean placeSelection(SelectionBlocks selection) {
-            MinecraftClient client = MinecraftClient.getInstance();
+            Minecraft client = Minecraft.getInstance();
             if (selection == null || selection.isEmpty()) {
                 if (client.player != null) {
-                    client.player.sendMessage(Text.literal("\u00a7cNo Axiom selection"), true);
+                    client.player.displayClientMessage(Component.literal("\u00a7cNo Axiom selection"), true);
                 }
                 return false;
             }
@@ -318,10 +317,10 @@ public final class AreaTipAxiomIntegration {
         }
 
         private boolean handleDeleteSelection(SelectionBlocks selection) {
-            MinecraftClient client = MinecraftClient.getInstance();
+            Minecraft client = Minecraft.getInstance();
             if (selection == null || selection.blocks().isEmpty()) {
                 if (client.player != null) {
-                    client.player.sendMessage(Text.literal("\u00a7cNo Axiom selection"), true);
+                    client.player.displayClientMessage(Component.literal("\u00a7cNo Axiom selection"), true);
                 }
                 Selection.clearSelectionNoHistory();
                 setDeleteMode(false);
@@ -344,7 +343,7 @@ public final class AreaTipAxiomIntegration {
             if (filtered.isEmpty()) {
                 Selection.clearSelectionNoHistory();
                 if (client.player != null) {
-                    client.player.sendMessage(Text.literal("§e当前没有可删除的文字区域"), true);
+                    client.player.displayClientMessage(Component.literal("§e当前没有可删除的文字区域"), true);
                 }
                 setDeleteMode(false);
                 return true;
@@ -443,8 +442,8 @@ public final class AreaTipAxiomIntegration {
         }
     }
 
-    private static void tickDeleteMode(MinecraftClient client) {
-        if (!deleteMode || client == null || client.player == null || client.world == null) {
+    private static void tickDeleteMode(Minecraft client) {
+        if (!deleteMode || client == null || client.player == null || client.level == null) {
             return;
         }
         AreaTipConfig config = AreaTipConfig.getInstance();
@@ -485,9 +484,9 @@ public final class AreaTipAxiomIntegration {
         }
         deleteMode = enabled;
         clearDeleteSelectionCache();
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client.player != null) {
-            client.player.sendMessage(Text.literal(enabled ? "§e当前为删除文字区域模式" : "§7已退出删除文字区域模式"), true);
+            client.player.displayClientMessage(Component.literal(enabled ? "§e当前为删除文字区域模式" : "§7已退出删除文字区域模式"), true);
         }
         if (enabled) {
             AreaTipClient.requestSync();
@@ -501,7 +500,7 @@ public final class AreaTipAxiomIntegration {
         if (!deleteMode) {
             return false;
         }
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client.player == null) {
             setDeleteMode(false);
             return true;
@@ -513,14 +512,14 @@ public final class AreaTipAxiomIntegration {
 
         SelectionBlocks selection = currentSelection();
         if (selection == null || selection.blocks().isEmpty()) {
-            client.player.sendMessage(Text.literal("§cNo Axiom selection"), true);
+            client.player.displayClientMessage(Component.literal("§cNo Axiom selection"), true);
             Selection.clearSelectionNoHistory();
             setDeleteMode(false);
             return true;
         }
         List<BlockPos> filtered = filterDeleteSelection(group.uuid(), selection);
         if (filtered.isEmpty()) {
-            client.player.sendMessage(Text.literal("§e当前没有可删除的文字区域"), true);
+            client.player.displayClientMessage(Component.literal("§e当前没有可删除的文字区域"), true);
             Selection.clearSelectionNoHistory();
             setDeleteMode(false);
             return true;
@@ -554,24 +553,24 @@ public final class AreaTipAxiomIntegration {
         lastDeleteSelectionChangedAt = 0L;
     }
 
-    private static boolean queueLargePlacementSelection(MinecraftClient client, SelectionSummary selection) {
+    private static boolean queueLargePlacementSelection(Minecraft client, SelectionSummary selection) {
         if (!PENDING_PLACEMENT_CHUNKS.isEmpty()) {
             if (client.player != null) {
-                client.player.sendMessage(Text.literal("\u00a7eAxiom text area placement is still sending"), true);
+                client.player.displayClientMessage(Component.literal("\u00a7eAxiom text area placement is still sending"), true);
             }
             return true;
         }
         AreaTipConfig.GroupConfig group = AreaTipClient.currentGroup();
         if (group == null) {
             if (client.player != null) {
-                client.player.sendMessage(Text.literal("\u00a7cNo area tip group configured"), true);
+                client.player.displayClientMessage(Component.literal("\u00a7cNo area tip group configured"), true);
             }
             return false;
         }
         List<List<BlockPos>> chunks = readSelectionChunks(AreaTipAxiomTool.MAX_SELECTION_BLOCKS);
         if (chunks.isEmpty()) {
             if (client.player != null) {
-                client.player.sendMessage(Text.literal("\u00a7cNo Axiom selection"), true);
+                client.player.displayClientMessage(Component.literal("\u00a7cNo Axiom selection"), true);
             }
             return false;
         }
@@ -594,13 +593,13 @@ public final class AreaTipAxiomIntegration {
         pendingPlacementSentChunks = 0;
         pendingPlacementTotalBlocks = selection.totalBlocks();
         if (client.player != null) {
-            client.player.sendMessage(Text.literal("\u00a7eQueued " + pendingPlacementTotalBlocks
+            client.player.displayClientMessage(Component.literal("\u00a7eQueued " + pendingPlacementTotalBlocks
                     + " Axiom selected block(s) in " + totalChunks + " text area chunk(s)"), true);
         }
         return true;
     }
 
-    private static void tickPendingPlacement(MinecraftClient client) {
+    private static void tickPendingPlacement(Minecraft client) {
         if (client == null || client.player == null || PENDING_PLACEMENT_CHUNKS.isEmpty()) {
             return;
         }
@@ -614,7 +613,7 @@ public final class AreaTipAxiomIntegration {
             }
         }
         if (PENDING_PLACEMENT_CHUNKS.isEmpty()) {
-            client.player.sendMessage(Text.literal("\u00a7aSent " + pendingPlacementTotalBlocks
+            client.player.displayClientMessage(Component.literal("\u00a7aSent " + pendingPlacementTotalBlocks
                     + " Axiom selected block(s) in " + pendingPlacementSentChunks + "/"
                     + pendingPlacementTotalChunks + " chunk(s)"), true);
             pendingPlacementTotalChunks = 0;
@@ -744,8 +743,8 @@ public final class AreaTipAxiomIntegration {
                 return null;
             }
             int totalBlocks = ((Number) bufferClass.getMethod("size").invoke(buffer)).intValue();
-            BlockPos min = ((BlockPos) bufferClass.getMethod("min").invoke(buffer)).toImmutable();
-            BlockPos max = ((BlockPos) bufferClass.getMethod("max").invoke(buffer)).toImmutable();
+            BlockPos min = ((BlockPos) bufferClass.getMethod("min").invoke(buffer)).immutable();
+            BlockPos max = ((BlockPos) bufferClass.getMethod("max").invoke(buffer)).immutable();
             return new SelectionSummary(min, max, totalBlocks);
         } catch (ReflectiveOperationException | LinkageError ignored) {
             return null;
@@ -762,8 +761,8 @@ public final class AreaTipAxiomIntegration {
                 return null;
             }
             int totalBlocks = ((Number) bufferClass.getMethod("size").invoke(buffer)).intValue();
-            BlockPos min = ((BlockPos) bufferClass.getMethod("min").invoke(buffer)).toImmutable();
-            BlockPos max = ((BlockPos) bufferClass.getMethod("max").invoke(buffer)).toImmutable();
+            BlockPos min = ((BlockPos) bufferClass.getMethod("min").invoke(buffer)).immutable();
+            BlockPos max = ((BlockPos) bufferClass.getMethod("max").invoke(buffer)).immutable();
             List<BlockPos> blocks = new ArrayList<>(Math.min(totalBlocks, AreaTipAxiomTool.MAX_SELECTION_BLOCKS));
             TriIntConsumer consumer = (x, y, z) -> {
                 if (blocks.size() < AreaTipAxiomTool.MAX_SELECTION_BLOCKS) {
@@ -787,8 +786,8 @@ public final class AreaTipAxiomIntegration {
                 return null;
             }
             int totalBlocks = ((Number) bufferClass.getMethod("size").invoke(buffer)).intValue();
-            BlockPos min = ((BlockPos) bufferClass.getMethod("min").invoke(buffer)).toImmutable();
-            BlockPos max = ((BlockPos) bufferClass.getMethod("max").invoke(buffer)).toImmutable();
+            BlockPos min = ((BlockPos) bufferClass.getMethod("min").invoke(buffer)).immutable();
+            BlockPos max = ((BlockPos) bufferClass.getMethod("max").invoke(buffer)).immutable();
             SelectionBlocks summary = new SelectionBlocks(min, max, List.of(), totalBlocks);
             if (summary.isFullCuboid()) {
                 return summary;
@@ -826,8 +825,8 @@ public final class AreaTipAxiomIntegration {
                     Math.max(min.getY(), max.getY()),
                     Math.max(min.getZ(), max.getZ())
             );
-            min = fixedMin.toImmutable();
-            max = fixedMax.toImmutable();
+            min = fixedMin.immutable();
+            max = fixedMax.immutable();
         }
 
         private int sizeX() {
@@ -888,8 +887,8 @@ public final class AreaTipAxiomIntegration {
                     Math.max(min.getY(), max.getY()),
                     Math.max(min.getZ(), max.getZ())
             );
-            min = fixedMin.toImmutable();
-            max = fixedMax.toImmutable();
+            min = fixedMin.immutable();
+            max = fixedMax.immutable();
             blocks = sanitizeBlocks(blocks);
         }
 
@@ -943,7 +942,7 @@ public final class AreaTipAxiomIntegration {
                 if (block == null) {
                     continue;
                 }
-                BlockPos immutable = block.toImmutable();
+                BlockPos immutable = block.immutable();
                 if (seen.add(immutable)) {
                     sanitized.add(immutable);
                 }

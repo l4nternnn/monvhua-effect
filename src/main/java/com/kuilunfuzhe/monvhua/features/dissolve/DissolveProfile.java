@@ -1,6 +1,6 @@
 package com.kuilunfuzhe.monvhua.features.dissolve;
 
-import net.minecraft.network.RegistryByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 
 public record DissolveProfile(
         int durationTicks,
@@ -89,7 +89,7 @@ public record DissolveProfile(
         pixelParticleRandomSpeed = clamp(pixelParticleRandomSpeed, 0.0D, 1.0D);
     }
 
-    public static DissolveProfile read(RegistryByteBuf buf) {
+    public static DissolveProfile read(RegistryFriendlyByteBuf buf) {
         return new DissolveProfile(
                 buf.readVarInt(),
                 buf.readFloat(),
@@ -122,7 +122,7 @@ public record DissolveProfile(
         );
     }
 
-    public void write(RegistryByteBuf buf) {
+    public void write(RegistryFriendlyByteBuf buf) {
         buf.writeVarInt(durationTicks);
         buf.writeFloat(edgeBand);
         buf.writeFloat(noiseStrength);

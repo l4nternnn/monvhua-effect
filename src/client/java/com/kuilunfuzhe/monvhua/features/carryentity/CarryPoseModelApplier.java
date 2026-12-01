@@ -1,12 +1,12 @@
 package com.kuilunfuzhe.monvhua.features.carryentity;
 
 import com.kuilunfuzhe.monvhua.features.gravity.GravityExtractPoseClientState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.model.ModelPart;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.renderer.entity.state.PlayerRenderState;
+import net.minecraft.world.entity.Entity;
 
 /**
  * Applies Monvhua carry poses to the current player model instance.
@@ -16,21 +16,21 @@ import net.minecraft.entity.Entity;
  * </p>
  */
 public final class CarryPoseModelApplier {
-	private static PlayerEntityModel currentRenderModel;
-	private static PlayerEntityRenderState currentRenderState;
+	private static PlayerModel currentRenderModel;
+	private static PlayerRenderState currentRenderState;
 	private static int currentRenderDepth;
 	private static int suppressedPartPoseDepth;
 
 	private CarryPoseModelApplier() {
 	}
 
-	public static void beginRenderContext(PlayerEntityModel model, PlayerEntityRenderState state) {
+	public static void beginRenderContext(PlayerModel model, PlayerRenderState state) {
 		currentRenderModel = model;
 		currentRenderState = state;
 		currentRenderDepth++;
 	}
 
-	public static void endRenderContext(PlayerEntityModel model, PlayerEntityRenderState state) {
+	public static void endRenderContext(PlayerModel model, PlayerRenderState state) {
 		if (currentRenderDepth > 0) {
 			currentRenderDepth--;
 		}
@@ -59,8 +59,8 @@ public final class CarryPoseModelApplier {
 		if (isPartPoseSuppressed()) {
 			return;
 		}
-		PlayerEntityModel model = currentRenderModel;
-		PlayerEntityRenderState state = currentRenderState;
+		PlayerModel model = currentRenderModel;
+		PlayerRenderState state = currentRenderState;
 		if (model == null || state == null) {
 			return;
 		}
@@ -97,39 +97,39 @@ public final class CarryPoseModelApplier {
 		if (part == null) {
 			return;
 		}
-		part.pitch = CarryPoseTuning.CARRIER_RIGHT_ARM_PITCH;
-		part.yaw = CarryPoseTuning.CARRIER_RIGHT_ARM_YAW;
-		part.roll = CarryPoseTuning.CARRIER_RIGHT_ARM_ROLL;
+		part.xRot = CarryPoseTuning.CARRIER_RIGHT_ARM_PITCH;
+		part.yRot = CarryPoseTuning.CARRIER_RIGHT_ARM_YAW;
+		part.zRot = CarryPoseTuning.CARRIER_RIGHT_ARM_ROLL;
 	}
 
 	public static void applyCarrierLeftArmPose(ModelPart part) {
 		if (part == null) {
 			return;
 		}
-		part.pitch = CarryPoseTuning.CARRIER_LEFT_ARM_PITCH;
-		part.yaw = CarryPoseTuning.CARRIER_LEFT_ARM_YAW;
-		part.roll = CarryPoseTuning.CARRIER_LEFT_ARM_ROLL;
+		part.xRot = CarryPoseTuning.CARRIER_LEFT_ARM_PITCH;
+		part.yRot = CarryPoseTuning.CARRIER_LEFT_ARM_YAW;
+		part.zRot = CarryPoseTuning.CARRIER_LEFT_ARM_ROLL;
 	}
 
-	public static void applyCarrierRightArmPoseToMatrix(MatrixStack matrices) {
+	public static void applyCarrierRightArmPoseToMatrix(PoseStack matrices) {
 		if (matrices != null) {
-			matrices.multiply(new org.joml.Quaternionf()
+			matrices.mulPose(new org.joml.Quaternionf()
 					.rotateZ(CarryPoseTuning.CARRIER_RIGHT_ARM_ROLL)
 					.rotateY(CarryPoseTuning.CARRIER_RIGHT_ARM_YAW)
 					.rotateX(CarryPoseTuning.CARRIER_RIGHT_ARM_PITCH));
 		}
 	}
 
-	public static void applyCarrierLeftArmPoseToMatrix(MatrixStack matrices) {
+	public static void applyCarrierLeftArmPoseToMatrix(PoseStack matrices) {
 		if (matrices != null) {
-			matrices.multiply(new org.joml.Quaternionf()
+			matrices.mulPose(new org.joml.Quaternionf()
 					.rotateZ(CarryPoseTuning.CARRIER_LEFT_ARM_ROLL)
 					.rotateY(CarryPoseTuning.CARRIER_LEFT_ARM_YAW)
 					.rotateX(CarryPoseTuning.CARRIER_LEFT_ARM_PITCH));
 		}
 	}
 
-	public static void apply(PlayerEntityModel model, PlayerEntityRenderState state) {
+	public static void apply(PlayerModel model, PlayerRenderState state) {
 		if (CarryPoseClientState.isAnyCarrier(state.id)) {
 			applyCarrierPose(model);
 		} else if (CarryPoseClientState.isCarried(state.id)) {
@@ -140,7 +140,7 @@ public final class CarryPoseModelApplier {
 		//}
 	}
 
-	public static void applyGravityExtractPose(PlayerEntityModel model) {
+	public static void applyGravityExtractPose(PlayerModel model) {
 		applyGravityExtractRightArmPose(model.rightArm);
 	}
 
@@ -148,29 +148,29 @@ public final class CarryPoseModelApplier {
 		if (part == null) {
 			return;
 		}
-		part.pitch = (float) Math.toRadians(-165.0D);
-		part.yaw = (float) Math.toRadians(8.0D);
-		part.roll = (float) Math.toRadians(8.0D);
+		part.xRot = (float) Math.toRadians(-165.0D);
+		part.yRot = (float) Math.toRadians(8.0D);
+		part.zRot = (float) Math.toRadians(8.0D);
 	}
 
-	private static void applyGravityExtractPartPose(PlayerEntityModel model, ModelPart part) {
+	private static void applyGravityExtractPartPose(PlayerModel model, ModelPart part) {
 		if (part == model.rightArm) {
 			applyGravityExtractRightArmPose(part);
 			return;
 		}
 	}
 
-	private static void applyCarrierPose(PlayerEntityModel model) {
-		model.body.pitch = CarryPoseTuning.CARRIER_BODY_PITCH;
+	private static void applyCarrierPose(PlayerModel model) {
+		model.body.xRot = CarryPoseTuning.CARRIER_BODY_PITCH;
 		applyCarrierRightArmPose(model.rightArm);
 		applyCarrierRightArmPose(model.rightSleeve);
 		applyCarrierLeftArmPose(model.leftArm);
 		applyCarrierLeftArmPose(model.leftSleeve);
 	}
 
-	private static void applyCarrierPartPose(PlayerEntityModel model, ModelPart part) {
+	private static void applyCarrierPartPose(PlayerModel model, ModelPart part) {
 		if (part == model.body) {
-			model.body.pitch = CarryPoseTuning.CARRIER_BODY_PITCH;
+			model.body.xRot = CarryPoseTuning.CARRIER_BODY_PITCH;
 			return;
 		}
 		if (part == model.rightArm || part == model.rightSleeve) {
@@ -182,79 +182,79 @@ public final class CarryPoseModelApplier {
 		}
 	}
 
-	private static void applyCarriedPose(PlayerEntityModel model, int entityId) {
+	private static void applyCarriedPose(PlayerModel model, int entityId) {
 		// 身体
 		if (CarryPoseClientState.isDragCarried(entityId)) {
 			applyCarriedDragPose(model, entityId);
 			return;
 		}
-		model.body.pitch = CarryPoseTuning.BODY_PITCH + CarryPoseTuning.CUSTOM_BODY_PITCH;
-		model.body.yaw = CarryPoseTuning.BODY_YAW + CarryPoseTuning.CUSTOM_BODY_YAW;
-		model.body.roll = CarryPoseTuning.BODY_ROLL + CarryPoseTuning.CUSTOM_BODY_ROLL;
+		model.body.xRot = CarryPoseTuning.BODY_PITCH + CarryPoseTuning.CUSTOM_BODY_PITCH;
+		model.body.yRot = CarryPoseTuning.BODY_YAW + CarryPoseTuning.CUSTOM_BODY_YAW;
+		model.body.zRot = CarryPoseTuning.BODY_ROLL + CarryPoseTuning.CUSTOM_BODY_ROLL;
 
 		// 手臂（环颈）
-		model.rightArm.pitch = CarryPoseTuning.RIGHT_ARM_PITCH + CarryPoseTuning.CUSTOM_RIGHT_ARM_PITCH;
-		model.rightArm.yaw = CarryPoseTuning.RIGHT_ARM_YAW + CarryPoseTuning.CUSTOM_RIGHT_ARM_YAW;
-		model.rightArm.roll = CarryPoseTuning.RIGHT_ARM_ROLL + CarryPoseTuning.CUSTOM_RIGHT_ARM_ROLL;
-		model.leftArm.pitch = CarryPoseTuning.LEFT_ARM_PITCH + CarryPoseTuning.CUSTOM_LEFT_ARM_PITCH;
-		model.leftArm.yaw = CarryPoseTuning.LEFT_ARM_YAW + CarryPoseTuning.CUSTOM_LEFT_ARM_YAW;
-		model.leftArm.roll = CarryPoseTuning.LEFT_ARM_ROLL + CarryPoseTuning.CUSTOM_LEFT_ARM_ROLL;
+		model.rightArm.xRot = CarryPoseTuning.RIGHT_ARM_PITCH + CarryPoseTuning.CUSTOM_RIGHT_ARM_PITCH;
+		model.rightArm.yRot = CarryPoseTuning.RIGHT_ARM_YAW + CarryPoseTuning.CUSTOM_RIGHT_ARM_YAW;
+		model.rightArm.zRot = CarryPoseTuning.RIGHT_ARM_ROLL + CarryPoseTuning.CUSTOM_RIGHT_ARM_ROLL;
+		model.leftArm.xRot = CarryPoseTuning.LEFT_ARM_PITCH + CarryPoseTuning.CUSTOM_LEFT_ARM_PITCH;
+		model.leftArm.yRot = CarryPoseTuning.LEFT_ARM_YAW + CarryPoseTuning.CUSTOM_LEFT_ARM_YAW;
+		model.leftArm.zRot = CarryPoseTuning.LEFT_ARM_ROLL + CarryPoseTuning.CUSTOM_LEFT_ARM_ROLL;
 
 		// 双腿（弯曲自然下垂）
-		model.rightLeg.pitch = CarryPoseTuning.RIGHT_LEG_PITCH + CarryPoseTuning.CUSTOM_RIGHT_LEG_PITCH;
-		model.rightLeg.yaw = CarryPoseTuning.RIGHT_LEG_YAW + CarryPoseTuning.CUSTOM_RIGHT_LEG_YAW;
-		model.rightLeg.roll = CarryPoseTuning.RIGHT_LEG_ROLL + CarryPoseTuning.CUSTOM_RIGHT_LEG_ROLL;
-		model.leftLeg.pitch = CarryPoseTuning.LEFT_LEG_PITCH + CarryPoseTuning.CUSTOM_LEFT_LEG_PITCH;
-		model.leftLeg.yaw = CarryPoseTuning.LEFT_LEG_YAW + CarryPoseTuning.CUSTOM_LEFT_LEG_YAW;
-		model.leftLeg.roll = CarryPoseTuning.LEFT_LEG_ROLL + CarryPoseTuning.CUSTOM_LEFT_LEG_ROLL;
+		model.rightLeg.xRot = CarryPoseTuning.RIGHT_LEG_PITCH + CarryPoseTuning.CUSTOM_RIGHT_LEG_PITCH;
+		model.rightLeg.yRot = CarryPoseTuning.RIGHT_LEG_YAW + CarryPoseTuning.CUSTOM_RIGHT_LEG_YAW;
+		model.rightLeg.zRot = CarryPoseTuning.RIGHT_LEG_ROLL + CarryPoseTuning.CUSTOM_RIGHT_LEG_ROLL;
+		model.leftLeg.xRot = CarryPoseTuning.LEFT_LEG_PITCH + CarryPoseTuning.CUSTOM_LEFT_LEG_PITCH;
+		model.leftLeg.yRot = CarryPoseTuning.LEFT_LEG_YAW + CarryPoseTuning.CUSTOM_LEFT_LEG_YAW;
+		model.leftLeg.zRot = CarryPoseTuning.LEFT_LEG_ROLL + CarryPoseTuning.CUSTOM_LEFT_LEG_ROLL;
 
 		// 头部（后仰，可配合颈部环抱效果）
-		model.head.pitch = CarryPoseTuning.HEAD_PITCH + CarryPoseTuning.CUSTOM_HEAD_PITCH;
-		model.head.yaw = CarryPoseTuning.HEAD_YAW + CarryPoseTuning.CUSTOM_HEAD_YAW;
-		model.head.roll = CarryPoseTuning.HEAD_ROLL + CarryPoseTuning.CUSTOM_HEAD_ROLL;
+		model.head.xRot = CarryPoseTuning.HEAD_PITCH + CarryPoseTuning.CUSTOM_HEAD_PITCH;
+		model.head.yRot = CarryPoseTuning.HEAD_YAW + CarryPoseTuning.CUSTOM_HEAD_YAW;
+		model.head.zRot = CarryPoseTuning.HEAD_ROLL + CarryPoseTuning.CUSTOM_HEAD_ROLL;
 		updateCarriedHeadViewRotation(entityId);
 		if (CarriedPlayerViewState.shouldApplyHeadViewRotation(entityId)) {
-			model.head.pitch = CarriedPlayerViewState.getHeadPitchRadians();
-			model.head.yaw = CarriedPlayerViewState.getHeadYawRadians();
+			model.head.xRot = CarriedPlayerViewState.getHeadPitchRadians();
+			model.head.yRot = CarriedPlayerViewState.getHeadYawRadians();
 		}
 	}
 
-	private static void applyCarriedDragPose(PlayerEntityModel model, int entityId) {
-		model.body.pitch = CarryPoseTuning.DRAG_BODY_PITCH;
-		model.body.yaw = CarryPoseTuning.DRAG_BODY_YAW;
-		model.body.roll = CarryPoseTuning.DRAG_BODY_ROLL;
+	private static void applyCarriedDragPose(PlayerModel model, int entityId) {
+		model.body.xRot = CarryPoseTuning.DRAG_BODY_PITCH;
+		model.body.yRot = CarryPoseTuning.DRAG_BODY_YAW;
+		model.body.zRot = CarryPoseTuning.DRAG_BODY_ROLL;
 
-		model.rightArm.pitch = CarryPoseTuning.DRAG_RIGHT_ARM_PITCH;
-		model.rightArm.yaw = CarryPoseTuning.DRAG_RIGHT_ARM_YAW;
-		model.rightArm.roll = CarryPoseTuning.DRAG_RIGHT_ARM_ROLL;
-		model.leftArm.pitch = CarryPoseTuning.DRAG_LEFT_ARM_PITCH;
-		model.leftArm.yaw = CarryPoseTuning.DRAG_LEFT_ARM_YAW;
-		model.leftArm.roll = CarryPoseTuning.DRAG_LEFT_ARM_ROLL;
+		model.rightArm.xRot = CarryPoseTuning.DRAG_RIGHT_ARM_PITCH;
+		model.rightArm.yRot = CarryPoseTuning.DRAG_RIGHT_ARM_YAW;
+		model.rightArm.zRot = CarryPoseTuning.DRAG_RIGHT_ARM_ROLL;
+		model.leftArm.xRot = CarryPoseTuning.DRAG_LEFT_ARM_PITCH;
+		model.leftArm.yRot = CarryPoseTuning.DRAG_LEFT_ARM_YAW;
+		model.leftArm.zRot = CarryPoseTuning.DRAG_LEFT_ARM_ROLL;
 
-		model.rightLeg.pitch = CarryPoseTuning.DRAG_RIGHT_LEG_PITCH;
-		model.rightLeg.yaw = CarryPoseTuning.DRAG_RIGHT_LEG_YAW;
-		model.rightLeg.roll = CarryPoseTuning.DRAG_RIGHT_LEG_ROLL;
-		model.leftLeg.pitch = CarryPoseTuning.DRAG_LEFT_LEG_PITCH;
-		model.leftLeg.yaw = CarryPoseTuning.DRAG_LEFT_LEG_YAW;
-		model.leftLeg.roll = CarryPoseTuning.DRAG_LEFT_LEG_ROLL;
+		model.rightLeg.xRot = CarryPoseTuning.DRAG_RIGHT_LEG_PITCH;
+		model.rightLeg.yRot = CarryPoseTuning.DRAG_RIGHT_LEG_YAW;
+		model.rightLeg.zRot = CarryPoseTuning.DRAG_RIGHT_LEG_ROLL;
+		model.leftLeg.xRot = CarryPoseTuning.DRAG_LEFT_LEG_PITCH;
+		model.leftLeg.yRot = CarryPoseTuning.DRAG_LEFT_LEG_YAW;
+		model.leftLeg.zRot = CarryPoseTuning.DRAG_LEFT_LEG_ROLL;
 
-		model.head.pitch = CarryPoseTuning.DRAG_HEAD_PITCH;
-		model.head.yaw = CarryPoseTuning.DRAG_HEAD_YAW;
-		model.head.roll = CarryPoseTuning.DRAG_HEAD_ROLL;
+		model.head.xRot = CarryPoseTuning.DRAG_HEAD_PITCH;
+		model.head.yRot = CarryPoseTuning.DRAG_HEAD_YAW;
+		model.head.zRot = CarryPoseTuning.DRAG_HEAD_ROLL;
 		updateCarriedHeadViewRotation(entityId);
 		if (CarriedPlayerViewState.shouldApplyHeadViewRotation(entityId)) {
-			model.head.pitch = CarriedPlayerViewState.getHeadPitchRadians();
-			model.head.yaw = CarriedPlayerViewState.getHeadYawRadians();
+			model.head.xRot = CarriedPlayerViewState.getHeadPitchRadians();
+			model.head.yRot = CarriedPlayerViewState.getHeadYawRadians();
 		}
 	}
 
 	private static void updateCarriedHeadViewRotation(int entityId) {
-		MinecraftClient client = MinecraftClient.getInstance();
-		if (client.world == null) {
+		Minecraft client = Minecraft.getInstance();
+		if (client.level == null) {
 			return;
 		}
 
-		Entity carried = client.world.getEntityById(entityId);
+		Entity carried = client.level.getEntity(entityId);
 		if (carried == null) {
 			return;
 		}
@@ -264,12 +264,12 @@ public final class CarryPoseModelApplier {
 			return;
 		}
 
-		Entity carrier = client.world.getEntityById(carrierId);
+		Entity carrier = client.level.getEntity(carrierId);
 		if (carrier == null) {
 			return;
 		}
 
-		float tickProgress = client.getRenderTickCounter().getTickProgress(true);
+		float tickProgress = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		if (CarryAttachmentRenderState.isRenderingAttachedCarriedEntity()) {
 			CarriedPlayerViewState.updateHeadViewRotationFromWorldView(carried, carrier, tickProgress);
 			return;

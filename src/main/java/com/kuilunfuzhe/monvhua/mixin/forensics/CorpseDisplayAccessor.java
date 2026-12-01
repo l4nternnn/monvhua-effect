@@ -1,10 +1,10 @@
 package com.kuilunfuzhe.monvhua.mixin.forensics;
-import net.minecraft.entity.decoration.DisplayEntity;
-import net.minecraft.entity.data.DataTracker;
-import net.minecraft.util.math.AffineTransformation;
+import com.mojang.math.Transformation;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.world.entity.Display;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Invoker;
-@Mixin(DisplayEntity.class)
+@Mixin(Display.class)
 public interface CorpseDisplayAccessor {
- @Invoker("getTransformation") static AffineTransformation monvhua$transform(DataTracker tracker){throw new AssertionError();}
+ @Invoker("createTransformation") static Transformation monvhua$transform(SynchedEntityData tracker){throw new AssertionError();}
 }

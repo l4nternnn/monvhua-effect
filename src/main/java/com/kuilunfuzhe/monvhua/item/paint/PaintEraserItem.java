@@ -1,16 +1,16 @@
 package com.kuilunfuzhe.monvhua.item.paint;
 
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemUsageContext;
-import net.minecraft.util.ActionResult;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.context.UseOnContext;
 
 public class PaintEraserItem extends Item {
-    public PaintEraserItem(Settings settings) {
+    public PaintEraserItem(Properties settings) {
         super(settings);
     }
 
     @Override
-    public ActionResult useOnBlock(ItemUsageContext context) {
-        return ActionResult.FAIL;
+    public InteractionResult useOn(UseOnContext context) {
+        return InteractionResult.FAIL;
     }
 }

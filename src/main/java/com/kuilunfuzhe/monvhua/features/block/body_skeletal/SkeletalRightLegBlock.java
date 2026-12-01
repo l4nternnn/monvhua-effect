@@ -1,25 +1,25 @@
 package com.kuilunfuzhe.monvhua.features.block.body_skeletal;
 
 import com.mojang.serialization.MapCodec;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.BlockWithEntity;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.BaseEntityBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
 public class SkeletalRightLegBlock extends SkeletalBodyPartBlock {
-    public SkeletalRightLegBlock(Settings settings) {
+    public SkeletalRightLegBlock(Properties settings) {
         super(settings, SkeletalBodyPart.RIGHT_LEG);
     }
 
     @Override
-    protected MapCodec<? extends BlockWithEntity> getCodec() {
-        return createCodec(SkeletalRightLegBlock::new);
+    protected MapCodec<? extends BaseEntityBlock> codec() {
+        return simpleCodec(SkeletalRightLegBlock::new);
     }
 
     @Nullable
     @Override
-    public BlockEntity createBlockEntity(BlockPos pos, BlockState state) {
+    public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
         return new SkeletalRightLegBlockEntity(pos, state);
     }
 }

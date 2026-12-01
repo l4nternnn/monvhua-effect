@@ -1,14 +1,14 @@
 package com.kuilunfuzhe.monvhua.features.portal.client;
 
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
 
 public record PortalPassContext(BlockPos sourcePos, PortalChunkSource chunkSource) {
     public PortalPassContext {
         if (sourcePos == null && chunkSource != null) {
             sourcePos = chunkSource.sourcePos();
         }
-        sourcePos = sourcePos == null ? null : sourcePos.toImmutable();
+        sourcePos = sourcePos == null ? null : sourcePos.immutable();
     }
 
     public static PortalPassContext remoteCache(BlockPos sourcePos) {
@@ -18,7 +18,7 @@ public record PortalPassContext(BlockPos sourcePos, PortalChunkSource chunkSourc
         return new PortalPassContext(sourcePos, new PortalRemoteCacheChunkSource(sourcePos));
     }
 
-    public String debugSummary(ClientWorld world) {
+    public String debugSummary(ClientLevel world) {
         return chunkSource == null
                 ? "chunkSource=null source=" + sourcePos
                 : chunkSource.debugSummary(world);

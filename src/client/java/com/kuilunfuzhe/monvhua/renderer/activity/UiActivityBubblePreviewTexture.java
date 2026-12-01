@@ -1,10 +1,10 @@
 package com.kuilunfuzhe.monvhua.renderer.activity;
 
 import com.kuilunfuzhe.monvhua.features.activity.UiActivityBubbleStyle;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.util.Identifier;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * Small transparent preview textures for the configuration screen. The world
@@ -14,28 +14,28 @@ import net.minecraft.util.Identifier;
 public final class UiActivityBubblePreviewTexture {
     private static final int WIDTH = 512;
     private static final int HEIGHT = 346;
-    private static final Identifier SMOOTH_ID = Identifier.of(
+    private static final ResourceLocation SMOOTH_ID = ResourceLocation.fromNamespaceAndPath(
             "monvhua", "dynamic/activity_bubble_preview/smooth");
-    private static final Identifier PIXEL_ID = Identifier.of(
+    private static final ResourceLocation PIXEL_ID = ResourceLocation.fromNamespaceAndPath(
             "monvhua", "dynamic/activity_bubble_preview/pixel");
-    private static NativeImageBackedTexture smooth;
-    private static NativeImageBackedTexture pixel;
+    private static DynamicTexture smooth;
+    private static DynamicTexture pixel;
 
     private UiActivityBubblePreviewTexture() {
     }
 
-    public static Identifier texture(UiActivityBubbleStyle style, MinecraftClient client) {
+    public static ResourceLocation texture(UiActivityBubbleStyle style, Minecraft client) {
         if (client == null) {
             return null;
         }
         boolean pixelStyle = style == UiActivityBubbleStyle.PIXEL;
-        NativeImageBackedTexture current = pixelStyle ? pixel : smooth;
+        DynamicTexture current = pixelStyle ? pixel : smooth;
         if (current == null) {
             NativeImage image = createImage(pixelStyle);
-            current = new NativeImageBackedTexture(
+            current = new DynamicTexture(
                     () -> "monvhua activity bubble preview " + (pixelStyle ? "pixel" : "smooth"), image);
             current.setFilter(!pixelStyle, false);
-            client.getTextureManager().registerTexture(pixelStyle ? PIXEL_ID : SMOOTH_ID, current);
+            client.getTextureManager().register(pixelStyle ? PIXEL_ID : SMOOTH_ID, current);
             if (pixelStyle) {
                 pixel = current;
             } else {
@@ -45,18 +45,18 @@ public final class UiActivityBubblePreviewTexture {
         return pixelStyle ? PIXEL_ID : SMOOTH_ID;
     }
 
-    public static void clear(MinecraftClient client) {
+    public static void clear(Minecraft client) {
         if (client == null) {
             smooth = null;
             pixel = null;
             return;
         }
         if (smooth != null) {
-            client.getTextureManager().destroyTexture(SMOOTH_ID);
+            client.getTextureManager().release(SMOOTH_ID);
             smooth = null;
         }
         if (pixel != null) {
-            client.getTextureManager().destroyTexture(PIXEL_ID);
+            client.getTextureManager().release(PIXEL_ID);
             pixel = null;
         }
     }
@@ -89,7 +89,7 @@ public final class UiActivityBubblePreviewTexture {
                         argb = (a << 24) | (r << 16) | (g << 8) | b;
                     }
                 }
-                image.setColorArgb(x, y, argb);
+                image.setPixel(x, y, argb);
             }
         }
         return image;

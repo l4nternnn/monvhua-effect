@@ -8,11 +8,11 @@ import com.kuilunfuzhe.monvhua.features.portal.client.PortalRemoteRenderContext;
 import com.kuilunfuzhe.monvhua.features.possession.PossessionClient;
 import com.kuilunfuzhe.monvhua.features.possession.PossessionRemoteChunkCache;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.world.ClientChunkManager;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.world.chunk.ChunkStatus;
-import net.minecraft.world.chunk.WorldChunk;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientChunkCache;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -21,7 +21,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(ClientChunkManager.class)
+@Mixin(ClientChunkCache.class)
 public abstract class ClientChunkManagerRemoteMixin {
     @Unique
     private static int monvhua$lastMissingChunkLogTick = Integer.MIN_VALUE;
@@ -30,20 +30,20 @@ public abstract class ClientChunkManagerRemoteMixin {
 
     @Shadow
     @Final
-    private WorldChunk emptyChunk;
+    private LevelChunk emptyChunk;
 
     @Shadow
     @Final
-    private ClientWorld world;
+    private ClientLevel level;
 
     @Inject(method = "getChunk", at = @At("RETURN"), cancellable = true)
     private void monvhua$getRemotePortalChunk(int chunkX, int chunkZ, ChunkStatus leastStatus,
                                               boolean create,
-                                              CallbackInfoReturnable<WorldChunk> cir) {
+                                              CallbackInfoReturnable<LevelChunk> cir) {
         PortalPassContext context = PortalRemoteRenderContext.current();
         if (context == null) {
             if (PossessionClient.isActive()) {
-                WorldChunk remote = PossessionRemoteChunkCache.get(world, chunkX, chunkZ);
+                LevelChunk remote = PossessionRemoteChunkCache.get(level, chunkX, chunkZ);
                 if (remote != null) {
                     cir.setReturnValue(remote);
                 }
@@ -54,7 +54,7 @@ public abstract class ClientChunkManagerRemoteMixin {
         if (chunkSource == null) {
             return;
         }
-        WorldChunk remote = chunkSource.getChunk(world, chunkX, chunkZ);
+        LevelChunk remote = chunkSource.getChunk(level, chunkX, chunkZ);
         if (remote != null) {
             cir.setReturnValue(remote);
             return;
@@ -63,13 +63,13 @@ public abstract class ClientChunkManagerRemoteMixin {
         cir.setReturnValue(emptyChunk);
     }
 
-    @Inject(method = "getActiveSections", at = @At("RETURN"), cancellable = true)
+    @Inject(method = "getLoadedEmptySections", at = @At("RETURN"), cancellable = true)
     private void monvhua$appendRemotePortalSections(CallbackInfoReturnable<LongOpenHashSet> cir) {
         PortalPassContext context = PortalRemoteRenderContext.current();
         if (context == null) {
             if (PossessionClient.isActive()) {
                 LongOpenHashSet sections = cir.getReturnValue();
-                PossessionRemoteChunkCache.appendActiveSections(world, sections);
+                PossessionRemoteChunkCache.appendActiveSections(level, sections);
                 cir.setReturnValue(sections);
             }
             return;
@@ -78,23 +78,23 @@ public abstract class ClientChunkManagerRemoteMixin {
             return;
         }
         LongOpenHashSet remoteSections = new LongOpenHashSet();
-        context.chunkSource().appendActiveSections(world, remoteSections);
+        context.chunkSource().appendActiveSections(level, remoteSections);
         cir.setReturnValue(remoteSections);
     }
 
-    @Inject(method = "getLoadedChunkCount", at = @At("RETURN"), cancellable = true)
+    @Inject(method = "getLoadedChunksCount", at = @At("RETURN"), cancellable = true)
     private void monvhua$countRemotePortalChunks(CallbackInfoReturnable<Integer> cir) {
         PortalPassContext context = PortalRemoteRenderContext.current();
         if (context == null) {
             if (PossessionClient.isActive()) {
-                cir.setReturnValue(cir.getReturnValue() + PossessionRemoteChunkCache.loadedChunkCount(world));
+                cir.setReturnValue(cir.getReturnValue() + PossessionRemoteChunkCache.loadedChunkCount(level));
             }
             return;
         }
         if (context.chunkSource() == null) {
             return;
         }
-        cir.setReturnValue(context.chunkSource().loadedChunkCount(world));
+        cir.setReturnValue(context.chunkSource().loadedChunkCount(level));
     }
 
     @Unique
@@ -116,14 +116,14 @@ public abstract class ClientChunkManagerRemoteMixin {
                 leastStatus,
                 create,
                 monvhua$missingChunkHits,
-                context.debugSummary(world)
+                context.debugSummary(level)
         );
         monvhua$missingChunkHits = 0;
     }
 
     @Unique
     private static int monvhua$clientTick() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        return client.player == null ? 0 : client.player.age;
+        Minecraft client = Minecraft.getInstance();
+        return client.player == null ? 0 : client.player.tickCount;
     }
 }

@@ -1,17 +1,19 @@
 package com.kuilunfuzhe.monvhua.features.forensics;
 
 import com.mojang.brigadier.CommandDispatcher;
-import net.minecraft.server.command.*;
-import net.minecraft.util.math.*;
-import net.minecraft.text.Text;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class EvidenceCommandPermissionsTest {
-    private static ServerCommandSource source(int permission){return new ServerCommandSource(CommandOutput.DUMMY,Vec3d.ZERO,Vec2f.ZERO,null,permission,"test",Text.literal("test"),null,null);}
+    private static CommandSourceStack source(int permission){return new CommandSourceStack(CommandSource.NULL,Vec3.ZERO,Vec2.ZERO,null,permission,"test",Component.literal("test"),null,null);}
     @Test void commandRootMergeNeverGrantsPoseEditingOrAdminPlacementToOrdinaryPlayers(){
         for(boolean evidenceFirst:new boolean[]{true,false}){
-            var dispatcher=new CommandDispatcher<ServerCommandSource>();
+            var dispatcher=new CommandDispatcher<CommandSourceStack>();
             if(evidenceFirst){dispatcher.register(EvidenceAnchorNetwork.commands());dispatcher.register(CorpsePoseCommands.commands());}
             else{dispatcher.register(CorpsePoseCommands.commands());dispatcher.register(EvidenceAnchorNetwork.commands());}
             var normal=source(0);var admin=source(2);var root=dispatcher.getRoot().getChild("mvcorpse");

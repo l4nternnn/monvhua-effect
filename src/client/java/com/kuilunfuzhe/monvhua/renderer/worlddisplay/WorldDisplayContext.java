@@ -1,22 +1,22 @@
 package com.kuilunfuzhe.monvhua.renderer.worlddisplay;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.LightmapTextureManager;
-import net.minecraft.client.render.WorldRenderer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 
 public record WorldDisplayContext(
-        MinecraftClient client,
+        Minecraft client,
         WorldRenderContext worldRenderContext,
-        MatrixStack matrices,
-        VertexConsumerProvider consumers,
-        Vec3d cameraPos,
-        Vec3d origin,
+        PoseStack matrices,
+        MultiBufferSource consumers,
+        Vec3 cameraPos,
+        Vec3 origin,
         float tickDelta,
         double animationTime,
         float openProgress,
@@ -26,15 +26,15 @@ public record WorldDisplayContext(
         float contentCenterY,
         Quaternionf billboardRotation
 ) {
-    public static WorldDisplayContext from(MinecraftClient client, WorldRenderContext worldRenderContext,
-                                           Vec3d cameraPos, Vec3d origin, float tickDelta,
+    public static WorldDisplayContext from(Minecraft client, WorldRenderContext worldRenderContext,
+                                           Vec3 cameraPos, Vec3 origin, float tickDelta,
                                            double animationTime, float openProgress,
                                            float contentWidth, float contentHeight, float contentCenterY) {
-        int worldLight = WorldRenderer.getLightmapCoordinates(
-                client.world, BlockPos.ofFloored(origin.x, origin.y + 0.5D, origin.z));
+        int worldLight = LevelRenderer.getLightColor(
+                client.level, BlockPos.containing(origin.x, origin.y + 0.5D, origin.z));
         // Thought-bubble displays are UI-like world overlays; retain a small amount of
         // world context while preventing underground displays from becoming invisible.
-        int light = LightmapTextureManager.applyEmission(worldLight, 6);
+        int light = LightTexture.lightCoordsWithEmission(worldLight, 6);
         return new WorldDisplayContext(
                 client,
                 worldRenderContext,
@@ -49,7 +49,7 @@ public record WorldDisplayContext(
                 contentWidth,
                 contentHeight,
                 contentCenterY,
-                new Quaternionf(worldRenderContext.camera().getRotation())
+                new Quaternionf(worldRenderContext.camera().rotation())
         );
     }
 }

@@ -2,12 +2,12 @@ package com.kuilunfuzhe.monvhua.features.portal.client;
 
 import com.kuilunfuzhe.monvhua.features.portal.PortalBlockEntities;
 import com.kuilunfuzhe.monvhua.features.portal.client.render.IndependentPortalRenderer;
-import com.kuilunfuzhe.monvhua.network.portal.PortalPackets;
+import com.kuilunfuzhe.monvhua.features.portal.network.PortalPackets;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.block.entity.BlockEntityRendererFactories;
 
 public final class PortalClient {
     private static boolean initialized;
@@ -21,14 +21,14 @@ public final class PortalClient {
             return;
         }
         initialized = true;
-        BlockEntityRendererFactories.register(
+        BlockEntityRenderers.register(
                 PortalBlockEntities.PORTAL_BLOCK_ENTITY,
                 PortalBlockEntityRenderer::new
         );
         ClientPlayNetworking.registerGlobalReceiver(PortalPackets.OpenEditorS2C.ID, (packet, context) ->
                 context.client().execute(() -> {
                     PortalFramebufferRenderer.requestPreviewCapture(packet.pos());
-                    MinecraftClient.getInstance().setScreen(
+                    Minecraft.getInstance().setScreen(
                             new PortalGroupScreen(packet.pos(), packet.selectedGroup(), packet.groups(), packet.endpointCounts())
                     );
                 }));
@@ -43,11 +43,11 @@ public final class PortalClient {
                 )));
         ClientPlayNetworking.registerGlobalReceiver(PortalPackets.RemoteChunkS2C.ID, (packet, context) ->
                 context.client().execute(() ->
-                        PortalRemoteChunkCache.loadRemoteChunkPacket(context.client().world, packet)));
+                        PortalRemoteChunkCache.loadRemoteChunkPacket(context.client().level, packet)));
         ClientPlayNetworking.registerGlobalReceiver(PortalPackets.RemoteHorizonS2C.ID, (packet, context) ->
                 context.client().execute(() -> PortalHorizonCache.update(packet)));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            Object currentWorld = client.world;
+            Object currentWorld = client.level;
             if (currentWorld == null) {
                 lastWorld = null;
                 return;

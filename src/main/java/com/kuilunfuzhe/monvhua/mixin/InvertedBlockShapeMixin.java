@@ -1,74 +1,74 @@
 package com.kuilunfuzhe.monvhua.mixin;
 
 import com.kuilunfuzhe.monvhua.features.gravity.InvertedBlockShapeTransform;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.EntityCollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import com.kuilunfuzhe.monvhua.features.gravity.GravityMagic;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.EntityShapeContext;
-import net.minecraft.block.ShapeContext;
-import net.minecraft.entity.Entity;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.world.BlockView;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(AbstractBlock.AbstractBlockState.class)
+@Mixin(BlockBehaviour.BlockStateBase.class)
 public abstract class InvertedBlockShapeMixin {
-    @Inject(method = "getOutlineShape(Lnet/minecraft/world/BlockView;Lnet/minecraft/util/math/BlockPos;)Lnet/minecraft/util/shape/VoxelShape;", at = @At("RETURN"), cancellable = true)
-    private void monvhua$mirrorOutlineShape(BlockView world, BlockPos pos, CallbackInfoReturnable<VoxelShape> cir) {
+    @Inject(method = "getShape(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/phys/shapes/VoxelShape;", at = @At("RETURN"), cancellable = true)
+    private void monvhua$mirrorOutlineShape(BlockGetter world, BlockPos pos, CallbackInfoReturnable<VoxelShape> cir) {
         cir.setReturnValue(monvhua$mirrorShape(cir.getReturnValue(), world, pos));
     }
 
-    @Inject(method = "getOutlineShape(Lnet/minecraft/world/BlockView;Lnet/minecraft/util/math/BlockPos;Lnet/minecraft/block/ShapeContext;)Lnet/minecraft/util/shape/VoxelShape;", at = @At("RETURN"), cancellable = true)
-    private void monvhua$mirrorOutlineShape(BlockView world, BlockPos pos, ShapeContext context, CallbackInfoReturnable<VoxelShape> cir) {
+    @Inject(method = "getShape(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/phys/shapes/CollisionContext;)Lnet/minecraft/world/phys/shapes/VoxelShape;", at = @At("RETURN"), cancellable = true)
+    private void monvhua$mirrorOutlineShape(BlockGetter world, BlockPos pos, CollisionContext context, CallbackInfoReturnable<VoxelShape> cir) {
         cir.setReturnValue(monvhua$mirrorShape(cir.getReturnValue(), world, pos, context));
     }
 
-    @Inject(method = "getCollisionShape(Lnet/minecraft/world/BlockView;Lnet/minecraft/util/math/BlockPos;)Lnet/minecraft/util/shape/VoxelShape;", at = @At("RETURN"), cancellable = true)
-    private void monvhua$mirrorCollisionShape(BlockView world, BlockPos pos, CallbackInfoReturnable<VoxelShape> cir) {
+    @Inject(method = "getCollisionShape(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/phys/shapes/VoxelShape;", at = @At("RETURN"), cancellable = true)
+    private void monvhua$mirrorCollisionShape(BlockGetter world, BlockPos pos, CallbackInfoReturnable<VoxelShape> cir) {
         cir.setReturnValue(monvhua$mirrorShape(cir.getReturnValue(), world, pos));
     }
 
-    @Inject(method = "getCollisionShape(Lnet/minecraft/world/BlockView;Lnet/minecraft/util/math/BlockPos;Lnet/minecraft/block/ShapeContext;)Lnet/minecraft/util/shape/VoxelShape;", at = @At("RETURN"), cancellable = true)
-    private void monvhua$mirrorCollisionShape(BlockView world, BlockPos pos, ShapeContext context, CallbackInfoReturnable<VoxelShape> cir) {
+    @Inject(method = "getCollisionShape(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/phys/shapes/CollisionContext;)Lnet/minecraft/world/phys/shapes/VoxelShape;", at = @At("RETURN"), cancellable = true)
+    private void monvhua$mirrorCollisionShape(BlockGetter world, BlockPos pos, CollisionContext context, CallbackInfoReturnable<VoxelShape> cir) {
         cir.setReturnValue(monvhua$mirrorShape(cir.getReturnValue(), world, pos, context));
     }
 
-    @Inject(method = "getCameraCollisionShape", at = @At("RETURN"), cancellable = true)
-    private void monvhua$mirrorCameraCollisionShape(BlockView world, BlockPos pos, ShapeContext context, CallbackInfoReturnable<VoxelShape> cir) {
+    @Inject(method = "getVisualShape", at = @At("RETURN"), cancellable = true)
+    private void monvhua$mirrorCameraCollisionShape(BlockGetter world, BlockPos pos, CollisionContext context, CallbackInfoReturnable<VoxelShape> cir) {
         cir.setReturnValue(monvhua$mirrorShape(cir.getReturnValue(), world, pos, context));
     }
 
-    @Inject(method = "getRaycastShape", at = @At("RETURN"), cancellable = true)
-    private void monvhua$mirrorRaycastShape(BlockView world, BlockPos pos, CallbackInfoReturnable<VoxelShape> cir) {
+    @Inject(method = "getInteractionShape", at = @At("RETURN"), cancellable = true)
+    private void monvhua$mirrorRaycastShape(BlockGetter world, BlockPos pos, CallbackInfoReturnable<VoxelShape> cir) {
         cir.setReturnValue(monvhua$mirrorShape(cir.getReturnValue(), world, pos));
     }
 
-    @Inject(method = "getSidesShape", at = @At("RETURN"), cancellable = true)
-    private void monvhua$mirrorSidesShape(BlockView world, BlockPos pos, CallbackInfoReturnable<VoxelShape> cir) {
+    @Inject(method = "getBlockSupportShape", at = @At("RETURN"), cancellable = true)
+    private void monvhua$mirrorSidesShape(BlockGetter world, BlockPos pos, CallbackInfoReturnable<VoxelShape> cir) {
         cir.setReturnValue(monvhua$mirrorShape(cir.getReturnValue(), world, pos));
     }
 
-    @Inject(method = "getInsideCollisionShape", at = @At("RETURN"), cancellable = true)
-    private void monvhua$mirrorInsideCollisionShape(BlockView world, BlockPos pos, Entity entity, CallbackInfoReturnable<VoxelShape> cir) {
+    @Inject(method = "getEntityInsideCollisionShape", at = @At("RETURN"), cancellable = true)
+    private void monvhua$mirrorInsideCollisionShape(BlockGetter world, BlockPos pos, Entity entity, CallbackInfoReturnable<VoxelShape> cir) {
         cir.setReturnValue(monvhua$mirrorShape(cir.getReturnValue(), world, pos));
     }
 
-    private VoxelShape monvhua$mirrorShape(VoxelShape shape, BlockView world, BlockPos pos) {
+    private VoxelShape monvhua$mirrorShape(VoxelShape shape, BlockGetter world, BlockPos pos) {
         return InvertedBlockShapeTransform.shouldMirror(world, pos) ? InvertedBlockShapeTransform.mirror(shape) : shape;
     }
 
-    private VoxelShape monvhua$mirrorShape(VoxelShape shape, BlockView world, BlockPos pos, ShapeContext context) {
+    private VoxelShape monvhua$mirrorShape(VoxelShape shape, BlockGetter world, BlockPos pos, CollisionContext context) {
         return monvhua$shouldMirror(world, pos, context) ? InvertedBlockShapeTransform.mirror(shape) : shape;
     }
 
-    private boolean monvhua$shouldMirror(BlockView world, BlockPos pos, ShapeContext context) {
+    private boolean monvhua$shouldMirror(BlockGetter world, BlockPos pos, CollisionContext context) {
         if (InvertedBlockShapeTransform.shouldMirror(world, pos)) {
             return true;
         }
-        if (context instanceof EntityShapeContext entityContext) {
+        if (context instanceof EntityCollisionContext entityContext) {
             Entity entity = entityContext.getEntity();
             return entity != null && GravityMagic.isInInvertedArea(entity);
         }

@@ -10,19 +10,18 @@ import com.kuilunfuzhe.monvhua.item.paint.PaintItems;
 import com.kuilunfuzhe.monvhua.item.paint.PaintPaperItem;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.item.ItemStack;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.Hand;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -64,9 +63,9 @@ public final class DrawingBoardPackets {
                 context.server().execute(() -> saveToPaper(context.player(), packet.pos())));
     }
 
-    private static void handleStroke(ServerPlayerEntity player, StrokeC2S packet) {
-        if (!(player.getWorld() instanceof ServerWorld world)
-                || Vec3d.ofCenter(packet.pos()).squaredDistanceTo(player.getEyePos()) > INTERACTION_DISTANCE_SQUARED
+    private static void handleStroke(ServerPlayer player, StrokeC2S packet) {
+        if (!(player.level() instanceof ServerLevel world)
+                || Vec3.atCenterOf(packet.pos()).distanceToSqr(player.getEyePosition()) > INTERACTION_DISTANCE_SQUARED
                 || !(world.getBlockEntity(packet.pos()) instanceof DrawingBoardBlockEntity board)) {
             return;
         }
@@ -79,7 +78,7 @@ public final class DrawingBoardPackets {
                 ItemStack brush = findPaintBrush(player);
                 PaintSourceSlots slots = nearestPaintSlots(brush, packet.color());
                 if (slots.isEmpty()) {
-                    player.sendMessage(Text.literal("Drawing board: brush has no paint"), true);
+                    player.displayClientMessage(Component.literal("Drawing board: brush has no paint"), true);
                     return;
                 }
                 int budget = paintPixelBudget(slots.totalRemaining());
@@ -90,7 +89,7 @@ public final class DrawingBoardPackets {
                 int changedPixels = patch.changedCount();
                 double consumption = PaintConfig.getInstance().scaledConsumption(changedPixels);
                 consumePaintSplit(brush, slots, consumption);
-                player.getInventory().markDirty();
+                player.getInventory().setChanged();
                 broadcastPatch(world, packet.pos(), board.getCanvasWidth(), board.getCanvasHeight(), patch.indices(), patch.colors());
                 return;
             }
@@ -106,9 +105,9 @@ public final class DrawingBoardPackets {
         }
     }
 
-    private static void handlePatch(ServerPlayerEntity player, PatchC2S packet) {
-        if (!(player.getWorld() instanceof ServerWorld world)
-                || Vec3d.ofCenter(packet.pos()).squaredDistanceTo(player.getEyePos()) > INTERACTION_DISTANCE_SQUARED
+    private static void handlePatch(ServerPlayer player, PatchC2S packet) {
+        if (!(player.level() instanceof ServerLevel world)
+                || Vec3.atCenterOf(packet.pos()).distanceToSqr(player.getEyePosition()) > INTERACTION_DISTANCE_SQUARED
                 || !(world.getBlockEntity(packet.pos()) instanceof DrawingBoardBlockEntity board)
                 || board.getCanvasWidth() != packet.width()
                 || board.getCanvasHeight() != packet.height()) {
@@ -119,9 +118,9 @@ public final class DrawingBoardPackets {
         }
     }
 
-    private static void handleApplyPixels(ServerPlayerEntity player, ApplyPixelsC2S packet) {
-        if (!(player.getWorld() instanceof ServerWorld world)
-                || Vec3d.ofCenter(packet.pos()).squaredDistanceTo(player.getEyePos()) > INTERACTION_DISTANCE_SQUARED
+    private static void handleApplyPixels(ServerPlayer player, ApplyPixelsC2S packet) {
+        if (!(player.level() instanceof ServerLevel world)
+                || Vec3.atCenterOf(packet.pos()).distanceToSqr(player.getEyePosition()) > INTERACTION_DISTANCE_SQUARED
                 || !(world.getBlockEntity(packet.pos()) instanceof DrawingBoardBlockEntity board)) {
             return;
         }
@@ -129,9 +128,9 @@ public final class DrawingBoardPackets {
         broadcast(world, packet.pos(), board.getCanvasWidth(), board.getCanvasHeight(), board.copyPixels());
     }
 
-    private static void handleResize(ServerPlayerEntity player, ResizeC2S packet) {
-        if (!(player.getWorld() instanceof ServerWorld world)
-                || Vec3d.ofCenter(packet.pos()).squaredDistanceTo(player.getEyePos()) > INTERACTION_DISTANCE_SQUARED
+    private static void handleResize(ServerPlayer player, ResizeC2S packet) {
+        if (!(player.level() instanceof ServerLevel world)
+                || Vec3.atCenterOf(packet.pos()).distanceToSqr(player.getEyePosition()) > INTERACTION_DISTANCE_SQUARED
                 || !(world.getBlockEntity(packet.pos()) instanceof DrawingBoardBlockEntity board)) {
             return;
         }
@@ -139,20 +138,20 @@ public final class DrawingBoardPackets {
         broadcast(world, packet.pos(), board.getCanvasWidth(), board.getCanvasHeight(), board.copyPixels());
     }
 
-    private static void sendSync(ServerPlayerEntity player, BlockPos pos) {
-        if (player.getWorld().getBlockEntity(pos) instanceof DrawingBoardBlockEntity board) {
+    private static void sendSync(ServerPlayer player, BlockPos pos) {
+        if (player.level().getBlockEntity(pos) instanceof DrawingBoardBlockEntity board) {
             ServerPlayNetworking.send(player, new SyncS2C(pos, board.getCanvasWidth(), board.getCanvasHeight(), board.copyPixels()));
         }
     }
 
-    private static void saveToPaper(ServerPlayerEntity player, BlockPos pos) {
-        if (!(player.getWorld() instanceof ServerWorld world)
-                || Vec3d.ofCenter(pos).squaredDistanceTo(player.getEyePos()) > INTERACTION_DISTANCE_SQUARED
+    private static void saveToPaper(ServerPlayer player, BlockPos pos) {
+        if (!(player.level() instanceof ServerLevel world)
+                || Vec3.atCenterOf(pos).distanceToSqr(player.getEyePosition()) > INTERACTION_DISTANCE_SQUARED
                 || !(world.getBlockEntity(pos) instanceof DrawingBoardBlockEntity board)) {
             return;
         }
         if (!hasPaintPaper(player)) {
-            player.sendMessage(Text.literal("Drawing board: need paint paper"), true);
+            player.displayClientMessage(Component.literal("Drawing board: need paint paper"), true);
             return;
         }
 
@@ -160,24 +159,24 @@ public final class DrawingBoardPackets {
         int boardHeight = board.getCanvasHeight();
         List<PaintPaperStore.Cell> cells = createPaperCells(board.copyPixels(), boardWidth, boardHeight);
         if (cells.isEmpty()) {
-            player.sendMessage(Text.literal("Drawing board: nothing to copy"), true);
+            player.displayClientMessage(Component.literal("Drawing board: nothing to copy"), true);
             return;
         }
 
         int paperSize = Math.max(
-                MathHelper.ceil((float) boardWidth / PaintOverlayStore.SIZE),
-                MathHelper.ceil((float) boardHeight / PaintOverlayStore.SIZE)
+                Mth.ceil((float) boardWidth / PaintOverlayStore.SIZE),
+                Mth.ceil((float) boardHeight / PaintOverlayStore.SIZE)
         );
         ItemStack saved = PaintPaperItem.createSavedPaper(world, "Drawing Board Paper", paperSize, cells);
         if (replacePaintPaper(player, saved)) {
-            player.sendMessage(Text.literal("Drawing board: copied to paint paper"), true);
+            player.displayClientMessage(Component.literal("Drawing board: copied to paint paper"), true);
         }
     }
 
     private static List<PaintPaperStore.Cell> createPaperCells(int[] boardPixels, int boardWidth, int boardHeight) {
         List<PaintPaperStore.Cell> cells = new ArrayList<>();
-        int cellsX = MathHelper.ceil((float) boardWidth / PaintOverlayStore.SIZE);
-        int cellsY = MathHelper.ceil((float) boardHeight / PaintOverlayStore.SIZE);
+        int cellsX = Mth.ceil((float) boardWidth / PaintOverlayStore.SIZE);
+        int cellsY = Mth.ceil((float) boardHeight / PaintOverlayStore.SIZE);
         for (int cellY = 0; cellY < cellsY; cellY++) {
             for (int cellX = 0; cellX < cellsX; cellX++) {
                 int[] pixels = new int[PaintOverlayStore.FACE_PIXELS];
@@ -205,27 +204,27 @@ public final class DrawingBoardPackets {
         return cells;
     }
 
-    private static boolean hasPaintPaper(ServerPlayerEntity player) {
-        if (isPaintPaper(player.getMainHandStack()) || isPaintPaper(player.getOffHandStack())) {
+    private static boolean hasPaintPaper(ServerPlayer player) {
+        if (isPaintPaper(player.getMainHandItem()) || isPaintPaper(player.getOffhandItem())) {
             return true;
         }
-        for (int slot = 0; slot < player.getInventory().size(); slot++) {
-            if (isPaintPaper(player.getInventory().getStack(slot))) {
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            if (isPaintPaper(player.getInventory().getItem(slot))) {
                 return true;
             }
         }
         return false;
     }
 
-    private static ItemStack findPaintBrush(ServerPlayerEntity player) {
-        if (isPaintBrush(player.getMainHandStack())) {
-            return player.getMainHandStack();
+    private static ItemStack findPaintBrush(ServerPlayer player) {
+        if (isPaintBrush(player.getMainHandItem())) {
+            return player.getMainHandItem();
         }
-        if (isPaintBrush(player.getOffHandStack())) {
-            return player.getOffHandStack();
+        if (isPaintBrush(player.getOffhandItem())) {
+            return player.getOffhandItem();
         }
-        for (int slot = 0; slot < player.getInventory().size(); slot++) {
-            ItemStack stack = player.getInventory().getStack(slot);
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            ItemStack stack = player.getInventory().getItem(slot);
             if (isPaintBrush(stack)) {
                 return stack;
             }
@@ -329,18 +328,18 @@ public final class DrawingBoardPackets {
         }
     }
 
-    private static boolean replacePaintPaper(ServerPlayerEntity player, ItemStack saved) {
-        if (isPaintPaper(player.getMainHandStack())) {
-            player.setStackInHand(Hand.MAIN_HAND, saved);
+    private static boolean replacePaintPaper(ServerPlayer player, ItemStack saved) {
+        if (isPaintPaper(player.getMainHandItem())) {
+            player.setItemInHand(InteractionHand.MAIN_HAND, saved);
             return true;
         }
-        if (isPaintPaper(player.getOffHandStack())) {
-            player.setStackInHand(Hand.OFF_HAND, saved);
+        if (isPaintPaper(player.getOffhandItem())) {
+            player.setItemInHand(InteractionHand.OFF_HAND, saved);
             return true;
         }
-        for (int slot = 0; slot < player.getInventory().size(); slot++) {
-            if (isPaintPaper(player.getInventory().getStack(slot))) {
-                player.getInventory().setStack(slot, saved);
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            if (isPaintPaper(player.getInventory().getItem(slot))) {
+                player.getInventory().setItem(slot, saved);
                 return true;
             }
         }
@@ -351,41 +350,41 @@ public final class DrawingBoardPackets {
         return !stack.isEmpty() && stack.getItem() == PaintItems.PAINT_PAPER;
     }
 
-    private static void broadcast(ServerWorld world, BlockPos pos, int width, int height, int[] pixels) {
+    private static void broadcast(ServerLevel world, BlockPos pos, int width, int height, int[] pixels) {
         SyncS2C packet = new SyncS2C(pos, width, height, pixels);
-        for (ServerPlayerEntity player : world.getPlayers()) {
-            if (Vec3d.ofCenter(pos).squaredDistanceTo(player.getEyePos()) <= 128.0D * 128.0D) {
+        for (ServerPlayer player : world.players()) {
+            if (Vec3.atCenterOf(pos).distanceToSqr(player.getEyePosition()) <= 128.0D * 128.0D) {
                 ServerPlayNetworking.send(player, packet);
             }
         }
     }
 
-    private static void broadcastPatch(ServerWorld world, BlockPos pos, int width, int height, int[] indices, int[] colors) {
+    private static void broadcastPatch(ServerLevel world, BlockPos pos, int width, int height, int[] indices, int[] colors) {
         PatchS2C packet = new PatchS2C(pos, width, height, indices, colors);
         if (packet.indices().length == 0) {
             return;
         }
-        for (ServerPlayerEntity player : world.getPlayers()) {
-            if (Vec3d.ofCenter(pos).squaredDistanceTo(player.getEyePos()) <= 128.0D * 128.0D) {
+        for (ServerPlayer player : world.players()) {
+            if (Vec3.atCenterOf(pos).distanceToSqr(player.getEyePosition()) <= 128.0D * 128.0D) {
                 ServerPlayNetworking.send(player, packet);
             }
         }
     }
 
-    public record OpenS2C(BlockPos pos) implements CustomPayload {
-        public static final Id<OpenS2C> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "drawing_board_open"));
-        public static final PacketCodec<RegistryByteBuf, OpenS2C> CODEC = PacketCodec.of(OpenS2C::write, OpenS2C::new);
+    public record OpenS2C(BlockPos pos) implements CustomPacketPayload {
+        public static final Type<OpenS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "drawing_board_open"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, OpenS2C> CODEC = StreamCodec.ofMember(OpenS2C::write, OpenS2C::new);
         private static boolean registered;
 
         public OpenS2C {
-            pos = pos.toImmutable();
+            pos = pos.immutable();
         }
 
-        private OpenS2C(RegistryByteBuf buf) {
+        private OpenS2C(RegistryFriendlyByteBuf buf) {
             this(buf.readBlockPos());
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeBlockPos(pos);
         }
 
@@ -397,28 +396,28 @@ public final class DrawingBoardPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record SyncS2C(BlockPos pos, int width, int height, int[] pixels) implements CustomPayload {
-        public static final Id<SyncS2C> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "drawing_board_sync"));
-        public static final PacketCodec<RegistryByteBuf, SyncS2C> CODEC = PacketCodec.of(SyncS2C::write, SyncS2C::new);
+    public record SyncS2C(BlockPos pos, int width, int height, int[] pixels) implements CustomPacketPayload {
+        public static final Type<SyncS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "drawing_board_sync"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SyncS2C> CODEC = StreamCodec.ofMember(SyncS2C::write, SyncS2C::new);
         private static boolean registered;
 
         public SyncS2C {
-            pos = pos.toImmutable();
+            pos = pos.immutable();
             width = DrawingBoardBlockEntity.sanitizeWidth(width);
             height = sanitizeHeight(width, height);
             pixels = sanitizePixels(width, height, pixels);
         }
 
-        private SyncS2C(RegistryByteBuf buf) {
+        private SyncS2C(RegistryFriendlyByteBuf buf) {
             this(buf.readBlockPos(), buf.readVarInt(), buf.readVarInt(), readPixels(buf));
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeBlockPos(pos);
             buf.writeVarInt(width);
             buf.writeVarInt(height);
@@ -436,31 +435,31 @@ public final class DrawingBoardPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record StrokeC2S(BlockPos pos, int x, int y, int radius, int color, boolean clear) implements CustomPayload {
-        public static final Id<StrokeC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "drawing_board_stroke"));
-        public static final PacketCodec<RegistryByteBuf, StrokeC2S> CODEC = PacketCodec.of(StrokeC2S::write, StrokeC2S::new);
+    public record StrokeC2S(BlockPos pos, int x, int y, int radius, int color, boolean clear) implements CustomPacketPayload {
+        public static final Type<StrokeC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "drawing_board_stroke"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, StrokeC2S> CODEC = StreamCodec.ofMember(StrokeC2S::write, StrokeC2S::new);
         private static boolean registered;
 
         public StrokeC2S {
-            pos = pos.toImmutable();
+            pos = pos.immutable();
             x = Math.max(0, x);
             y = Math.max(0, y);
-            radius = MathHelper.clamp(radius, 1, 12);
+            radius = Mth.clamp(radius, 1, 12);
             if ((color >>> 24) == 0) {
                 color |= 0xFF000000;
             }
         }
 
-        private StrokeC2S(RegistryByteBuf buf) {
+        private StrokeC2S(RegistryFriendlyByteBuf buf) {
             this(buf.readBlockPos(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readInt(), buf.readBoolean());
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeBlockPos(pos);
             buf.writeVarInt(x);
             buf.writeVarInt(y);
@@ -477,25 +476,25 @@ public final class DrawingBoardPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record RequestSyncC2S(BlockPos pos) implements CustomPayload {
-        public static final Id<RequestSyncC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "drawing_board_request_sync"));
-        public static final PacketCodec<RegistryByteBuf, RequestSyncC2S> CODEC = PacketCodec.of(RequestSyncC2S::write, RequestSyncC2S::new);
+    public record RequestSyncC2S(BlockPos pos) implements CustomPacketPayload {
+        public static final Type<RequestSyncC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "drawing_board_request_sync"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RequestSyncC2S> CODEC = StreamCodec.ofMember(RequestSyncC2S::write, RequestSyncC2S::new);
         private static boolean registered;
 
         public RequestSyncC2S {
-            pos = pos.toImmutable();
+            pos = pos.immutable();
         }
 
-        private RequestSyncC2S(RegistryByteBuf buf) {
+        private RequestSyncC2S(RegistryFriendlyByteBuf buf) {
             this(buf.readBlockPos());
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeBlockPos(pos);
         }
 
@@ -507,14 +506,14 @@ public final class DrawingBoardPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record PatchS2C(BlockPos pos, int width, int height, int[] indices, int[] colors) implements CustomPayload {
-        public static final Id<PatchS2C> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "drawing_board_patch"));
-        public static final PacketCodec<RegistryByteBuf, PatchS2C> CODEC = PacketCodec.of(PatchS2C::write, PatchS2C::new);
+    public record PatchS2C(BlockPos pos, int width, int height, int[] indices, int[] colors) implements CustomPacketPayload {
+        public static final Type<PatchS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "drawing_board_patch"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, PatchS2C> CODEC = StreamCodec.ofMember(PatchS2C::write, PatchS2C::new);
         private static boolean registered;
 
         public PatchS2C {
@@ -530,11 +529,11 @@ public final class DrawingBoardPackets {
             this(data.pos(), data.width(), data.height(), data.indices(), data.colors());
         }
 
-        private PatchS2C(RegistryByteBuf buf) {
+        private PatchS2C(RegistryFriendlyByteBuf buf) {
             this(readPatchData(buf));
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             writePatchData(buf, pos, width, height, indices, colors);
         }
 
@@ -546,14 +545,14 @@ public final class DrawingBoardPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record PatchC2S(BlockPos pos, int width, int height, int[] indices, int[] colors) implements CustomPayload {
-        public static final Id<PatchC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "drawing_board_patch_apply"));
-        public static final PacketCodec<RegistryByteBuf, PatchC2S> CODEC = PacketCodec.of(PatchC2S::write, PatchC2S::new);
+    public record PatchC2S(BlockPos pos, int width, int height, int[] indices, int[] colors) implements CustomPacketPayload {
+        public static final Type<PatchC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "drawing_board_patch_apply"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, PatchC2S> CODEC = StreamCodec.ofMember(PatchC2S::write, PatchC2S::new);
         private static boolean registered;
 
         public PatchC2S {
@@ -569,11 +568,11 @@ public final class DrawingBoardPackets {
             this(data.pos(), data.width(), data.height(), data.indices(), data.colors());
         }
 
-        private PatchC2S(RegistryByteBuf buf) {
+        private PatchC2S(RegistryFriendlyByteBuf buf) {
             this(readPatchData(buf));
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             writePatchData(buf, pos, width, height, indices, colors);
         }
 
@@ -585,28 +584,28 @@ public final class DrawingBoardPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record ApplyPixelsC2S(BlockPos pos, int width, int height, int[] pixels) implements CustomPayload {
-        public static final Id<ApplyPixelsC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "drawing_board_apply_pixels"));
-        public static final PacketCodec<RegistryByteBuf, ApplyPixelsC2S> CODEC = PacketCodec.of(ApplyPixelsC2S::write, ApplyPixelsC2S::new);
+    public record ApplyPixelsC2S(BlockPos pos, int width, int height, int[] pixels) implements CustomPacketPayload {
+        public static final Type<ApplyPixelsC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "drawing_board_apply_pixels"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ApplyPixelsC2S> CODEC = StreamCodec.ofMember(ApplyPixelsC2S::write, ApplyPixelsC2S::new);
         private static boolean registered;
 
         public ApplyPixelsC2S {
-            pos = pos.toImmutable();
+            pos = pos.immutable();
             width = DrawingBoardBlockEntity.sanitizeWidth(width);
             height = sanitizeHeight(width, height);
             pixels = sanitizePixels(width, height, pixels);
         }
 
-        private ApplyPixelsC2S(RegistryByteBuf buf) {
+        private ApplyPixelsC2S(RegistryFriendlyByteBuf buf) {
             this(buf.readBlockPos(), buf.readVarInt(), buf.readVarInt(), readPixels(buf));
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeBlockPos(pos);
             buf.writeVarInt(width);
             buf.writeVarInt(height);
@@ -624,26 +623,26 @@ public final class DrawingBoardPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record ResizeC2S(BlockPos pos, int width) implements CustomPayload {
-        public static final Id<ResizeC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "drawing_board_resize"));
-        public static final PacketCodec<RegistryByteBuf, ResizeC2S> CODEC = PacketCodec.of(ResizeC2S::write, ResizeC2S::new);
+    public record ResizeC2S(BlockPos pos, int width) implements CustomPacketPayload {
+        public static final Type<ResizeC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "drawing_board_resize"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ResizeC2S> CODEC = StreamCodec.ofMember(ResizeC2S::write, ResizeC2S::new);
         private static boolean registered;
 
         public ResizeC2S {
-            pos = pos.toImmutable();
+            pos = pos.immutable();
             width = DrawingBoardBlockEntity.sanitizeWidth(width);
         }
 
-        private ResizeC2S(RegistryByteBuf buf) {
+        private ResizeC2S(RegistryFriendlyByteBuf buf) {
             this(buf.readBlockPos(), buf.readVarInt());
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeBlockPos(pos);
             buf.writeVarInt(width);
         }
@@ -656,25 +655,25 @@ public final class DrawingBoardPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record SaveToPaperC2S(BlockPos pos) implements CustomPayload {
-        public static final Id<SaveToPaperC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "drawing_board_save_to_paper"));
-        public static final PacketCodec<RegistryByteBuf, SaveToPaperC2S> CODEC = PacketCodec.of(SaveToPaperC2S::write, SaveToPaperC2S::new);
+    public record SaveToPaperC2S(BlockPos pos) implements CustomPacketPayload {
+        public static final Type<SaveToPaperC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "drawing_board_save_to_paper"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, SaveToPaperC2S> CODEC = StreamCodec.ofMember(SaveToPaperC2S::write, SaveToPaperC2S::new);
         private static boolean registered;
 
         public SaveToPaperC2S {
-            pos = pos.toImmutable();
+            pos = pos.immutable();
         }
 
-        private SaveToPaperC2S(RegistryByteBuf buf) {
+        private SaveToPaperC2S(RegistryFriendlyByteBuf buf) {
             this(buf.readBlockPos());
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeBlockPos(pos);
         }
 
@@ -686,13 +685,13 @@ public final class DrawingBoardPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    private static int[] readPixels(RegistryByteBuf buf) {
-        int length = MathHelper.clamp(buf.readVarInt(), 0, DrawingBoardBlockEntity.MAX_WIDTH * DrawingBoardBlockEntity.heightForWidth(DrawingBoardBlockEntity.MAX_WIDTH));
+    private static int[] readPixels(RegistryFriendlyByteBuf buf) {
+        int length = Mth.clamp(buf.readVarInt(), 0, DrawingBoardBlockEntity.MAX_WIDTH * DrawingBoardBlockEntity.heightForWidth(DrawingBoardBlockEntity.MAX_WIDTH));
         int[] pixels = new int[length];
         for (int i = 0; i < length; i++) {
             pixels[i] = buf.readInt();
@@ -700,12 +699,12 @@ public final class DrawingBoardPackets {
         return pixels;
     }
 
-    private static PatchData readPatchData(RegistryByteBuf buf) {
+    private static PatchData readPatchData(RegistryFriendlyByteBuf buf) {
         BlockPos pos = buf.readBlockPos();
         int width = DrawingBoardBlockEntity.sanitizeWidth(buf.readVarInt());
         int height = sanitizeHeight(width, buf.readVarInt());
         int maxLength = Math.max(0, width * height);
-        int length = MathHelper.clamp(buf.readVarInt(), 0, maxLength);
+        int length = Mth.clamp(buf.readVarInt(), 0, maxLength);
         int[] indices = new int[length];
         int[] colors = new int[length];
         for (int i = 0; i < length; i++) {
@@ -715,7 +714,7 @@ public final class DrawingBoardPackets {
         return sanitizePatch(pos, width, height, indices, colors);
     }
 
-    private static void writePatchData(RegistryByteBuf buf, BlockPos pos, int width, int height, int[] indices, int[] colors) {
+    private static void writePatchData(RegistryFriendlyByteBuf buf, BlockPos pos, int width, int height, int[] indices, int[] colors) {
         buf.writeBlockPos(pos);
         buf.writeVarInt(width);
         buf.writeVarInt(height);
@@ -728,12 +727,12 @@ public final class DrawingBoardPackets {
     }
 
     private static PatchData sanitizePatch(BlockPos pos, int width, int height, int[] sourceIndices, int[] sourceColors) {
-        pos = pos.toImmutable();
+        pos = pos.immutable();
         width = DrawingBoardBlockEntity.sanitizeWidth(width);
         height = sanitizeHeight(width, height);
         int maxPixels = Math.max(0, width * height);
         int length = Math.min(sourceIndices == null ? 0 : sourceIndices.length, sourceColors == null ? 0 : sourceColors.length);
-        length = MathHelper.clamp(length, 0, maxPixels);
+        length = Mth.clamp(length, 0, maxPixels);
         int[] indices = new int[length];
         int[] colors = new int[length];
         int out = 0;
@@ -758,7 +757,7 @@ public final class DrawingBoardPackets {
     }
 
     private static int sanitizeHeight(int width, int height) {
-        return height <= 0 ? DrawingBoardBlockEntity.heightForWidth(width) : MathHelper.clamp(height, 1, DrawingBoardBlockEntity.heightForWidth(DrawingBoardBlockEntity.MAX_WIDTH));
+        return height <= 0 ? DrawingBoardBlockEntity.heightForWidth(width) : Mth.clamp(height, 1, DrawingBoardBlockEntity.heightForWidth(DrawingBoardBlockEntity.MAX_WIDTH));
     }
 
     private static int[] sanitizePixels(int width, int height, int[] source) {

@@ -1,13 +1,13 @@
 package com.kuilunfuzhe.monvhua.features.playerglitch.client;
 
 import com.kuilunfuzhe.monvhua.network.playerglitch.PlayerGlitchPackets;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
-import net.minecraft.client.render.Camera;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 import java.util.Map;
@@ -29,28 +29,28 @@ final class PlayerGlitchRenderer {
     }
 
     static void render(WorldRenderContext context, Map<UUID, PlayerGlitchPackets.StateS2C> states) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.world == null || client.player == null || states.isEmpty()) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null || client.player == null || states.isEmpty()) {
             return;
         }
         Camera camera = context.camera();
-        Vec3d cameraPos = camera.getPos();
-        Vec3d viewerPos = client.player.getPos().add(0.0D, client.player.getStandingEyeHeight(), 0.0D);
-        VertexConsumer vertices = context.consumers().getBuffer(RenderLayer.getDebugQuads());
-        Matrix4f matrix = context.matrixStack().peek().getPositionMatrix();
+        Vec3 cameraPos = camera.getPosition();
+        Vec3 viewerPos = client.player.position().add(0.0D, client.player.getEyeHeight(), 0.0D);
+        VertexConsumer vertices = context.consumers().getBuffer(RenderType.debugQuads());
+        Matrix4f matrix = context.matrixStack().last().pose();
         int targets = 0;
         int remainingUnits = MAX_TOTAL_UNITS;
-        long time = client.world.getTime();
+        long time = client.level.getGameTime();
 
         for (Map.Entry<UUID, PlayerGlitchPackets.StateS2C> entry : states.entrySet()) {
             if (targets >= MAX_TARGETS || remainingUnits <= 0) {
                 break;
             }
-            PlayerEntity target = client.world.getPlayerByUuid(entry.getKey());
+            Player target = client.level.getPlayerByUUID(entry.getKey());
             if (target == null || target == client.player || target.isSpectator()) {
                 continue;
             }
-            double distance = target.getPos().distanceTo(cameraPos);
+            double distance = target.position().distanceTo(cameraPos);
             if (!Double.isFinite(distance) || distance < 0.25D || distance > MAX_DISTANCE) {
                 continue;
             }
@@ -61,27 +61,27 @@ final class PlayerGlitchRenderer {
         }
     }
 
-    private static void renderTarget(VertexConsumer out, Matrix4f matrix, Vec3d camera,
-                                     Vec3d viewerPos, PlayerEntity target,
+    private static void renderTarget(VertexConsumer out, Matrix4f matrix, Vec3 camera,
+                                     Vec3 viewerPos, Player target,
                                      PlayerGlitchPackets.StateS2C state, long time, int unitBudget) {
-        Vec3d targetCenter = target.getPos().add(0.0D, target.getHeight() * 0.52D, 0.0D);
-        Vec3d relative = viewerPos.subtract(targetCenter);
-        Vec3d horizontal = new Vec3d(relative.x, 0.0D, relative.z);
-        if (horizontal.lengthSquared() < 1.0E-6D) {
-            horizontal = new Vec3d(0.0D, 0.0D, 1.0D);
+        Vec3 targetCenter = target.position().add(0.0D, target.getBbHeight() * 0.52D, 0.0D);
+        Vec3 relative = viewerPos.subtract(targetCenter);
+        Vec3 horizontal = new Vec3(relative.x, 0.0D, relative.z);
+        if (horizontal.lengthSqr() < 1.0E-6D) {
+            horizontal = new Vec3(0.0D, 0.0D, 1.0D);
         }
-        Vec3d normal = horizontal.normalize();
-        Vec3d right = new Vec3d(-normal.z, 0.0D, normal.x).normalize();
-        Vec3d up = new Vec3d(0.0D, 1.0D, 0.0D);
-        double frontOffset = Math.clamp(0.08D + target.getWidth() * 0.08D, 0.06D, 0.20D);
+        Vec3 normal = horizontal.normalize();
+        Vec3 right = new Vec3(-normal.z, 0.0D, normal.x).normalize();
+        Vec3 up = new Vec3(0.0D, 1.0D, 0.0D);
+        double frontOffset = Math.clamp(0.08D + target.getBbWidth() * 0.08D, 0.06D, 0.20D);
         // The matrix follows the front surface of a thin reference ellipsoid.
         // Each row receives its own center below; this avoids a flat decal stuck in the player.
-        Vec3d surfaceOrigin = targetCenter.add(normal.multiply(frontOffset));
+        Vec3 surfaceOrigin = targetCenter.add(normal.scale(frontOffset));
 
-        double width = Math.clamp(target.getWidth() * 2.6D, 0.8D, 3.2D);
+        double width = Math.clamp(target.getBbWidth() * 2.6D, 0.8D, 3.2D);
         double verticalDifference = viewerPos.y - targetCenter.y;
         double heightFactor = Math.clamp(1.0D + verticalDifference * 0.08D, 0.75D, 1.25D);
-        double height = Math.clamp(target.getHeight() * 1.08D * heightFactor, 1.2D, 4.5D);
+        double height = Math.clamp(target.getBbHeight() * 1.08D * heightFactor, 1.2D, 4.5D);
         long layoutCycle = Math.floorDiv(time, 3L);
         // Black geometry follows the current cycle immediately; only the row animation
         // itself is time-sliced, so the black layout is never one cycle behind.
@@ -117,7 +117,7 @@ final class PlayerGlitchRenderer {
             double shiftedStart = Math.max(rowMin, Math.min(rowMax, blackStart + rowShift));
             double shiftedEnd = Math.max(rowMin, Math.min(rowMax, blackEnd + rowShift));
             double surfaceDepth = Math.max(0.0D, width * 0.24D) * ellipseFactor;
-            Vec3d rowCenter = surfaceOrigin.add(normal.multiply(surfaceDepth));
+            Vec3 rowCenter = surfaceOrigin.add(normal.scale(surfaceDepth));
             if (shiftedEnd - shiftedStart >= 0.001D) {
                 emit(out, matrix, camera, rowCenter, right, up,
                         shiftedStart, shiftedEnd, y0, y1, 0x050609, 238);
@@ -133,8 +133,8 @@ final class PlayerGlitchRenderer {
         return 0.5D + unit(mix(seed ^ ROW_SALT * (row + 1L) ^ 0x51ED270B3F5A9C17L)) * 2.5D;
     }
 
-    private static void emitRowGhosts(VertexConsumer out, Matrix4f matrix, Vec3d camera,
-                                      Vec3d center, Vec3d right, Vec3d up,
+    private static void emitRowGhosts(VertexConsumer out, Matrix4f matrix, Vec3 camera,
+                                      Vec3 center, Vec3 right, Vec3 up,
                                       double blackStart, double blackEnd,
                                       double rowMin, double rowMax, double y0, double y1,
                                       long rowHash, long time, double rowShift) {
@@ -215,18 +215,18 @@ final class PlayerGlitchRenderer {
         return direction * maximum * strength;
     }
 
-    private static void emit(VertexConsumer out, Matrix4f matrix, Vec3d camera, Vec3d center,
-                             Vec3d right, Vec3d up, double x0, double x1,
+    private static void emit(VertexConsumer out, Matrix4f matrix, Vec3 camera, Vec3 center,
+                             Vec3 right, Vec3 up, double x0, double x1,
                              double y0, double y1, int rgb, int alpha) {
-        point(out, matrix, camera, center.add(right.multiply(x0)).add(up.multiply(y0)), rgb, alpha);
-        point(out, matrix, camera, center.add(right.multiply(x1)).add(up.multiply(y0)), rgb, alpha);
-        point(out, matrix, camera, center.add(right.multiply(x1)).add(up.multiply(y1)), rgb, alpha);
-        point(out, matrix, camera, center.add(right.multiply(x0)).add(up.multiply(y1)), rgb, alpha);
+        point(out, matrix, camera, center.add(right.scale(x0)).add(up.scale(y0)), rgb, alpha);
+        point(out, matrix, camera, center.add(right.scale(x1)).add(up.scale(y0)), rgb, alpha);
+        point(out, matrix, camera, center.add(right.scale(x1)).add(up.scale(y1)), rgb, alpha);
+        point(out, matrix, camera, center.add(right.scale(x0)).add(up.scale(y1)), rgb, alpha);
     }
 
-    private static void point(VertexConsumer out, Matrix4f matrix, Vec3d camera, Vec3d pos, int rgb, int alpha) {
-        out.vertex(matrix, (float) (pos.x - camera.x), (float) (pos.y - camera.y), (float) (pos.z - camera.z))
-                .color((rgb >>> 16) & 255, (rgb >>> 8) & 255, rgb & 255, Math.clamp(alpha, 0, 255));
+    private static void point(VertexConsumer out, Matrix4f matrix, Vec3 camera, Vec3 pos, int rgb, int alpha) {
+        out.addVertex(matrix, (float) (pos.x - camera.x), (float) (pos.y - camera.y), (float) (pos.z - camera.z))
+                .setColor((rgb >>> 16) & 255, (rgb >>> 8) & 255, rgb & 255, Math.clamp(alpha, 0, 255));
     }
 
     private static float unit(long value) {

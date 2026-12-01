@@ -2,20 +2,20 @@ package com.kuilunfuzhe.monvhua.features.textarea;
 
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.kuilunfuzhe.monvhua.item.config.AreaTipConfig;
+import com.mojang.blaze3d.platform.NativeImage;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.text.OrderedText;
-import net.minecraft.text.Style;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
-import net.minecraft.text.TextColor;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.Util;
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.TextColor;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FormattedCharSequence;
 import org.joml.Matrix3x2fStack;
 import org.w3c.dom.Node;
 
@@ -45,7 +45,7 @@ public final class TextGroupRenderer {
     private TextGroupRenderer() {
     }
 
-    public static void renderGroups(DrawContext context, List<AreaTipConfig.GroupConfig> groups, boolean editing, String selectedId) {
+    public static void renderGroups(GuiGraphics context, List<AreaTipConfig.GroupConfig> groups, boolean editing, String selectedId) {
         for (AreaTipConfig.GroupConfig group : groups) {
             if (group.hudVisible || editing) {
                 renderGroup(context, group, editing, group.id.equals(selectedId));
@@ -53,24 +53,24 @@ public final class TextGroupRenderer {
         }
     }
 
-    public static void renderGroup(DrawContext context, AreaTipConfig.GroupConfig group, boolean editing, boolean selected) {
+    public static void renderGroup(GuiGraphics context, AreaTipConfig.GroupConfig group, boolean editing, boolean selected) {
         renderGroup(context, group, editing, selected, -1L);
     }
 
-    public static void renderGroup(DrawContext context, AreaTipConfig.GroupConfig group, boolean editing, boolean selected, long elapsedTicks) {
+    public static void renderGroup(GuiGraphics context, AreaTipConfig.GroupConfig group, boolean editing, boolean selected, long elapsedTicks) {
         renderGroup(context, group, editing, selected ? 0 : -1, elapsedTicks);
     }
 
-    public static void renderGroup(DrawContext context, AreaTipConfig.GroupConfig group, boolean editing, boolean selected,
+    public static void renderGroup(GuiGraphics context, AreaTipConfig.GroupConfig group, boolean editing, boolean selected,
                                    long elapsedTicks, Set<String> entryIds) {
         renderGroup(context, group, editing, selected ? 0 : -1, elapsedTicks, entryIds);
     }
 
-    public static void renderGroup(DrawContext context, AreaTipConfig.GroupConfig group, boolean editing, int selectedEntryIndex, long elapsedTicks) {
+    public static void renderGroup(GuiGraphics context, AreaTipConfig.GroupConfig group, boolean editing, int selectedEntryIndex, long elapsedTicks) {
         renderGroup(context, group, editing, selectedEntryIndex, elapsedTicks, null);
     }
 
-    public static void renderGroup(DrawContext context, AreaTipConfig.GroupConfig group, boolean editing, int selectedEntryIndex,
+    public static void renderGroup(GuiGraphics context, AreaTipConfig.GroupConfig group, boolean editing, int selectedEntryIndex,
                                    long elapsedTicks, Set<String> entryIds) {
         List<AreaTipConfig.HudTextEntry> entries = group.hudTexts.stream()
                 .sorted(Comparator.comparingInt(entry -> entry.priority))
@@ -83,16 +83,16 @@ public final class TextGroupRenderer {
         }
     }
 
-    public static void renderEntry(DrawContext context, AreaTipConfig.HudTextEntry entry, boolean editing, boolean selected) {
+    public static void renderEntry(GuiGraphics context, AreaTipConfig.HudTextEntry entry, boolean editing, boolean selected) {
         renderEntry(context, entry, editing, selected, -1L);
     }
 
-    public static void renderEntry(DrawContext context, AreaTipConfig.HudTextEntry entry, boolean editing, boolean selected, long elapsedTicks) {
+    public static void renderEntry(GuiGraphics context, AreaTipConfig.HudTextEntry entry, boolean editing, boolean selected, long elapsedTicks) {
         float alpha = editing ? 1.0F : alphaFor(entry, elapsedTicks);
         if (!editing && alpha <= 0.0F) {
             return;
         }
-        Matrix3x2fStack matrices = context.getMatrices();
+        Matrix3x2fStack matrices = context.pose();
         float pivotX = entry.width * 0.5F;
         float pivotY = entry.height * 0.5F;
         matrices.pushMatrix();
@@ -103,9 +103,9 @@ public final class TextGroupRenderer {
         matrices.translate(-pivotX, -pivotY);
 
         if (!entry.background.isBlank()) {
-            Identifier texture = textureFor(entry.background);
+            ResourceLocation texture = textureFor(entry.background);
             if (texture != null) {
-                context.drawTexture(RenderPipelines.GUI_TEXTURED, texture, 0, 0, 0.0F, 0.0F,
+                context.blit(RenderPipelines.GUI_TEXTURED, texture, 0, 0, 0.0F, 0.0F,
                         entry.width, entry.height, entry.width, entry.height, withAlpha(0xFFFFFFFF, alpha));
             } else if (editing) {
                 context.fill(0, 0, entry.width, entry.height, withAlpha(0x44202028, alpha));
@@ -114,43 +114,43 @@ public final class TextGroupRenderer {
 
         if (editing) {
             int color = selected ? 0xCC5AB7FF : 0x66FFFFFF;
-            context.drawBorder(0, 0, entry.width, entry.height, color);
+            context.renderOutline(0, 0, entry.width, entry.height, color);
             context.fill(entry.width - 10, entry.height - 10, entry.width, entry.height, 0xDD3B82F6);
             context.fill(entry.width - 10, 0, entry.width, 10, 0xCCA855F7);
         }
 
-        drawText(context, MinecraftClient.getInstance().textRenderer, entry, alpha);
+        drawText(context, Minecraft.getInstance().font, entry, alpha);
         matrices.popMatrix();
     }
 
     public static void cleanupTextures() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         client.execute(() -> {
             for (CachedTexture cached : TEXTURES.values()) {
-                client.getTextureManager().destroyTexture(cached.id());
+                client.getTextureManager().release(cached.id());
                 cached.close();
             }
             TEXTURES.clear();
         });
     }
 
-    private static void drawText(DrawContext context, TextRenderer textRenderer, AreaTipConfig.HudTextEntry entry, float alpha) {
+    private static void drawText(GuiGraphics context, Font textRenderer, AreaTipConfig.HudTextEntry entry, float alpha) {
         if (alpha <= 0.0F) {
             return;
         }
-        Matrix3x2fStack matrices = context.getMatrices();
+        Matrix3x2fStack matrices = context.pose();
         matrices.pushMatrix();
         matrices.translate(entry.offsetX, entry.offsetY);
         matrices.scale(entry.fontSize, entry.fontSize);
         int wrapWidth = Math.max(8, Math.round(entry.wrapWidth / entry.fontSize));
-        Text text = styledText(entry, alpha);
-        List<OrderedText> lines = textRenderer.wrapLines(text, wrapWidth);
+        Component text = styledText(entry, alpha);
+        List<FormattedCharSequence> lines = textRenderer.split(text, wrapWidth);
         int color = withAlpha(entry.color, alpha);
         int y = 0;
-        for (OrderedText line : lines) {
+        for (FormattedCharSequence line : lines) {
             int x = alignedX(textRenderer, line, wrapWidth, entry.align);
-            context.drawText(textRenderer, line, x, y, color, true);
-            y += textRenderer.fontHeight + 2;
+            context.drawString(textRenderer, line, x, y, color, true);
+            y += textRenderer.lineHeight + 2;
         }
         matrices.popMatrix();
     }
@@ -186,8 +186,8 @@ public final class TextGroupRenderer {
         return (argb & 0x00FFFFFF) | (nextAlpha << 24);
     }
 
-    private static int alignedX(TextRenderer textRenderer, OrderedText line, int wrapWidth, String align) {
-        int width = textRenderer.getWidth(line);
+    private static int alignedX(Font textRenderer, FormattedCharSequence line, int wrapWidth, String align) {
+        int width = textRenderer.width(line);
         if ("center".equals(align)) {
             return Math.max(0, (wrapWidth - width) / 2);
         }
@@ -197,12 +197,12 @@ public final class TextGroupRenderer {
         return 0;
     }
 
-    private static Text styledText(AreaTipConfig.HudTextEntry entry, float alpha) {
+    private static Component styledText(AreaTipConfig.HudTextEntry entry, float alpha) {
         String text = entry.text == null ? "" : entry.text;
         if (text.isEmpty() || entry.fontSpans == null || entry.fontSpans.isEmpty()) {
-            return Text.literal(text).setStyle(Style.EMPTY.withFont(fontId(entry.font)));
+            return Component.literal(text).setStyle(Style.EMPTY.withFont(fontId(entry.font)));
         }
-        MutableText root = Text.empty();
+        MutableComponent root = Component.empty();
         int index = 0;
         int length = text.length();
         for (AreaTipConfig.FontSpan span : entry.fontSpans) {
@@ -227,7 +227,7 @@ public final class TextGroupRenderer {
         return root;
     }
 
-    private static void appendRun(MutableText root, String text, int start, int end, String font, Integer color, float alpha) {
+    private static void appendRun(MutableComponent root, String text, int start, int end, String font, Integer color, float alpha) {
         if (end <= start) {
             return;
         }
@@ -235,12 +235,12 @@ public final class TextGroupRenderer {
         if (color != null) {
             style = style.withColor(TextColor.fromRgb(color & 0xFFFFFF));
         }
-        root.append(Text.literal(text.substring(start, end)).setStyle(style));
+        root.append(Component.literal(text.substring(start, end)).setStyle(style));
     }
 
-    private static Identifier fontId(String value) {
-        Identifier parsed = Identifier.tryParse(normalizeFontId(value));
-        return parsed == null ? Identifier.of("minecraft", "default") : parsed;
+    private static ResourceLocation fontId(String value) {
+        ResourceLocation parsed = ResourceLocation.tryParse(normalizeFontId(value));
+        return parsed == null ? ResourceLocation.fromNamespaceAndPath("minecraft", "default") : parsed;
     }
 
     private static String normalizeFontId(String value) {
@@ -289,13 +289,13 @@ public final class TextGroupRenderer {
         }
     }
 
-    private static Identifier textureFor(String relativePath) {
+    private static ResourceLocation textureFor(String relativePath) {
         CachedTexture cached = TEXTURES.get(relativePath);
         if (cached != null) {
             cached.update();
             return cached.id();
         }
-        Identifier bundled = bundledTextureFor(relativePath);
+        ResourceLocation bundled = bundledTextureFor(relativePath);
         if (bundled != null) {
             return bundled;
         }
@@ -305,7 +305,7 @@ public final class TextGroupRenderer {
             return null;
         }
         try {
-            Identifier id = Identifier.of(MonvhuaMod.MOD_ID, "dynamic/text_area/" + safeId(relativePath));
+            ResourceLocation id = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dynamic/text_area/" + safeId(relativePath));
             CachedTexture texture = createTexture(id, "monvhua text area " + relativePath, path);
             TEXTURES.put(relativePath, texture);
             return id;
@@ -318,7 +318,7 @@ public final class TextGroupRenderer {
         return value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9/._-]", "_");
     }
 
-    private static Identifier bundledTextureFor(String relativePath) {
+    private static ResourceLocation bundledTextureFor(String relativePath) {
         Path path = bundledTextUiPath(relativePath);
         if (path == null || !Files.isRegularFile(path)) {
             return null;
@@ -330,7 +330,7 @@ public final class TextGroupRenderer {
             return cached.id();
         }
         try {
-            Identifier id = Identifier.of(MonvhuaMod.MOD_ID, "dynamic/text_area_builtin/" + safeId(relativePath));
+            ResourceLocation id = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dynamic/text_area_builtin/" + safeId(relativePath));
             CachedTexture texture = createTexture(id, "monvhua text area builtin " + relativePath, path);
             TEXTURES.put(cacheKey, texture);
             return id;
@@ -339,16 +339,16 @@ public final class TextGroupRenderer {
         }
     }
 
-    private static CachedTexture createTexture(Identifier id, String name, Path path) throws IOException {
+    private static CachedTexture createTexture(ResourceLocation id, String name, Path path) throws IOException {
         if (isGif(path)) {
             GifImage gif = readGif(path);
             AnimatedCachedTexture cached = new AnimatedCachedTexture(id, gif.frames());
-            MinecraftClient.getInstance().getTextureManager().registerTexture(id, cached.texture());
+            Minecraft.getInstance().getTextureManager().register(id, cached.texture());
             return cached;
         }
         NativeImage image = readNativeImage(path);
-        NativeImageBackedTexture texture = new NativeImageBackedTexture(() -> name, image);
-        MinecraftClient.getInstance().getTextureManager().registerTexture(id, texture);
+        DynamicTexture texture = new DynamicTexture(() -> name, image);
+        Minecraft.getInstance().getTextureManager().register(id, texture);
         return new StaticCachedTexture(id, texture);
     }
 
@@ -484,7 +484,7 @@ public final class TextGroupRenderer {
         NativeImage image = new NativeImage(buffered.getWidth(), buffered.getHeight(), false);
         for (int y = 0; y < buffered.getHeight(); y++) {
             for (int x = 0; x < buffered.getWidth(); x++) {
-                image.setColorArgb(x, y, buffered.getRGB(x, y));
+                image.setPixel(x, y, buffered.getRGB(x, y));
             }
         }
         return image;
@@ -502,7 +502,7 @@ public final class TextGroupRenderer {
     }
 
     private interface CachedTexture {
-        Identifier id();
+        ResourceLocation id();
 
         default void update() {
         }
@@ -510,23 +510,23 @@ public final class TextGroupRenderer {
         void close();
     }
 
-    private record StaticCachedTexture(Identifier id, NativeImageBackedTexture texture) implements CachedTexture {
+    private record StaticCachedTexture(ResourceLocation id, DynamicTexture texture) implements CachedTexture {
         @Override
         public void close() {
         }
     }
 
     private static final class AnimatedCachedTexture implements CachedTexture {
-        private final Identifier id;
-        private final NativeImageBackedTexture texture;
+        private final ResourceLocation id;
+        private final DynamicTexture texture;
         private final List<GifFrame> frames;
         private final int totalDuration;
         private int lastFrame = -1;
 
-        AnimatedCachedTexture(Identifier id, List<GifFrame> frames) {
+        AnimatedCachedTexture(ResourceLocation id, List<GifFrame> frames) {
             this.id = id;
             this.frames = frames;
-            this.texture = new NativeImageBackedTexture(() -> "monvhua text area gif " + id, copyNativeImage(frames.get(0).image()));
+            this.texture = new DynamicTexture(() -> "monvhua text area gif " + id, copyNativeImage(frames.get(0).image()));
             int duration = 0;
             for (GifFrame frame : frames) {
                 duration += frame.delayMillis();
@@ -535,7 +535,7 @@ public final class TextGroupRenderer {
         }
 
         @Override
-        public Identifier id() {
+        public ResourceLocation id() {
             return id;
         }
 
@@ -544,12 +544,12 @@ public final class TextGroupRenderer {
             updateFrame();
         }
 
-        NativeImageBackedTexture texture() {
+        DynamicTexture texture() {
             return texture;
         }
 
         private void updateFrame() {
-            int tick = Math.floorMod((int) Util.getMeasuringTimeMs(), totalDuration);
+            int tick = Math.floorMod((int) Util.getMillis(), totalDuration);
             int accumulated = 0;
             int frameIndex = 0;
             for (int i = 0; i < frames.size(); i++) {
@@ -562,7 +562,7 @@ public final class TextGroupRenderer {
             if (frameIndex == lastFrame) {
                 return;
             }
-            texture.setImage(copyNativeImage(frames.get(frameIndex).image()));
+            texture.setPixels(copyNativeImage(frames.get(frameIndex).image()));
             texture.upload();
             lastFrame = frameIndex;
         }

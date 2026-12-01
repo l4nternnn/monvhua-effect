@@ -3,24 +3,23 @@ package com.kuilunfuzhe.monvhua.features.area_tip;
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.kuilunfuzhe.monvhua.features.gravity.GravityAreaSpec;
 import com.kuilunfuzhe.monvhua.item.config.AreaTipConfig;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
-
+import com.mojang.blaze3d.platform.NativeImage;
 import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 
 public class AreaTipConfigScreen extends Screen {
     private static final int COLOR_MAP_SIZE = 116;
     private static final int HUE_WIDTH = 12;
-    private static final Identifier COLOR_MAP_TEXTURE_ID = Identifier.of(MonvhuaMod.MOD_ID, "dynamic/area_tip_color_map");
+    private static final ResourceLocation COLOR_MAP_TEXTURE_ID = ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dynamic/area_tip_color_map");
 
     private AreaTipConfig config;
     private int selectedIndex;
@@ -32,11 +31,11 @@ public class AreaTipConfigScreen extends Screen {
     private int mapX;
     private int mapY;
     private int hueX;
-    private TextFieldWidget nameField;
-    private TextFieldWidget messageField;
-    private ButtonWidget shapeButton;
-    private ButtonWidget halfButton;
-    private NativeImageBackedTexture colorMapTexture;
+    private EditBox nameField;
+    private EditBox messageField;
+    private Button shapeButton;
+    private Button halfButton;
+    private DynamicTexture colorMapTexture;
     private float hue = 0.13F;
     private float saturation = 1.0F;
     private float value = 1.0F;
@@ -45,7 +44,7 @@ public class AreaTipConfigScreen extends Screen {
     private boolean updatingFields;
 
     public AreaTipConfigScreen() {
-        super(Text.literal("Area Tip"));
+        super(Component.literal("Area Tip"));
         this.config = AreaTipConfig.getInstance();
         this.selectedIndex = selectedIndexFromConfig();
         loadColor(currentGroup().color);
@@ -71,27 +70,27 @@ public class AreaTipConfigScreen extends Screen {
 
         int editorX = panelX + leftWidth + 12;
         int editorWidth = panelWidth - leftWidth - 24;
-        nameField = addDrawableChild(new TextFieldWidget(textRenderer, editorX, panelY + 28, editorWidth / 2 - 6, 18, Text.literal("Name")));
+        nameField = addRenderableWidget(new EditBox(font, editorX, panelY + 28, editorWidth / 2 - 6, 18, Component.literal("Name")));
         nameField.setMaxLength(64);
-        nameField.setChangedListener(value -> {
+        nameField.setResponder(value -> {
             if (!updatingFields) {
                 currentGroup().name = value;
             }
         });
 
-        messageField = addDrawableChild(new TextFieldWidget(textRenderer, editorX, panelY + panelHeight - 42, editorWidth, 18, Text.literal("Message")));
+        messageField = addRenderableWidget(new EditBox(font, editorX, panelY + panelHeight - 42, editorWidth, 18, Component.literal("Message")));
         messageField.setMaxLength(AreaTipConfig.MAX_MESSAGE_LENGTH);
-        messageField.setChangedListener(value -> {
+        messageField.setResponder(value -> {
             if (!updatingFields) {
                 currentGroup().message = value;
             }
         });
 
-        shapeButton = addDrawableChild(ButtonWidget.builder(Text.empty(), button -> cycleShape())
-                .dimensions(editorX, panelY + 58, 78, 18)
+        shapeButton = addRenderableWidget(Button.builder(Component.empty(), button -> cycleShape())
+                .bounds(editorX, panelY + 58, 78, 18)
                 .build());
-        halfButton = addDrawableChild(ButtonWidget.builder(Text.empty(), button -> cycleHalf())
-                .dimensions(editorX + 84, panelY + 58, 78, 18)
+        halfButton = addRenderableWidget(Button.builder(Component.empty(), button -> cycleHalf())
+                .bounds(editorX + 84, panelY + 58, 78, 18)
                 .build());
 
         int sizeY = panelY + 86;
@@ -102,14 +101,14 @@ public class AreaTipConfigScreen extends Screen {
         addSizeButton(editorX, sizeY + 48, "Z-", 2, -1);
         addSizeButton(editorX + 34, sizeY + 48, "Z+", 2, 1);
 
-        addDrawableChild(ButtonWidget.builder(Text.literal("New"), button -> newGroup())
-                .dimensions(panelX + 10, panelY + panelHeight - 48, 48, 18)
+        addRenderableWidget(Button.builder(Component.literal("New"), button -> newGroup())
+                .bounds(panelX + 10, panelY + panelHeight - 48, 48, 18)
                 .build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Delete"), button -> deleteGroup())
-                .dimensions(panelX + 64, panelY + panelHeight - 48, 58, 18)
+        addRenderableWidget(Button.builder(Component.literal("Delete"), button -> deleteGroup())
+                .bounds(panelX + 64, panelY + panelHeight - 48, 58, 18)
                 .build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Done"), button -> close())
-                .dimensions(panelX + panelWidth - 62, panelY + panelHeight - 22, 52, 18)
+        addRenderableWidget(Button.builder(Component.literal("Done"), button -> onClose())
+                .bounds(panelX + panelWidth - 62, panelY + panelHeight - 22, 52, 18)
                 .build());
 
         mapX = panelX + panelWidth - COLOR_MAP_SIZE - HUE_WIDTH - 28;
@@ -120,11 +119,11 @@ public class AreaTipConfigScreen extends Screen {
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
         uploadColorMapIfNeeded();
         context.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, 0xE0121218);
         context.fill(panelX + leftWidth, panelY, panelX + leftWidth + 1, panelY + panelHeight, 0xFF3C3C44);
-        context.drawText(textRenderer, title, panelX + 10, panelY + 10, 0xFFFFFFFF, false);
+        context.drawString(font, title, panelX + 10, panelY + 10, 0xFFFFFFFF, false);
         drawGroups(context, mouseX, mouseY);
         drawEditor(context);
         drawColorPicker(context);
@@ -179,13 +178,13 @@ public class AreaTipConfigScreen extends Screen {
     public void removed() {
         sendConfigUpdate();
         if (colorMapTexture != null) {
-            MinecraftClient.getInstance().getTextureManager().destroyTexture(COLOR_MAP_TEXTURE_ID);
+            Minecraft.getInstance().getTextureManager().release(COLOR_MAP_TEXTURE_ID);
             colorMapTexture = null;
         }
     }
 
     private void addSizeButton(int x, int y, String label, int axis, int delta) {
-        addDrawableChild(ButtonWidget.builder(Text.literal(label), button -> {
+        addRenderableWidget(Button.builder(Component.literal(label), button -> {
             AreaTipConfig.GroupConfig group = currentGroup();
             if (axis == 0) {
                 group.sizeX = clampSize(group.sizeX + delta);
@@ -200,10 +199,10 @@ public class AreaTipConfigScreen extends Screen {
                 group.sizeY = size;
                 group.sizeZ = size;
             }
-        }).dimensions(x, y, 30, 18).build());
+        }).bounds(x, y, 30, 18).build());
     }
 
-    private void drawGroups(DrawContext context, int mouseX, int mouseY) {
+    private void drawGroups(GuiGraphics context, int mouseX, int mouseY) {
         int listX = panelX + 8;
         int listY = panelY + 30;
         int rowWidth = leftWidth - 16;
@@ -216,26 +215,26 @@ public class AreaTipConfigScreen extends Screen {
             int bg = i == selectedIndex ? 0xFF363F4D : (groupRowAt(mouseX, mouseY) == i ? 0x66363F4D : 0x00000000);
             context.fill(listX, y, listX + rowWidth, y + 18, bg);
             context.fill(listX + 4, y + 4, listX + 14, y + 14, group.color);
-            context.drawText(textRenderer, Text.literal(group.name), listX + 20, y + 5, 0xFFE8E8EE, false);
+            context.drawString(font, Component.literal(group.name), listX + 20, y + 5, 0xFFE8E8EE, false);
         }
     }
 
-    private void drawEditor(DrawContext context) {
+    private void drawEditor(GuiGraphics context) {
         AreaTipConfig.GroupConfig group = currentGroup();
         int editorX = panelX + leftWidth + 12;
-        context.drawText(textRenderer, Text.literal("Group"), editorX, panelY + 16, 0xFFB8B8C2, false);
-        context.drawText(textRenderer, Text.literal("Size " + group.sizeX + " x " + group.sizeY + " x " + group.sizeZ),
+        context.drawString(font, Component.literal("Group"), editorX, panelY + 16, 0xFFB8B8C2, false);
+        context.drawString(font, Component.literal("Size " + group.sizeX + " x " + group.sizeY + " x " + group.sizeZ),
                 editorX + 78, panelY + 93, 0xFFE8E8EE, false);
-        context.drawText(textRenderer, Text.literal("Text"), editorX, panelY + panelHeight - 54, 0xFFB8B8C2, false);
+        context.drawString(font, Component.literal("Text"), editorX, panelY + panelHeight - 54, 0xFFB8B8C2, false);
     }
 
-    private void drawColorPicker(DrawContext context) {
+    private void drawColorPicker(GuiGraphics context) {
         AreaTipConfig.GroupConfig group = currentGroup();
-        context.drawText(textRenderer, Text.literal(String.format("#%06X", group.color & 0xFFFFFF)),
+        context.drawString(font, Component.literal(String.format("#%06X", group.color & 0xFFFFFF)),
                 mapX, mapY - 14, 0xFFE8E8EE, false);
         context.fill(mapX - 18, mapY - 16, mapX - 4, mapY - 2, group.color);
         drawBorder(context, mapX - 18, mapY - 16, 14, 14);
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, COLOR_MAP_TEXTURE_ID,
+        context.blit(RenderPipelines.GUI_TEXTURED, COLOR_MAP_TEXTURE_ID,
                 mapX, mapY, 0.0F, 0.0F, COLOR_MAP_SIZE, COLOR_MAP_SIZE, COLOR_MAP_SIZE, COLOR_MAP_SIZE);
         drawBorder(context, mapX, mapY, COLOR_MAP_SIZE, COLOR_MAP_SIZE);
         for (int y = 0; y < COLOR_MAP_SIZE; y++) {
@@ -246,7 +245,7 @@ public class AreaTipConfigScreen extends Screen {
         drawCursors(context);
     }
 
-    private void drawCursors(DrawContext context) {
+    private void drawCursors(GuiGraphics context) {
         int sx = mapX + Math.round(saturation * (COLOR_MAP_SIZE - 1));
         int sy = mapY + Math.round((1.0F - value) * (COLOR_MAP_SIZE - 1));
         context.fill(sx - 4, sy - 1, sx + 5, sy + 1, 0xFFFFFFFF);
@@ -258,13 +257,13 @@ public class AreaTipConfigScreen extends Screen {
 
     private boolean pick(double mouseX, double mouseY) {
         if (mouseX >= mapX && mouseX < mapX + COLOR_MAP_SIZE && mouseY >= mapY && mouseY < mapY + COLOR_MAP_SIZE) {
-            saturation = MathHelper.clamp((float) ((mouseX - mapX) / (COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
-            value = MathHelper.clamp(1.0F - (float) ((mouseY - mapY) / (COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
+            saturation = Mth.clamp((float) ((mouseX - mapX) / (COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
+            value = Mth.clamp(1.0F - (float) ((mouseY - mapY) / (COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
             syncColor();
             return true;
         }
         if (mouseX >= hueX && mouseX < hueX + HUE_WIDTH && mouseY >= mapY && mouseY < mapY + COLOR_MAP_SIZE) {
-            hue = MathHelper.clamp((float) ((mouseY - mapY) / (COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
+            hue = Mth.clamp((float) ((mouseY - mapY) / (COLOR_MAP_SIZE - 1)), 0.0F, 1.0F);
             uploadedHue = -1.0F;
             syncColor();
             return true;
@@ -285,14 +284,14 @@ public class AreaTipConfigScreen extends Screen {
             float v = 1.0F - (float) y / (COLOR_MAP_SIZE - 1);
             for (int x = 0; x < COLOR_MAP_SIZE; x++) {
                 float s = (float) x / (COLOR_MAP_SIZE - 1);
-                image.setColorArgb(x, y, 0xFF000000 | hsvToRgb(hue, s, v));
+                image.setPixel(x, y, 0xFF000000 | hsvToRgb(hue, s, v));
             }
         }
         if (colorMapTexture == null) {
-            colorMapTexture = new NativeImageBackedTexture(() -> "monvhua area tip color map", image);
-            MinecraftClient.getInstance().getTextureManager().registerTexture(COLOR_MAP_TEXTURE_ID, colorMapTexture);
+            colorMapTexture = new DynamicTexture(() -> "monvhua area tip color map", image);
+            Minecraft.getInstance().getTextureManager().register(COLOR_MAP_TEXTURE_ID, colorMapTexture);
         } else {
-            colorMapTexture.setImage(image);
+            colorMapTexture.setPixels(image);
             colorMapTexture.upload();
         }
         uploadedHue = hue;
@@ -301,11 +300,11 @@ public class AreaTipConfigScreen extends Screen {
     private void refreshFields() {
         AreaTipConfig.GroupConfig group = currentGroup();
         updatingFields = true;
-        nameField.setText(group.name);
-        messageField.setText(group.message);
+        nameField.setValue(group.name);
+        messageField.setValue(group.message);
         updatingFields = false;
-        shapeButton.setMessage(Text.literal("Shape: " + shapeName(group.shape)));
-        halfButton.setMessage(Text.literal("Half: " + halfName(group.half)));
+        shapeButton.setMessage(Component.literal("Shape: " + shapeName(group.shape)));
+        halfButton.setMessage(Component.literal("Half: " + halfName(group.half)));
     }
 
     private void selectGroup(int index) {
@@ -412,7 +411,7 @@ public class AreaTipConfigScreen extends Screen {
         }
     }
 
-    private static void drawBorder(DrawContext context, int x, int y, int width, int height) {
+    private static void drawBorder(GuiGraphics context, int x, int y, int width, int height) {
         context.fill(x - 1, y - 1, x + width + 1, y, 0xFFB8B8C2);
         context.fill(x - 1, y + height, x + width + 1, y + height + 1, 0xFF111116);
         context.fill(x - 1, y - 1, x, y + height + 1, 0xFFB8B8C2);

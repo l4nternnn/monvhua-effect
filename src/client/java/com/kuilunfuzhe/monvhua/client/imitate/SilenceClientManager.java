@@ -1,12 +1,12 @@
 package com.kuilunfuzhe.monvhua.client.imitate;
 
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
 
 public class SilenceClientManager {
 
@@ -56,9 +56,9 @@ public class SilenceClientManager {
         LOGGER.info("玩家 {} 静音效果已清除", playerUUID);
     }
 
-    public static Text getGarbledText(String originalText) {
+    public static Component getGarbledText(String originalText) {
         if (!isSilenced()) {
-            return Text.literal(originalText);
+            return Component.literal(originalText);
         }
 
         StringBuilder garbled = new StringBuilder();
@@ -76,8 +76,8 @@ public class SilenceClientManager {
             }
         }
 
-        return Text.literal(garbled.toString())
-                .formatted(Formatting.OBFUSCATED)
-                .formatted(Formatting.RED);
+        return Component.literal(garbled.toString())
+                .withStyle(ChatFormatting.OBFUSCATED)
+                .withStyle(ChatFormatting.RED);
     }
 }

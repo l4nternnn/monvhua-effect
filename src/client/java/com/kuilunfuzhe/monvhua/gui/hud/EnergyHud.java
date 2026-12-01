@@ -4,8 +4,7 @@ import com.kuilunfuzhe.monvhua.features.floating.floating;
 import com.kuilunfuzhe.monvhua.network.floating.FloatingEnergySyncS2CPacket;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.Minecraft;
 
 public class EnergyHud {
 
@@ -27,15 +26,15 @@ public class EnergyHud {
 
         // HUD 渲染
         HudRenderCallback.EVENT.register((drawContext, tickDelta) -> {
-            MinecraftClient client = MinecraftClient.getInstance();
+            Minecraft client = Minecraft.getInstance();
             if (client.player == null) return;
 
             // 显示条件：漂浮中 或者 能量未满
             boolean shouldShow = floating.isFloating() || currentEnergy < maxEnergy;
             if (!shouldShow) return;
 
-            int screenWidth = drawContext.getScaledWindowWidth();
-            int screenHeight = drawContext.getScaledWindowHeight();
+            int screenWidth = drawContext.guiWidth();
+            int screenHeight = drawContext.guiHeight();
             int barWidth = 80;
             int barHeight = 5;
             int x = (screenWidth - barWidth) / 2;
@@ -65,7 +64,7 @@ public class EnergyHud {
             String text = String.format("%.0f/%.0f", currentEnergy, maxEnergy);
             int textX = x + barWidth + 5;
             int textY = y - 2;
-            drawContext.drawText(client.textRenderer, text, textX, textY, 0xFFFFFF, true);
+            drawContext.drawString(client.font, text, textX, textY, 0xFFFFFF, true);
         });
     }
 }

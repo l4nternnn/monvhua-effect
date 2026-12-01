@@ -1,14 +1,14 @@
 package com.kuilunfuzhe.monvhua.features.portal;
 
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.Vec3;
 
-public record PortalFrame(Vec3d center,
-                          Vec3d widthAxis,
-                          Vec3d heightAxis,
-                          Vec3d normal,
-                          Vec3d contentNormal,
+public record PortalFrame(Vec3 center,
+                          Vec3 widthAxis,
+                          Vec3 heightAxis,
+                          Vec3 normal,
+                          Vec3 contentNormal,
                           int width,
                           int height) {
     public PortalFrame {
@@ -16,32 +16,32 @@ public record PortalFrame(Vec3d center,
         height = Math.max(1, height);
         widthAxis = widthAxis.normalize();
         heightAxis = heightAxis.normalize();
-        normal = widthAxis.crossProduct(heightAxis).normalize();
-        contentNormal = normal.multiply(-1.0D);
+        normal = widthAxis.cross(heightAxis).normalize();
+        contentNormal = normal.scale(-1.0D);
     }
 
     public static PortalFrame of(BlockPos origin, Direction facing, int width, int height) {
         Direction direction = facing == null ? Direction.NORTH : facing;
         int safeWidth = Math.max(1, width);
         int safeHeight = Math.max(1, height);
-        Vec3d center = Vec3d.ofCenter(origin)
-                .add(gridWidthAxis(direction).multiply((safeWidth - 1) * 0.5D))
-                .add(gridHeightAxis(direction).multiply((safeHeight - 1) * 0.5D));
+        Vec3 center = Vec3.atCenterOf(origin)
+                .add(gridWidthAxis(direction).scale((safeWidth - 1) * 0.5D))
+                .add(gridHeightAxis(direction).scale((safeHeight - 1) * 0.5D));
         return centered(center, direction, safeWidth, safeHeight);
     }
 
     public static PortalFrame local(Direction facing, int width, int height) {
-        return of(BlockPos.ORIGIN, facing, width, height);
+        return of(BlockPos.ZERO, facing, width, height);
     }
 
-    public static PortalFrame centered(Vec3d center, Direction facing, int width, int height) {
+    public static PortalFrame centered(Vec3 center, Direction facing, int width, int height) {
         Direction direction = facing == null ? Direction.NORTH : facing;
         return new PortalFrame(
                 center,
                 orientedWidthAxis(direction),
                 orientedHeightAxis(direction),
                 normal(direction),
-                normal(direction).multiply(-1.0D),
+                normal(direction).scale(-1.0D),
                 width,
                 height
         );
@@ -51,50 +51,50 @@ public record PortalFrame(Vec3d center,
         if (pos == null) {
             return false;
         }
-        Vec3d local = Vec3d.ofCenter(pos).subtract(center);
-        return Math.abs(local.dotProduct(normal)) <= 0.501D
-                && containsProjection(Vec3d.ofCenter(pos), 0.0D);
+        Vec3 local = Vec3.atCenterOf(pos).subtract(center);
+        return Math.abs(local.dot(normal)) <= 0.501D
+                && containsProjection(Vec3.atCenterOf(pos), 0.0D);
     }
 
-    public boolean containsProjection(Vec3d pos, double margin) {
-        Vec3d local = pos.subtract(center);
-        return Math.abs(local.dotProduct(widthAxis)) <= width * 0.5D + margin
-                && Math.abs(local.dotProduct(heightAxis)) <= height * 0.5D + margin;
+    public boolean containsProjection(Vec3 pos, double margin) {
+        Vec3 local = pos.subtract(center);
+        return Math.abs(local.dot(widthAxis)) <= width * 0.5D + margin
+                && Math.abs(local.dot(heightAxis)) <= height * 0.5D + margin;
     }
 
-    public static Vec3d normal(Direction direction) {
+    public static Vec3 normal(Direction direction) {
         Direction facing = direction == null ? Direction.NORTH : direction;
-        return new Vec3d(facing.getOffsetX(), facing.getOffsetY(), facing.getOffsetZ());
+        return new Vec3(facing.getStepX(), facing.getStepY(), facing.getStepZ());
     }
 
-    public static Vec3d gridWidthAxis(Direction facing) {
+    public static Vec3 gridWidthAxis(Direction facing) {
         Direction direction = facing == null ? Direction.NORTH : facing;
         return direction.getAxis() == Direction.Axis.X
-                ? new Vec3d(0.0D, 0.0D, 1.0D)
-                : new Vec3d(1.0D, 0.0D, 0.0D);
+                ? new Vec3(0.0D, 0.0D, 1.0D)
+                : new Vec3(1.0D, 0.0D, 0.0D);
     }
 
-    public static Vec3d gridHeightAxis(Direction facing) {
+    public static Vec3 gridHeightAxis(Direction facing) {
         Direction direction = facing == null ? Direction.NORTH : facing;
         return direction.getAxis() == Direction.Axis.Y
-                ? new Vec3d(0.0D, 0.0D, 1.0D)
-                : new Vec3d(0.0D, 1.0D, 0.0D);
+                ? new Vec3(0.0D, 0.0D, 1.0D)
+                : new Vec3(0.0D, 1.0D, 0.0D);
     }
 
-    private static Vec3d orientedWidthAxis(Direction facing) {
+    private static Vec3 orientedWidthAxis(Direction facing) {
         return switch (facing) {
-            case NORTH -> new Vec3d(-1.0D, 0.0D, 0.0D);
-            case SOUTH -> new Vec3d(1.0D, 0.0D, 0.0D);
-            case WEST -> new Vec3d(0.0D, 0.0D, 1.0D);
-            case EAST -> new Vec3d(0.0D, 0.0D, -1.0D);
-            case UP -> new Vec3d(-1.0D, 0.0D, 0.0D);
-            case DOWN -> new Vec3d(1.0D, 0.0D, 0.0D);
+            case NORTH -> new Vec3(-1.0D, 0.0D, 0.0D);
+            case SOUTH -> new Vec3(1.0D, 0.0D, 0.0D);
+            case WEST -> new Vec3(0.0D, 0.0D, 1.0D);
+            case EAST -> new Vec3(0.0D, 0.0D, -1.0D);
+            case UP -> new Vec3(-1.0D, 0.0D, 0.0D);
+            case DOWN -> new Vec3(1.0D, 0.0D, 0.0D);
         };
     }
 
-    private static Vec3d orientedHeightAxis(Direction facing) {
+    private static Vec3 orientedHeightAxis(Direction facing) {
         return facing.getAxis() == Direction.Axis.Y
-                ? new Vec3d(0.0D, 0.0D, 1.0D)
-                : new Vec3d(0.0D, 1.0D, 0.0D);
+                ? new Vec3(0.0D, 0.0D, 1.0D)
+                : new Vec3(0.0D, 1.0D, 0.0D);
     }
 }

@@ -1,10 +1,9 @@
 package com.kuilunfuzhe.monvhua.client.imitate;
 
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -17,32 +16,32 @@ public class ImitateCooldownNotifier {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.player == null) return;
 
-            UUID uuid = client.player.getUuid();
+            UUID uuid = client.player.getUUID();
 
             checkSwitchCooldownEnd(client, uuid);
             checkSoundWaveCooldownEnd(client, uuid);
         });
     }
 
-    private static void checkSwitchCooldownEnd(MinecraftClient client, UUID uuid) {
+    private static void checkSwitchCooldownEnd(Minecraft client, UUID uuid) {
         int remaining = ImitateClientManager.getSwitchCooldownRemaining(uuid);
         boolean wasActive = wasSwitchCooldownActive.getOrDefault(uuid, false);
         boolean isActive = remaining > 0;
 
         if (wasActive && !isActive) {
-            client.player.sendMessage(Text.literal("§a模仿魔法冷却结束").formatted(Formatting.GREEN), true);
+            client.player.displayClientMessage(Component.literal("§a模仿魔法冷却结束").withStyle(ChatFormatting.GREEN), true);
         }
 
         wasSwitchCooldownActive.put(uuid, isActive);
     }
 
-    private static void checkSoundWaveCooldownEnd(MinecraftClient client, UUID uuid) {
+    private static void checkSoundWaveCooldownEnd(Minecraft client, UUID uuid) {
         int remaining = ImitateClientManager.getSoundWaveCooldownRemaining(uuid);
         boolean wasActive = wasSoundWaveCooldownActive.getOrDefault(uuid, false);
         boolean isActive = remaining > 0;
 
         if (wasActive && !isActive) {
-            client.player.sendMessage(Text.literal("§b声波震荡冷却结束").formatted(Formatting.AQUA), true);
+            client.player.displayClientMessage(Component.literal("§b声波震荡冷却结束").withStyle(ChatFormatting.AQUA), true);
         }
 
         wasSoundWaveCooldownActive.put(uuid, isActive);

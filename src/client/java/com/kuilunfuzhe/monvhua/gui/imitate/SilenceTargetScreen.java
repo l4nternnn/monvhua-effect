@@ -5,13 +5,13 @@ import com.kuilunfuzhe.monvhua.network.imitate.RequestSilenceTargetsC2SPacket;
 import com.kuilunfuzhe.monvhua.network.imitate.SilencePacket;
 import com.kuilunfuzhe.monvhua.network.imitate.SilenceTargetsS2CPacket;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.TextWidget;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.StringWidget;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Player;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -41,17 +41,17 @@ public class SilenceTargetScreen extends Screen {
     private boolean loadedTargets;
 
     public SilenceTargetScreen(double radius) {
-        super(Text.literal("屏蔽声音"));
+        super(Component.literal("屏蔽声音"));
         this.radius = radius;
     }
 
     private static class PlayerInfo {
         final UUID uuid;
-        final Text name;
+        final Component name;
         final String sortName;
         final double distance;
 
-        PlayerInfo(UUID uuid, Text name, String sortName, double distance) {
+        PlayerInfo(UUID uuid, Component name, String sortName, double distance) {
             this.uuid = uuid;
             this.name = name;
             this.sortName = sortName;
@@ -63,20 +63,20 @@ public class SilenceTargetScreen extends Screen {
     protected void init() {
         super.init();
         requestTargets();
-        rebuildWidgets();
+        rebuildTargetWidgets();
     }
 
     public void receiveTargets(SilenceTargetsS2CPacket packet) {
         nearbyPlayers.clear();
-        if (client != null && client.player != null && client.world != null) {
-            UUID myUuid = client.player.getUuid();
+        if (minecraft != null && minecraft.player != null && minecraft.level != null) {
+            UUID myUuid = minecraft.player.getUUID();
             LOGGER.info("检测周围玩家，半径: {}", radius);
-            for (PlayerEntity player : client.world.getPlayers()) {
-                if (!player.getUuid().equals(myUuid)) {
-                    double distance = client.player.distanceTo(player);
+            for (Player player : minecraft.level.players()) {
+                if (!player.getUUID().equals(myUuid)) {
+                    double distance = minecraft.player.distanceTo(player);
                     LOGGER.info("发现玩家: {}, 距离: {}", player.getName().getString(), distance);
                     if (distance <= radius) {
-                        nearbyPlayers.add(new PlayerInfo(player.getUuid(), player.getName(), player.getName().getString(), distance));
+                        nearbyPlayers.add(new PlayerInfo(player.getUUID(), player.getName(), player.getName().getString(), distance));
                         LOGGER.info("玩家 {} 在范围内，添加到列表", player.getName().getString());
                     }
                 }
@@ -87,17 +87,17 @@ public class SilenceTargetScreen extends Screen {
             LOGGER.warn("无法获取客户端世界或玩家");
         }
         loadedTargets = true;
-        rebuildWidgets();
+        rebuildTargetWidgets();
     }
 
     private void requestTargets() {
-        if (client != null && client.player != null) {
+        if (minecraft != null && minecraft.player != null) {
             ClientPlayNetworking.send(new RequestSilenceTargetsC2SPacket(radius));
         }
     }
 
-    private void rebuildWidgets() {
-        clearChildren();
+    private void rebuildTargetWidgets() {
+        clearWidgets();
 
         int totalButtons = nearbyPlayers.size();
         int rows = Math.min(totalButtons, MAX_ROWS);
@@ -105,17 +105,17 @@ public class SilenceTargetScreen extends Screen {
         panelWidth = BUTTON_WIDTH + PADDING * 2;
         panelHeight = HEADER_HEIGHT + rows * (BUTTON_HEIGHT + BUTTON_SPACING) - BUTTON_SPACING + FOOTER_HEIGHT + PADDING * 2;
 
-        int sw = this.client.getWindow().getScaledWidth();
-        int sh = this.client.getWindow().getScaledHeight();
+        int sw = this.minecraft.getWindow().getGuiScaledWidth();
+        int sh = this.minecraft.getWindow().getGuiScaledHeight();
         panelX = (sw - panelWidth) / 2;
         panelY = (sh - panelHeight) / 2;
 
-        TextWidget titleWidget = new TextWidget(
+        StringWidget titleWidget = new StringWidget(
                 panelX, panelY + 5, panelWidth, 20,
-                Text.literal("§c✦ 选择静音目标 §r✦"), textRenderer
+                Component.literal("§c✦ 选择静音目标 §r✦"), font
         );
         titleWidget.alignCenter();
-        addDrawableChild(titleWidget);
+        addRenderableWidget(titleWidget);
 
         int startX = panelX + PADDING;
         int startY = panelY + HEADER_HEIGHT;
@@ -124,60 +124,60 @@ public class SilenceTargetScreen extends Screen {
             PlayerInfo info = nearbyPlayers.get(i);
             int y = startY + i * (BUTTON_HEIGHT + BUTTON_SPACING);
 
-            Text displayText = Text.empty()
+            Component displayText = Component.empty()
                     .append(info.name)
-                    .append(Text.literal(" (" + String.format("%.1f", info.distance) + "m)").formatted(Formatting.GRAY));
-            ButtonWidget playerBtn = ButtonWidget.builder(displayText, button -> {
+                    .append(Component.literal(" (" + String.format("%.1f", info.distance) + "m)").withStyle(ChatFormatting.GRAY));
+            Button playerBtn = Button.builder(displayText, button -> {
                         ClientPlayNetworking.send(new SilencePacket(info.uuid));
-                        if (client != null) {
-                            client.setScreen(null);
+                        if (minecraft != null) {
+                            minecraft.setScreen(null);
                         }
                     })
-                    .dimensions(startX, y, BUTTON_WIDTH, BUTTON_HEIGHT)
+                    .bounds(startX, y, BUTTON_WIDTH, BUTTON_HEIGHT)
                     .build();
-            addDrawableChild(playerBtn);
+            addRenderableWidget(playerBtn);
         }
 
         int footerY = startY + rows * (BUTTON_HEIGHT + BUTTON_SPACING) + 10;
         int cancelButtonX = panelX + (panelWidth - BUTTON_WIDTH) / 2;
 
-        ButtonWidget cancelBtn = ButtonWidget.builder(Text.literal("§c✖ 取消"), button -> {
-                    if (client != null) {
-                        client.setScreen(null);
+        Button cancelBtn = Button.builder(Component.literal("§c✖ 取消"), button -> {
+                    if (minecraft != null) {
+                        minecraft.setScreen(null);
                     }
                 })
-                .dimensions(cancelButtonX, footerY, BUTTON_WIDTH, BUTTON_HEIGHT)
+                .bounds(cancelButtonX, footerY, BUTTON_WIDTH, BUTTON_HEIGHT)
                 .build();
-        addDrawableChild(cancelBtn);
+        addRenderableWidget(cancelBtn);
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
         context.fill(0, 0, width, height, 0xCC000000);
 
         context.fill(panelX - 2, panelY - 2, panelX + panelWidth + 2, panelY + panelHeight + 2, 0xFF555555);
         context.fill(panelX - 1, panelY - 1, panelX + panelWidth + 1, panelY + panelHeight + 1, 0xFF333333);
         context.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, 0xF0222222);
 
-        context.drawBorder(panelX, panelY, panelWidth, panelHeight, 0xFF888888);
+        context.renderOutline(panelX, panelY, panelWidth, panelHeight, 0xFF888888);
 
         context.fill(panelX, panelY, panelX + panelWidth, panelY + HEADER_HEIGHT - 5, 0xFF663333);
 
         if (nearbyPlayers.isEmpty()) {
-            Text message = loadedTargets
-                    ? Text.literal("§e附近没有可静音的玩家").formatted(Formatting.YELLOW)
-                    : Text.literal("§7正在获取目标...").formatted(Formatting.GRAY);
-            int textWidth = textRenderer.getWidth(message);
+            Component message = loadedTargets
+                    ? Component.literal("§e附近没有可静音的玩家").withStyle(ChatFormatting.YELLOW)
+                    : Component.literal("§7正在获取目标...").withStyle(ChatFormatting.GRAY);
+            int textWidth = font.width(message);
             int textX = panelX + (panelWidth - textWidth) / 2;
             int textY = panelY + HEADER_HEIGHT + 20;
-            context.drawTextWithShadow(textRenderer, message, textX, textY, 0xFFFFFF);
+            context.drawString(font, message, textX, textY, 0xFFFFFF);
         }
 
         super.render(context, mouseX, mouseY, delta);
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 }

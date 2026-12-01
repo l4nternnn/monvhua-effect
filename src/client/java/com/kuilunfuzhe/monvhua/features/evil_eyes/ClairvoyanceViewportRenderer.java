@@ -6,20 +6,10 @@ import com.kuilunfuzhe.monvhua.features.mirror.FramebufferOverride;
 import com.kuilunfuzhe.monvhua.features.mirror.MirrorFramebufferCompositor;
 import com.kuilunfuzhe.monvhua.mixin.CameraAccessor;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuTextureView;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gl.SimpleFramebuffer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.render.Camera;
-import net.minecraft.client.render.RenderTickCounter;
-import net.minecraft.client.util.ObjectAllocator;
-import net.minecraft.entity.Entity;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.RaycastContext;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector4f;
@@ -27,6 +17,16 @@ import org.joml.Vector4f;
 import java.util.Collection;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import net.minecraft.client.Camera;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
 public final class ClairvoyanceViewportRenderer {
 	private static final AtomicBoolean renderingPreview = new AtomicBoolean(false);
@@ -38,10 +38,10 @@ public final class ClairvoyanceViewportRenderer {
 	private static final int[] INITIAL_LOAD_ORDER = new int[]{0, 1, 2, 3, 4, 5};
 
 	private static final UUID[] selectedTargets = new UUID[SLOT_COUNT];
-	private static final SimpleFramebuffer[] previewFramebuffers = new SimpleFramebuffer[SLOT_COUNT];
+	private static final TextureTarget[] previewFramebuffers = new TextureTarget[SLOT_COUNT];
 	private static final Float[] smoothYaws = new Float[SLOT_COUNT];
 	private static final Double[] smoothDistances = new Double[SLOT_COUNT];
-	private static final Vec3d[] smoothCameraPositions = new Vec3d[SLOT_COUNT];
+	private static final Vec3[] smoothCameraPositions = new Vec3[SLOT_COUNT];
 	private static final long[] lastPreviewRenderTicks = new long[SLOT_COUNT];
 	private static final boolean[] firstFrameRendered = new boolean[SLOT_COUNT];
 	private static int hoveredSlot = -1;
@@ -155,15 +155,15 @@ public final class ClairvoyanceViewportRenderer {
 	}
 
 	public static boolean shouldRenderPreviewWorld() {
-		MinecraftClient client = MinecraftClient.getInstance();
+		Minecraft client = Minecraft.getInstance();
 		return Evil_EyesClient.isViewportMode()
-			&& client.currentScreen instanceof com.kuilunfuzhe.monvhua.gui.evil_eyes.Evil_eyesScreen
+			&& client.screen instanceof com.kuilunfuzhe.monvhua.gui.evil_eyes.Evil_eyesScreen
 			&& (Evil_EyesClient.isSingleSelectedMode() ? hasSingleSelectedTarget() : hasPreviewTarget());
 	}
 
-	public static void renderPreviewWorld(RenderTickCounter tickCounter, GpuBufferSlice fog, Vector4f fogColor, Camera mainCamera, Matrix4f positionMatrix, Matrix4f projectionMatrix) {
-		MinecraftClient client = MinecraftClient.getInstance();
-		if (client.world == null || client.player == null) return;
+	public static void renderPreviewWorld(DeltaTracker tickCounter, GpuBufferSlice fog, Vector4f fogColor, Camera mainCamera, Matrix4f positionMatrix, Matrix4f projectionMatrix) {
+		Minecraft client = Minecraft.getInstance();
+		if (client.level == null || client.player == null) return;
 		if (Evil_EyesClient.isSingleSelectedMode()) {
 			renderSinglePreviewWorld(client, tickCounter, fog, fogColor, mainCamera, positionMatrix, projectionMatrix);
 			return;
@@ -177,13 +177,13 @@ public final class ClairvoyanceViewportRenderer {
 				UUID targetId = selectedTargets[slot];
 				if (targetId == null) continue;
 				if (!shouldRenderSlot(client, slot, initialSlot)) continue;
-				Entity target = client.world.getEntity(targetId);
+				Entity target = client.level.getEntity(targetId);
 				if (target == null || !target.isAlive()) {
 					clearSlot(slot);
 					continue;
 				}
 				renderPreviewSlot(slot, client, target, tickCounter, fog, fogColor, mainCamera, positionMatrix, projectionMatrix);
-				lastPreviewRenderTicks[slot] = client.world.getTime();
+				lastPreviewRenderTicks[slot] = client.level.getGameTime();
 				firstFrameRendered[slot] = true;
 			}
 			compactTargets();
@@ -192,26 +192,26 @@ public final class ClairvoyanceViewportRenderer {
 		}
 	}
 
-	private static void renderSinglePreviewWorld(MinecraftClient client, RenderTickCounter tickCounter, GpuBufferSlice fog, Vector4f fogColor, Camera mainCamera, Matrix4f positionMatrix, Matrix4f projectionMatrix) {
+	private static void renderSinglePreviewWorld(Minecraft client, DeltaTracker tickCounter, GpuBufferSlice fog, Vector4f fogColor, Camera mainCamera, Matrix4f positionMatrix, Matrix4f projectionMatrix) {
 		UUID targetId = selectedTargets[SINGLE_SLOT];
 		if (targetId == null) return;
 		if (renderingPreview.getAndSet(true)) return;
 
 		try {
-			Entity target = client.world.getEntity(targetId);
+			Entity target = client.level.getEntity(targetId);
 			if (target == null || !target.isAlive()) {
 				clearSlot(SINGLE_SLOT);
 				return;
 			}
 			renderPreviewSlot(SINGLE_SLOT, client, target, tickCounter, fog, fogColor, mainCamera, positionMatrix, projectionMatrix);
-			lastPreviewRenderTicks[SINGLE_SLOT] = client.world.getTime();
+			lastPreviewRenderTicks[SINGLE_SLOT] = client.level.getGameTime();
 			firstFrameRendered[SINGLE_SLOT] = true;
 		} finally {
 			renderingPreview.set(false);
 		}
 	}
 
-	private static boolean shouldRenderSlot(MinecraftClient client, int slot, int initialSlot) {
+	private static boolean shouldRenderSlot(Minecraft client, int slot, int initialSlot) {
 		if (slot == hoveredSlot || slot == expandedSlot) {
 			return true;
 		}
@@ -221,7 +221,7 @@ public final class ClairvoyanceViewportRenderer {
 		if (!firstFrameRendered[slot]) {
 			return false;
 		}
-		long now = client.world.getTime();
+		long now = client.level.getGameTime();
 		if (previewFramebuffers[slot] == null && lastPreviewRenderTicks[slot] == 0L) {
 			lastPreviewRenderTicks[slot] = now - IDLE_RENDER_INTERVAL_TICKS + slot * Math.max(1L, IDLE_RENDER_INTERVAL_TICKS / MAX_TARGETS);
 		}
@@ -242,18 +242,18 @@ public final class ClairvoyanceViewportRenderer {
 		return -1;
 	}
 
-	private static void renderPreviewSlot(int slot, MinecraftClient client, Entity target, RenderTickCounter tickCounter, GpuBufferSlice fog, Vector4f fogColor, Camera mainCamera, Matrix4f positionMatrix, Matrix4f projectionMatrix) {
-		int fbw = client.getFramebuffer().textureWidth;
-		int fbh = client.getFramebuffer().textureHeight;
+	private static void renderPreviewSlot(int slot, Minecraft client, Entity target, DeltaTracker tickCounter, GpuBufferSlice fog, Vector4f fogColor, Camera mainCamera, Matrix4f positionMatrix, Matrix4f projectionMatrix) {
+		int fbw = client.getMainRenderTarget().width;
+		int fbh = client.getMainRenderTarget().height;
 		if (fbw <= 0 || fbh <= 0) return;
 		previewFramebuffers[slot] = resizeFbo(previewFramebuffers[slot], "clairvoyance_preview_" + slot, fbw, fbh);
-		SimpleFramebuffer previewFramebuffer = previewFramebuffers[slot];
+		TextureTarget previewFramebuffer = previewFramebuffers[slot];
 
 		ViewPose pose = computeViewPose(slot, client, target);
 		RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(
-			previewFramebuffer.getColorAttachment(),
+			previewFramebuffer.getColorTexture(),
 			0xFF000000,
-			previewFramebuffer.getDepthAttachment(),
+			previewFramebuffer.getDepthTexture(),
 			1.0
 		);
 
@@ -264,25 +264,25 @@ public final class ClairvoyanceViewportRenderer {
 		DhCompat.suspend();
 		IrisMirrorCompat.beginMirrorRender();
 		FramebufferOverride.setOverride(previewFramebuffer);
-		RenderSystem.outputColorTextureOverride = previewFramebuffer.getColorAttachmentView();
-		RenderSystem.outputDepthTextureOverride = previewFramebuffer.getDepthAttachmentView();
+		RenderSystem.outputColorTextureOverride = previewFramebuffer.getColorTextureView();
+		RenderSystem.outputDepthTextureOverride = previewFramebuffer.getDepthTextureView();
 		try {
 			Camera camera = new Camera();
-			camera.update(client.world, client.player, false, false, tickCounter.getTickProgress(false));
+			camera.setup(client.level, client.player, false, false, tickCounter.getGameTimeDeltaPartialTick(false));
 			CameraAccessor accessor = (CameraAccessor) camera;
 			accessor.invokeSetPos(pose.pos.x, pose.pos.y, pose.pos.z);
 			accessor.invokeSetRotation(pose.yaw, pose.pitch);
 
-			Quaternionf rotation = camera.getRotation().conjugate(new Quaternionf());
+			Quaternionf rotation = camera.rotation().conjugate(new Quaternionf());
 			Matrix4f view = new Matrix4f().rotation(rotation);
 			Matrix4f projection = new Matrix4f(projectionMatrix);
-			client.worldRenderer.setupFrustum(pose.pos, view, projection);
-			client.worldRenderer.render(
-				ObjectAllocator.TRIVIAL, tickCounter, false,
+			client.levelRenderer.prepareCullFrustum(pose.pos, view, projection);
+			client.levelRenderer.renderLevel(
+				GraphicsResourceAllocator.UNPOOLED, tickCounter, false,
 				camera, view, projection, fog, fogColor, true
 			);
 		} finally {
-			client.worldRenderer.setupFrustum(mainCamera.getPos(), new Matrix4f(positionMatrix), new Matrix4f(projectionMatrix));
+			client.levelRenderer.prepareCullFrustum(mainCamera.getPosition(), new Matrix4f(positionMatrix), new Matrix4f(projectionMatrix));
 			RenderSystem.restoreProjectionMatrix();
 			RenderSystem.setShaderFog(previousFog);
 			RenderSystem.outputColorTextureOverride = previousColorOutput;
@@ -293,46 +293,46 @@ public final class ClairvoyanceViewportRenderer {
 		}
 	}
 
-	public static void renderPreviewRect(DrawContext context, int x, int y, int width, int height) {
+	public static void renderPreviewRect(GuiGraphics context, int x, int y, int width, int height) {
 		renderPreviewRect(context, 0, x, y, width, height);
 	}
 
-	public static void renderPreviewRect(DrawContext context, int slot, int x, int y, int width, int height) {
+	public static void renderPreviewRect(GuiGraphics context, int slot, int x, int y, int width, int height) {
 		if (slot < 0 || slot >= MAX_TARGETS) return;
 		renderPreviewSlotRect(context, slot, x, y, width, height);
 	}
 
-	public static void renderSingleSelectedRect(DrawContext context, int x, int y, int width, int height) {
+	public static void renderSingleSelectedRect(GuiGraphics context, int x, int y, int width, int height) {
 		renderPreviewSlotRect(context, SINGLE_SLOT, x, y, width, height);
 	}
 
-	private static void renderPreviewSlotRect(DrawContext context, int slot, int x, int y, int width, int height) {
+	private static void renderPreviewSlotRect(GuiGraphics context, int slot, int x, int y, int width, int height) {
 		if (slot < 0 || slot >= SLOT_COUNT) return;
-		SimpleFramebuffer previewFramebuffer = previewFramebuffers[slot];
+		TextureTarget previewFramebuffer = previewFramebuffers[slot];
 		if (selectedTargets[slot] == null) return;
-		MinecraftClient client = MinecraftClient.getInstance();
+		Minecraft client = Minecraft.getInstance();
 		if (previewFramebuffer == null) {
 			renderLoadingRect(context, client, x, y, width, height);
 			return;
 		}
-		var mainFramebuffer = client.getFramebuffer();
-		if (previewFramebuffer.textureWidth != mainFramebuffer.textureWidth || previewFramebuffer.textureHeight != mainFramebuffer.textureHeight) {
+		var mainFramebuffer = client.getMainRenderTarget();
+		if (previewFramebuffer.width != mainFramebuffer.width || previewFramebuffer.height != mainFramebuffer.height) {
 			renderLoadingRect(context, client, x, y, width, height);
 			return;
 		}
 		MirrorFramebufferCompositor.renderGuiRect(context, previewFramebuffer, x, y, width, height);
 	}
 
-	private static void renderLoadingRect(DrawContext context, MinecraftClient client, int x, int y, int width, int height) {
+	private static void renderLoadingRect(GuiGraphics context, Minecraft client, int x, int y, int width, int height) {
 		context.fill(x, y, x + width, y + height, 0xAA110B1A);
 		context.fill(x + 1, y + 1, x + width - 1, y + height - 1, 0xAA1E1530);
-		context.drawCenteredTextWithShadow(client.textRenderer, "Loading...", x + width / 2, y + height / 2 - 4, 0xFF9CA3AF);
+		context.drawCenteredString(client.font, "Loading...", x + width / 2, y + height / 2 - 4, 0xFF9CA3AF);
 	}
 
 	public static void cleanup() {
 		for (int i = 0; i < SLOT_COUNT; i++) {
 			if (previewFramebuffers[i] != null) {
-				previewFramebuffers[i].delete();
+				previewFramebuffers[i].destroyBuffers();
 				previewFramebuffers[i] = null;
 			}
 			selectedTargets[i] = null;
@@ -344,29 +344,29 @@ public final class ClairvoyanceViewportRenderer {
 		expandedSlot = -1;
 	}
 
-	private static ViewPose computeViewPose(int slot, MinecraftClient client, Entity target) {
-		float targetYaw = target.getYaw();
+	private static ViewPose computeViewPose(int slot, Minecraft client, Entity target) {
+		float targetYaw = target.getYRot();
 		Float smoothYaw = smoothYaws[slot];
-		float yaw = smoothYaw == null ? targetYaw : smoothYaw + MathHelper.wrapDegrees(targetYaw - smoothYaw) * 0.5F;
+		float yaw = smoothYaw == null ? targetYaw : smoothYaw + Mth.wrapDegrees(targetYaw - smoothYaw) * 0.5F;
 		smoothYaws[slot] = yaw;
 
-		Vec3d targetPos = target.getPos();
-		Vec3d targetEyePos = target.getEyePos();
+		Vec3 targetPos = target.position();
+		Vec3 targetEyePos = target.getEyePosition();
 		double radYaw = Math.toRadians(yaw);
 		double backX = Math.sin(radYaw);
 		double backZ = -Math.cos(radYaw);
-		Vec3d idealEnd = targetPos.add(backX * CAMERA_DISTANCE, 1.5, backZ * CAMERA_DISTANCE);
+		Vec3 idealEnd = targetPos.add(backX * CAMERA_DISTANCE, 1.5, backZ * CAMERA_DISTANCE);
 
-		RaycastContext context = new RaycastContext(
+		ClipContext context = new ClipContext(
 			targetEyePos, idealEnd,
-			RaycastContext.ShapeType.COLLIDER,
-			RaycastContext.FluidHandling.NONE,
+			ClipContext.Block.COLLIDER,
+			ClipContext.Fluid.NONE,
 			target
 		);
-		BlockHitResult hit = client.world.raycast(context);
+		BlockHitResult hit = client.level.clip(context);
 		double rawDistance;
 		if (hit.getType() == HitResult.Type.BLOCK) {
-			rawDistance = Math.max(0.5, hit.getPos().distanceTo(targetEyePos) - 0.2);
+			rawDistance = Math.max(0.5, hit.getLocation().distanceTo(targetEyePos) - 0.2);
 		} else {
 			rawDistance = CAMERA_DISTANCE;
 		}
@@ -376,17 +376,17 @@ public final class ClairvoyanceViewportRenderer {
 		}
 		double distance = Math.max(0.5, rawDistance);
 		smoothDistances[slot] = distance;
-		Vec3d rawCameraPos = targetPos.add(backX * distance, 1.5, backZ * distance);
-		Vec3d smoothCameraPos = smoothCameraPositions[slot];
-		Vec3d cameraPos = smoothCameraPos == null ? rawCameraPos : smoothCameraPos.lerp(rawCameraPos, 0.35);
+		Vec3 rawCameraPos = targetPos.add(backX * distance, 1.5, backZ * distance);
+		Vec3 smoothCameraPos = smoothCameraPositions[slot];
+		Vec3 cameraPos = smoothCameraPos == null ? rawCameraPos : smoothCameraPos.lerp(rawCameraPos, 0.35);
 		smoothCameraPositions[slot] = cameraPos;
 
 		double dx = targetEyePos.x - cameraPos.x;
 		double dy = targetEyePos.y - cameraPos.y;
 		double dz = targetEyePos.z - cameraPos.z;
 		double horizontalDistance = Math.sqrt(dx * dx + dz * dz);
-		float cameraYaw = MathHelper.wrapDegrees((float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0F));
-		float cameraPitch = MathHelper.clamp((float) (-Math.toDegrees(Math.atan2(dy, horizontalDistance))), -90.0F, 90.0F);
+		float cameraYaw = Mth.wrapDegrees((float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0F));
+		float cameraPitch = Mth.clamp((float) (-Math.toDegrees(Math.atan2(dy, horizontalDistance))), -90.0F, 90.0F);
 		return new ViewPose(cameraPos, cameraYaw, cameraPitch);
 	}
 
@@ -464,14 +464,14 @@ public final class ClairvoyanceViewportRenderer {
 		}
 	}
 
-	private static SimpleFramebuffer resizeFbo(SimpleFramebuffer fbo, String name, int width, int height) {
-		if (fbo == null || fbo.textureWidth != width || fbo.textureHeight != height) {
-			if (fbo != null) fbo.delete();
-			return new SimpleFramebuffer(name, width, height, true);
+	private static TextureTarget resizeFbo(TextureTarget fbo, String name, int width, int height) {
+		if (fbo == null || fbo.width != width || fbo.height != height) {
+			if (fbo != null) fbo.destroyBuffers();
+			return new TextureTarget(name, width, height, true);
 		}
 		return fbo;
 	}
 
-	private record ViewPose(Vec3d pos, float yaw, float pitch) {
+	private record ViewPose(Vec3 pos, float yaw, float pitch) {
 	}
 }

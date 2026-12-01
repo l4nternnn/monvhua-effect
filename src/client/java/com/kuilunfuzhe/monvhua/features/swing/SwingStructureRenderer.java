@@ -1,21 +1,21 @@
 package com.kuilunfuzhe.monvhua.features.swing;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.WorldRenderer;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.block.BlockRenderType;
-import net.minecraft.client.render.RenderLayers;
-import net.minecraft.client.render.model.BlockModelPart;
-import net.minecraft.client.render.model.BlockStateModel;
-import net.minecraft.util.math.random.Random;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.ItemBlockRenderTypes;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.block.model.BlockModelPart;
+import net.minecraft.client.renderer.block.model.BlockStateModel;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.phys.Vec3;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import java.util.HashMap;
 
 /** Dedicated renderer for captured swing blocks, independent of vanilla chunk meshes. */
@@ -29,7 +29,7 @@ public final class SwingStructureRenderer {
         net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, access) ->
                 dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal("monvhua-swing-render-stats")
                         .executes(context -> {
-                            context.getSource().sendFeedback(net.minecraft.text.Text.literal("Swing structures=" + CACHE.size()
+                            context.getSource().sendFeedback(net.minecraft.network.chat.Component.literal("Swing structures=" + CACHE.size()
                                     + " modelBuilds=" + modelBuilds + " lastRenderUs=" + lastRenderNanos / 1000));
                             return 1;
                         })));
@@ -37,39 +37,39 @@ public final class SwingStructureRenderer {
     private SwingStructureRenderer() {
     }
 
-    public static void render(SwingEntityRenderer.State state, MatrixStack matrices,
-                              VertexConsumerProvider vertices, int fallbackLight) {
-        MinecraftClient client = MinecraftClient.getInstance();
+    public static void render(SwingEntityRenderer.State state, PoseStack matrices,
+                              MultiBufferSource vertices, int fallbackLight) {
+        Minecraft client = Minecraft.getInstance();
         if (state.world == null) return;
         long started = System.nanoTime();
         SwingStructureSpace space = new SwingStructureSpace(state.structure, state.pivot, state.angle, state.z);
         SwingRenderWorld localWorld = new SwingRenderWorld(space, state.world);
         Map<BlockPos, CachedParts> models = CACHE.computeIfAbsent(state.structure, ignored -> new HashMap<>());
-        matrices.push();
-        matrices.multiply((state.z ? RotationAxis.POSITIVE_Z : RotationAxis.POSITIVE_X).rotation(state.angle));
+        matrices.pushPose();
+        matrices.mulPose((state.z ? Axis.ZP : Axis.XP).rotation(state.angle));
         for (SwingBlock block : state.structure.blocks()) {
-            matrices.push();
+            matrices.pushPose();
             matrices.translate(block.localPos().getX() - .5, block.localPos().getY() - .5,
                     block.localPos().getZ() - .5);
-            var manager = client.getBlockRenderManager();
-            if (block.state().getRenderType() == BlockRenderType.MODEL) {
-                var model = manager.getModel(block.state());
+            var manager = client.getBlockRenderer();
+            if (block.state().getRenderShape() == RenderShape.MODEL) {
+                var model = manager.getBlockModel(block.state());
                 CachedParts cached = models.get(block.localPos());
                 // Model identity changes on resource reload, releasing the old resource's parts.
                 if (cached == null || cached.model() != model) {
-                    cached = new CachedParts(model, List.copyOf(model.getParts(Random.create(block.state().getRenderingSeed(block.localPos())))));
+                    cached = new CachedParts(model, List.copyOf(model.collectParts(RandomSource.create(block.state().getSeed(block.localPos())))));
                     models.put(block.localPos(), cached);
                     modelBuilds++;
                 }
-                manager.renderBlock(block.state(), block.localPos(), localWorld, matrices,
-                        vertices.getBuffer(RenderLayers.getMovingBlockLayer(block.state())), true, cached.parts());
+                manager.renderBatched(block.state(), block.localPos(), localWorld, matrices,
+                        vertices.getBuffer(ItemBlockRenderTypes.getMovingBlockRenderType(block.state())), true, cached.parts());
             } else {
-                int light = WorldRenderer.getLightmapCoordinates(state.world, BlockPos.ofFloored(space.toWorld(Vec3d.of(block.localPos()))));
-                manager.renderBlockAsEntity(block.state(), matrices, vertices, light, OverlayTexture.DEFAULT_UV);
+                int light = LevelRenderer.getLightColor(state.world, BlockPos.containing(space.toWorld(Vec3.atLowerCornerOf(block.localPos()))));
+                manager.renderSingleBlock(block.state(), matrices, vertices, light, OverlayTexture.NO_OVERLAY);
             }
-            matrices.pop();
+            matrices.popPose();
         }
-        matrices.pop();
+        matrices.popPose();
         lastRenderNanos = System.nanoTime() - started;
     }
 }

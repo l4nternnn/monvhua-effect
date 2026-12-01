@@ -1,8 +1,8 @@
 package com.kuilunfuzhe.monvhua.features.gravity;
 
 import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.util.math.Direction;
+import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.core.Direction;
 
 public final class InvertedBlockQuadTransform {
     private static final int VERTEX_STRIDE = 8;
@@ -23,7 +23,7 @@ public final class InvertedBlockQuadTransform {
     }
 
     public static BakedQuad mirror(BakedQuad quad) {
-        int[] source = quad.vertexData();
+        int[] source = quad.vertices();
         int[] data = source.clone();
         int vertices = data.length / VERTEX_STRIDE;
         if (vertices != 4) {
@@ -35,7 +35,7 @@ public final class InvertedBlockQuadTransform {
             return quad;
         }
 
-        boolean featureFace = isFeatureFace(quad.face());
+        boolean featureFace = isFeatureFace(quad.direction());
         for (int vertex = 0; vertex < vertices; vertex++) {
             int sourceVertex = REVERSED_WINDING[vertex];
             int sourceBase = sourceVertex * VERTEX_STRIDE;
@@ -50,7 +50,7 @@ public final class InvertedBlockQuadTransform {
             data[targetBase + V_OFFSET] = Float.floatToRawIntBits(featureFace ? uv.sumV() - v : v);
         }
 
-        return new BakedQuad(data, quad.tintIndex(), flipVertical(quad.face()), quad.sprite(), quad.shade(), quad.lightEmission());
+        return new BakedQuad(data, quad.tintIndex(), flipVertical(quad.direction()), quad.sprite(), quad.shade(), quad.lightEmission());
     }
 
     public static void mirror(MutableQuadView quad, float[] brightnesses) {

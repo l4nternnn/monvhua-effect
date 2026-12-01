@@ -2,18 +2,17 @@ package com.kuilunfuzhe.monvhua.features.paint;
 
 import com.kuilunfuzhe.monvhua.item.modblock.ModBlocks;
 import com.kuilunfuzhe.monvhua.item.paint.PaintItems;
-import net.minecraft.block.BlockState;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.BlockView;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 
 /** Resolves every exposed block-face pixel touched by a paint tool's world-space volume. */
 public final class PaintSurfaceTargeting {
@@ -23,23 +22,23 @@ public final class PaintSurfaceTargeting {
     private PaintSurfaceTargeting() {
     }
 
-    public static List<SurfacePixel> collect(BlockView world, Vec3d center, int radiusPixels) {
+    public static List<SurfacePixel> collect(BlockGetter world, Vec3 center, int radiusPixels) {
         if (world == null || !isFinite(center)) {
             return List.of();
         }
-        int radius = MathHelper.clamp(radiusPixels, PaintOverlayFeature.MIN_RADIUS,
+        int radius = Mth.clamp(radiusPixels, PaintOverlayFeature.MIN_RADIUS,
                 PaintOverlayFeature.MAX_MANUAL_RADIUS);
         double worldRadius = Math.max(0.5D, radius - 0.5D) * PIXEL_SIZE;
         double radiusSquared = worldRadius * worldRadius;
-        int minX = MathHelper.floor(center.x - worldRadius);
-        int minY = MathHelper.floor(center.y - worldRadius);
-        int minZ = MathHelper.floor(center.z - worldRadius);
-        int maxX = MathHelper.floor(center.x + worldRadius);
-        int maxY = MathHelper.floor(center.y + worldRadius);
-        int maxZ = MathHelper.floor(center.z + worldRadius);
+        int minX = Mth.floor(center.x - worldRadius);
+        int minY = Mth.floor(center.y - worldRadius);
+        int minZ = Mth.floor(center.z - worldRadius);
+        int maxX = Mth.floor(center.x + worldRadius);
+        int maxY = Mth.floor(center.y + worldRadius);
+        int maxZ = Mth.floor(center.z + worldRadius);
 
         List<SurfacePixel> result = new ArrayList<>();
-        BlockPos.Mutable pos = new BlockPos.Mutable();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int blockX = minX; blockX <= maxX; blockX++) {
             for (int blockY = minY; blockY <= maxY; blockY++) {
                 for (int blockZ = minZ; blockZ <= maxZ; blockZ++) {
@@ -47,7 +46,7 @@ public final class PaintSurfaceTargeting {
                     if (!isPaintableBlock(world, pos)) {
                         continue;
                     }
-                    BlockPos immutablePos = pos.toImmutable();
+                    BlockPos immutablePos = pos.immutable();
                     for (Direction face : Direction.values()) {
                         if (!isExposed(world, immutablePos, face)
                                 || faceDistanceSquared(center, immutablePos, face) > radiusSquared + EPSILON) {
@@ -62,23 +61,23 @@ public final class PaintSurfaceTargeting {
         return result;
     }
 
-    public static Set<PaintOverlayStore.FaceKey> collectFaces(BlockView world, Vec3d center, int radiusPixels) {
+    public static Set<PaintOverlayStore.FaceKey> collectFaces(BlockGetter world, Vec3 center, int radiusPixels) {
         Set<PaintOverlayStore.FaceKey> faces = new LinkedHashSet<>();
         if (world == null || !isFinite(center)) {
             return faces;
         }
-        int radius = MathHelper.clamp(radiusPixels, PaintOverlayFeature.MIN_RADIUS,
+        int radius = Mth.clamp(radiusPixels, PaintOverlayFeature.MIN_RADIUS,
                 PaintOverlayFeature.MAX_MANUAL_RADIUS);
         double worldRadius = Math.max(0.5D, radius - 0.5D) * PIXEL_SIZE;
         double radiusSquared = worldRadius * worldRadius;
-        int minX = MathHelper.floor(center.x - worldRadius);
-        int minY = MathHelper.floor(center.y - worldRadius);
-        int minZ = MathHelper.floor(center.z - worldRadius);
-        int maxX = MathHelper.floor(center.x + worldRadius);
-        int maxY = MathHelper.floor(center.y + worldRadius);
-        int maxZ = MathHelper.floor(center.z + worldRadius);
+        int minX = Mth.floor(center.x - worldRadius);
+        int minY = Mth.floor(center.y - worldRadius);
+        int minZ = Mth.floor(center.z - worldRadius);
+        int maxX = Mth.floor(center.x + worldRadius);
+        int maxY = Mth.floor(center.y + worldRadius);
+        int maxZ = Mth.floor(center.z + worldRadius);
 
-        BlockPos.Mutable pos = new BlockPos.Mutable();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int blockX = minX; blockX <= maxX; blockX++) {
             for (int blockY = minY; blockY <= maxY; blockY++) {
                 for (int blockZ = minZ; blockZ <= maxZ; blockZ++) {
@@ -86,7 +85,7 @@ public final class PaintSurfaceTargeting {
                     if (!isPaintableBlock(world, pos)) {
                         continue;
                     }
-                    BlockPos immutablePos = pos.toImmutable();
+                    BlockPos immutablePos = pos.immutable();
                     for (Direction face : Direction.values()) {
                         if (isExposed(world, immutablePos, face)
                                 && faceDistanceSquared(center, immutablePos, face) <= radiusSquared + EPSILON) {
@@ -100,12 +99,12 @@ public final class PaintSurfaceTargeting {
     }
 
     public static double worldRadius(int radiusPixels) {
-        int radius = MathHelper.clamp(radiusPixels, PaintOverlayFeature.MIN_RADIUS,
+        int radius = Mth.clamp(radiusPixels, PaintOverlayFeature.MIN_RADIUS,
                 PaintOverlayFeature.MAX_MANUAL_RADIUS);
         return Math.max(0.5D, radius - 0.5D) * PIXEL_SIZE;
     }
 
-    private static void collectFacePixels(List<SurfacePixel> result, Vec3d center, double radiusSquared,
+    private static void collectFacePixels(List<SurfacePixel> result, Vec3 center, double radiusSquared,
                                           BlockPos pos, Direction face) {
         FaceLocal local = faceLocal(center, pos, face);
         double planeRadiusSquared = radiusSquared - local.normalDistance() * local.normalDistance();
@@ -129,14 +128,14 @@ public final class PaintSurfaceTargeting {
     }
 
     private static int pixelMin(double localCoordinate) {
-        return MathHelper.clamp(MathHelper.floor(localCoordinate / PIXEL_SIZE), 0, PaintOverlayStore.SIZE - 1);
+        return Mth.clamp(Mth.floor(localCoordinate / PIXEL_SIZE), 0, PaintOverlayStore.SIZE - 1);
     }
 
     private static int pixelMax(double localCoordinate) {
-        return MathHelper.clamp(MathHelper.floor(localCoordinate / PIXEL_SIZE), 0, PaintOverlayStore.SIZE - 1);
+        return Mth.clamp(Mth.floor(localCoordinate / PIXEL_SIZE), 0, PaintOverlayStore.SIZE - 1);
     }
 
-    private static FaceLocal faceLocal(Vec3d center, BlockPos pos, Direction face) {
+    private static FaceLocal faceLocal(Vec3 center, BlockPos pos, Direction face) {
         double minX = pos.getX();
         double minY = pos.getY();
         double minZ = pos.getZ();
@@ -153,7 +152,7 @@ public final class PaintSurfaceTargeting {
         };
     }
 
-    private static boolean isPaintableBlock(BlockView world, BlockPos pos) {
+    private static boolean isPaintableBlock(BlockGetter world, BlockPos pos) {
         BlockState state = world.getBlockState(pos);
         return !state.isAir()
                 && state.getBlock() != ModBlocks.DRAWING_BOARD
@@ -161,12 +160,12 @@ public final class PaintSurfaceTargeting {
                 && PaintOverlayFeature.canPlacePaint(world, pos);
     }
 
-    private static boolean isExposed(BlockView world, BlockPos pos, Direction face) {
-        BlockPos neighborPos = pos.offset(face);
-        return !world.getBlockState(neighborPos).isFullCube(world, neighborPos);
+    private static boolean isExposed(BlockGetter world, BlockPos pos, Direction face) {
+        BlockPos neighborPos = pos.relative(face);
+        return !world.getBlockState(neighborPos).isCollisionShapeFullBlock(world, neighborPos);
     }
 
-    private static double faceDistanceSquared(Vec3d center, BlockPos pos, Direction face) {
+    private static double faceDistanceSquared(Vec3 center, BlockPos pos, Direction face) {
         double minX = pos.getX();
         double minY = pos.getY();
         double minZ = pos.getZ();
@@ -183,7 +182,7 @@ public final class PaintSurfaceTargeting {
         };
     }
 
-    private static double pixelDistanceSquared(Vec3d center, BlockPos pos, Direction face, int x, int y) {
+    private static double pixelDistanceSquared(Vec3 center, BlockPos pos, Direction face, int x, int y) {
         double u0 = x * PIXEL_SIZE;
         double u1 = u0 + PIXEL_SIZE;
         double v0 = y * PIXEL_SIZE;
@@ -204,7 +203,7 @@ public final class PaintSurfaceTargeting {
         };
     }
 
-    private static double squaredDistance(Vec3d point, double minX, double minY, double minZ,
+    private static double squaredDistance(Vec3 point, double minX, double minY, double minZ,
                                           double maxX, double maxY, double maxZ) {
         double dx = point.x < minX ? minX - point.x : Math.max(point.x - maxX, 0.0D);
         double dy = point.y < minY ? minY - point.y : Math.max(point.y - maxY, 0.0D);
@@ -212,7 +211,7 @@ public final class PaintSurfaceTargeting {
         return dx * dx + dy * dy + dz * dz;
     }
 
-    private static boolean isFinite(Vec3d point) {
+    private static boolean isFinite(Vec3 point) {
         return point != null && Double.isFinite(point.x) && Double.isFinite(point.y) && Double.isFinite(point.z);
     }
 

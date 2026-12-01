@@ -1,0 +1,22 @@
+package com.kuilunfuzhe.monvhua.features.bodypose.editor.viewport;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.gui.render.state.pip.PictureInPictureRenderState;
+import net.minecraft.client.renderer.MultiBufferSource;
+import org.joml.Matrix3x2f;
+
+/** The draw operation captures pose values when submitted, not when GUI rendering is deferred. */
+public record PoseViewportRenderState(int x0, int y0, int x1, int y1, Matrix3x2f pose,
+                                      ScreenRectangle scissorArea, PoseViewportFrame frame, Scene scene)
+        implements PictureInPictureRenderState {
+    @Override public float scale() { return 1; }
+    @Override public ScreenRectangle bounds() {
+        return new ScreenRectangle(x0, y0, x1 - x0, y1 - y0).transformMaxBounds(IDENTITY_POSE).intersection(scissorArea);
+    }
+
+    @FunctionalInterface
+    public interface Scene {
+        void render(PoseStack matrices, MultiBufferSource.BufferSource consumers);
+    }
+}

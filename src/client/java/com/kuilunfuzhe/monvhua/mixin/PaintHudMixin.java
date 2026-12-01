@@ -1,18 +1,18 @@
 package com.kuilunfuzhe.monvhua.mixin;
 
 import com.kuilunfuzhe.monvhua.features.paint.PaintOverlayClient;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.hud.InGameHud;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Gui;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(InGameHud.class)
+@Mixin(Gui.class)
 public abstract class PaintHudMixin {
-    @Inject(method = "shouldRenderCrosshair", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "shouldRenderDebugCrosshair", at = @At("HEAD"), cancellable = true)
     private void monvhua$hidePaintEditorCrosshair(CallbackInfoReturnable<Boolean> cir) {
-        if (PaintOverlayClient.shouldSuppressVanillaCrosshair(MinecraftClient.getInstance())) {
+        if (PaintOverlayClient.shouldSuppressVanillaCrosshair(Minecraft.getInstance())) {
             cir.setReturnValue(false);
         }
     }

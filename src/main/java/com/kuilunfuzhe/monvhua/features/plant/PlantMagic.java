@@ -6,23 +6,22 @@ import com.kuilunfuzhe.monvhua.features.gravity.GravityBlockEntity;
 import com.kuilunfuzhe.monvhua.item.config.PlantMagicConfig;
 import com.kuilunfuzhe.monvhua.item.plant.PlantMagicItems;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.CropBlock;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.tag.BlockTags;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.sound.SoundCategory;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.state.property.Properties;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.math.random.Random;
-
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -63,30 +62,30 @@ public final class PlantMagic {
         configManager = manager;
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             tickLeafJourneys();
-            if (server.getTicks() % TICK_INTERVAL != 0) {
+            if (server.getTickCount() % TICK_INTERVAL != 0) {
                 return;
             }
-            for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-                if (isHoldingPlantMagic(player) && player.getWorld() instanceof ServerWorld world) {
-                    accelerateNearbyPlants(world, player.getBlockPos());
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                if (isHoldingPlantMagic(player) && player.level() instanceof ServerLevel world) {
+                    accelerateNearbyPlants(world, player.blockPosition());
                 }
             }
         });
     }
 
-    public static boolean startLeafPull(ServerPlayerEntity player) {
-        UUID playerId = player.getUuid();
+    public static boolean startLeafPull(ServerPlayer player) {
+        UUID playerId = player.getUUID();
         int stage = getPlayerStage(player);
         PlantMagicConfig config = PlantMagicConfig.getInstance();
-        long now = player.getServer() != null ? player.getServer().getTicks() : player.getWorld().getTime();
+        long now = player.getServer() != null ? player.getServer().getTickCount() : player.level().getGameTime();
         long readyTick = LEAF_PULL_READY_TICKS.getOrDefault(playerId, 0L);
         if (now < readyTick) {
             long remainingSeconds = Math.max(1L, (readyTick - now + 19L) / 20L);
-            player.sendMessage(Text.literal("\u00a7c[Plant] Cooldown: " + remainingSeconds + "s"), true);
+            player.displayClientMessage(Component.literal("\u00a7c[Plant] Cooldown: " + remainingSeconds + "s"), true);
             return false;
         }
         if (hasActiveLeafPull(playerId)) {
-            player.sendMessage(Text.literal("\u00a7a[Plant] Leaves are already moving"), true);
+            player.displayClientMessage(Component.literal("\u00a7a[Plant] Leaves are already moving"), true);
             return false;
         }
         LeafPullCleanup staleCleanup = ACTIVE_LEAF_PULLS.remove(playerId);
@@ -94,17 +93,17 @@ public final class PlantMagic {
             staleCleanup.clearRemainingTargets();
         }
 
-        ServerWorld world = player.getWorld();
-        List<LeafSource> sources = collectLeafSources(world, player.getBlockPos());
+        ServerLevel world = player.level();
+        List<LeafSource> sources = collectLeafSources(world, player.blockPosition());
         if (sources.isEmpty()) {
-            player.sendMessage(Text.literal("\u00a7c[Plant] No nearby leaves"), true);
+            player.displayClientMessage(Component.literal("\u00a7c[Plant] No nearby leaves"), true);
             return false;
         }
 
         double coverageDot = config.getShellCoverageDot(stage);
         List<BlockPos> targets = buildLeafTargets(world, player, coverageDot);
         if (targets.isEmpty()) {
-            player.sendMessage(Text.literal("\u00a7c[Plant] No open space ahead"), true);
+            player.displayClientMessage(Component.literal("\u00a7c[Plant] No open space ahead"), true);
             return false;
         }
 
@@ -120,7 +119,7 @@ public final class PlantMagic {
             LeafSource source = sources.get(i);
             BlockPos target = targets.get(i);
             usedTargets.add(target);
-            world.setBlockState(source.pos(), Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
+            world.setBlock(source.pos(), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
             ACTIVE_LEAF_JOURNEYS.add(new LeafJourney(playerId, world, source.pos(), source.state(), target, moveSpeed));
         }
         ACTIVE_LEAF_PULLS.put(playerId, new LeafPullCleanup(world, usedTargets, protectedLeaves));
@@ -130,44 +129,44 @@ public final class PlantMagic {
         } else {
             LEAF_PULL_READY_TICKS.remove(playerId);
         }
-        world.playSound(null, player.getBlockPos(), SoundEvents.BLOCK_AZALEA_LEAVES_BREAK, SoundCategory.BLOCKS, 1.0F, 0.65F);
-        player.sendMessage(Text.literal("\u00a7a[Plant] Moving " + count + " leaf blocks"), true);
+        world.playSound(null, player.blockPosition(), SoundEvents.AZALEA_LEAVES_BREAK, SoundSource.BLOCKS, 1.0F, 0.65F);
+        player.displayClientMessage(Component.literal("\u00a7a[Plant] Moving " + count + " leaf blocks"), true);
         return true;
     }
 
-    private static Map<BlockPos, BlockState> protectStationaryLeaves(ServerWorld world, List<LeafSource> sources, Set<BlockPos> movedSources) {
+    private static Map<BlockPos, BlockState> protectStationaryLeaves(ServerLevel world, List<LeafSource> sources, Set<BlockPos> movedSources) {
         Map<BlockPos, BlockState> protectedLeaves = new HashMap<>();
         for (LeafSource source : sources) {
             if (movedSources.contains(source.pos())) {
                 continue;
             }
             BlockState currentState = world.getBlockState(source.pos());
-            if (!currentState.isIn(BlockTags.LEAVES)) {
+            if (!currentState.is(BlockTags.LEAVES)) {
                 continue;
             }
             BlockState protectedState = asNonDecayingLeaf(currentState);
             if (!protectedState.equals(currentState)) {
                 protectedLeaves.put(source.pos(), currentState);
-                world.setBlockState(source.pos(), protectedState, Block.NOTIFY_ALL);
+                world.setBlock(source.pos(), protectedState, Block.UPDATE_ALL);
             }
         }
         return protectedLeaves;
     }
 
     private static BlockState asNonDecayingLeaf(BlockState state) {
-        return state.contains(Properties.PERSISTENT) ? state.with(Properties.PERSISTENT, true) : state;
+        return state.hasProperty(BlockStateProperties.PERSISTENT) ? state.setValue(BlockStateProperties.PERSISTENT, true) : state;
     }
 
-    public static int getCooldownTicks(ServerPlayerEntity player) {
+    public static int getCooldownTicks(ServerPlayer player) {
         return PlantMagicConfig.getInstance().getCooldownTicks(getPlayerStage(player));
     }
 
-    private static int getPlayerStage(ServerPlayerEntity player) {
+    private static int getPlayerStage(ServerPlayer player) {
         return configManager != null ? Evil_Eyes.getPlayerStage(player, configManager) : 1;
     }
 
-    private static boolean isHoldingPlantMagic(PlayerEntity player) {
-        return isPlantMagicStack(player.getMainHandStack()) || isPlantMagicStack(player.getOffHandStack());
+    private static boolean isHoldingPlantMagic(Player player) {
+        return isPlantMagicStack(player.getMainHandItem()) || isPlantMagicStack(player.getOffhandItem());
     }
 
     private static boolean isPlantMagicStack(ItemStack stack) {
@@ -206,7 +205,7 @@ public final class PlantMagic {
         }
     }
 
-    private static List<LeafSource> collectLeafSources(ServerWorld world, BlockPos center) {
+    private static List<LeafSource> collectLeafSources(ServerLevel world, BlockPos center) {
         List<LeafSource> sources = new ArrayList<>();
         int radiusSq = LEAF_PULL_RADIUS * LEAF_PULL_RADIUS;
         for (int x = -LEAF_PULL_RADIUS; x <= LEAF_PULL_RADIUS; x++) {
@@ -215,22 +214,22 @@ public final class PlantMagic {
                     if (x * x + y * y + z * z > radiusSq) {
                         continue;
                     }
-                    BlockPos pos = center.add(x, y, z);
+                    BlockPos pos = center.offset(x, y, z);
                     BlockState state = world.getBlockState(pos);
-                    if (state.isIn(BlockTags.LEAVES)) {
-                        sources.add(new LeafSource(pos.toImmutable(), state));
+                    if (state.is(BlockTags.LEAVES)) {
+                        sources.add(new LeafSource(pos.immutable(), state));
                     }
                 }
             }
         }
-        sources.sort(Comparator.comparingDouble(source -> source.pos().getSquaredDistance(center)));
+        sources.sort(Comparator.comparingDouble(source -> source.pos().distSqr(center)));
         return sources;
     }
 
-    private static List<BlockPos> buildLeafTargets(ServerWorld world, ServerPlayerEntity player, double coverageDot) {
-        Vec3d eye = player.getEyePos();
-        Vec3d look = player.getRotationVec(1.0F).normalize();
-        BlockPos center = BlockPos.ofFloored(eye);
+    private static List<BlockPos> buildLeafTargets(ServerLevel world, ServerPlayer player, double coverageDot) {
+        Vec3 eye = player.getEyePosition();
+        Vec3 look = player.getViewVector(1.0F).normalize();
+        BlockPos center = BlockPos.containing(eye);
         Set<BlockPos> unique = new HashSet<>();
         List<BlockPos> targets = new ArrayList<>();
         int radius = LEAF_TARGET_RADIUS;
@@ -238,31 +237,31 @@ public final class PlantMagic {
         for (int x = -radius - 1; x <= radius + 1; x++) {
             for (int y = -radius - 1; y <= radius + 1; y++) {
                 for (int z = -radius - 1; z <= radius + 1; z++) {
-                    BlockPos pos = center.add(x, y, z);
+                    BlockPos pos = center.offset(x, y, z);
                     if (!blockIntersectsSphereSurface(pos, eye, radiusSq)) {
                         continue;
                     }
-                    Vec3d toPos = pos.toCenterPos().subtract(eye);
-                    if (toPos.lengthSquared() <= 0.0001D) {
+                    Vec3 toPos = pos.getCenter().subtract(eye);
+                    if (toPos.lengthSqr() <= 0.0001D) {
                         continue;
                     }
-                    Vec3d normal = toPos.normalize();
-                    if (normal.dotProduct(look) < coverageDot || !world.getBlockState(pos).isReplaceable()) {
+                    Vec3 normal = toPos.normalize();
+                    if (normal.dot(look) < coverageDot || !world.getBlockState(pos).canBeReplaced()) {
                         continue;
                     }
-                    if (unique.add(pos.toImmutable())) {
-                        targets.add(pos.toImmutable());
+                    if (unique.add(pos.immutable())) {
+                        targets.add(pos.immutable());
                     }
                 }
             }
         }
         targets.sort(Comparator
-                .comparingDouble((BlockPos pos) -> -pos.toCenterPos().subtract(eye).normalize().dotProduct(look))
-                .thenComparingDouble(pos -> Math.abs(pos.toCenterPos().squaredDistanceTo(eye) - radius * radius)));
+                .comparingDouble((BlockPos pos) -> -pos.getCenter().subtract(eye).normalize().dot(look))
+                .thenComparingDouble(pos -> Math.abs(pos.getCenter().distanceToSqr(eye) - radius * radius)));
         return targets;
     }
 
-    private static boolean blockIntersectsSphereSurface(BlockPos pos, Vec3d center, double radiusSq) {
+    private static boolean blockIntersectsSphereSurface(BlockPos pos, Vec3 center, double radiusSq) {
         double minSq = squaredDistanceToBox(center.x, pos.getX(), pos.getX() + 1.0D)
                 + squaredDistanceToBox(center.y, pos.getY(), pos.getY() + 1.0D)
                 + squaredDistanceToBox(center.z, pos.getZ(), pos.getZ() + 1.0D);
@@ -294,13 +293,13 @@ public final class PlantMagic {
         return Math.max(toMin * toMin, toMax * toMax);
     }
 
-    private static void accelerateNearbyPlants(ServerWorld world, BlockPos center) {
-        Random random = world.getRandom();
+    private static void accelerateNearbyPlants(ServerLevel world, BlockPos center) {
+        RandomSource random = world.getRandom();
         for (int i = 0; i < RANDOM_TICK_ATTEMPTS; i++) {
-            BlockPos pos = center.add(
-                    random.nextBetween(-RADIUS, RADIUS),
-                    random.nextBetween(-RADIUS, RADIUS),
-                    random.nextBetween(-RADIUS, RADIUS)
+            BlockPos pos = center.offset(
+                    random.nextIntBetweenInclusive(-RADIUS, RADIUS),
+                    random.nextIntBetweenInclusive(-RADIUS, RADIUS),
+                    random.nextIntBetweenInclusive(-RADIUS, RADIUS)
             );
             BlockState state = world.getBlockState(pos);
             if (isCropLike(state)) {
@@ -308,44 +307,44 @@ public final class PlantMagic {
                 if (random.nextInt(3) == 0) {
                     state.randomTick(world, pos, random);
                 }
-            } else if (state.isOf(Blocks.GRASS_BLOCK)) {
+            } else if (state.is(Blocks.GRASS_BLOCK)) {
                 state.randomTick(world, pos, random);
-                maybeGrowGrassOrFlower(world, pos.up(), random);
+                maybeGrowGrassOrFlower(world, pos.above(), random);
             }
         }
     }
 
     private static boolean isCropLike(BlockState state) {
-        return state.getBlock() instanceof CropBlock || state.isOf(Blocks.NETHER_WART) || state.isOf(Blocks.COCOA);
+        return state.getBlock() instanceof CropBlock || state.is(Blocks.NETHER_WART) || state.is(Blocks.COCOA);
     }
 
-    private static void maybeGrowGrassOrFlower(ServerWorld world, BlockPos pos, Random random) {
-        if (random.nextInt(5) != 0 || !world.getBlockState(pos).isReplaceable()) {
+    private static void maybeGrowGrassOrFlower(ServerLevel world, BlockPos pos, RandomSource random) {
+        if (random.nextInt(5) != 0 || !world.getBlockState(pos).canBeReplaced()) {
             return;
         }
 
         BlockState state = random.nextInt(4) == 0
-                ? FLOWERS[random.nextInt(FLOWERS.length)].getDefaultState()
-                : Blocks.SHORT_GRASS.getDefaultState();
-        if (state.canPlaceAt(world, pos)) {
-            world.setBlockState(pos, state, Block.NOTIFY_ALL);
+                ? FLOWERS[random.nextInt(FLOWERS.length)].defaultBlockState()
+                : Blocks.SHORT_GRASS.defaultBlockState();
+        if (state.canSurvive(world, pos)) {
+            world.setBlock(pos, state, Block.UPDATE_ALL);
         }
     }
 
     private record LeafSource(BlockPos pos, BlockState state) {
     }
 
-    private record LeafPullCleanup(ServerWorld world, Set<BlockPos> targets, Map<BlockPos, BlockState> protectedLeaves) {
+    private record LeafPullCleanup(ServerLevel world, Set<BlockPos> targets, Map<BlockPos, BlockState> protectedLeaves) {
         private void clearRemainingTargets() {
             for (BlockPos target : targets) {
-                if (world.getBlockState(target).isIn(BlockTags.LEAVES)) {
-                    world.setBlockState(target, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
+                if (world.getBlockState(target).is(BlockTags.LEAVES)) {
+                    world.setBlock(target, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
                 }
             }
             for (Map.Entry<BlockPos, BlockState> entry : protectedLeaves.entrySet()) {
                 BlockState currentState = world.getBlockState(entry.getKey());
-                if (currentState.isIn(BlockTags.LEAVES)) {
-                    world.setBlockState(entry.getKey(), entry.getValue(), Block.NOTIFY_ALL);
+                if (currentState.is(BlockTags.LEAVES)) {
+                    world.setBlock(entry.getKey(), entry.getValue(), Block.UPDATE_ALL);
                 }
             }
         }
@@ -353,7 +352,7 @@ public final class PlantMagic {
 
     private static final class LeafJourney {
         private final UUID owner;
-        private final ServerWorld world;
+        private final ServerLevel world;
         private final BlockState state;
         private final BlockState movingState;
         private final BlockPos origin;
@@ -365,13 +364,13 @@ public final class PlantMagic {
         private GravityBlockEntity animationEntity;
         private Phase phase = Phase.INBOUND;
 
-        private LeafJourney(UUID owner, ServerWorld world, BlockPos origin, BlockState state, BlockPos target, double moveSpeed) {
+        private LeafJourney(UUID owner, ServerLevel world, BlockPos origin, BlockState state, BlockPos target, double moveSpeed) {
             this.owner = owner;
             this.world = world;
             this.state = state;
             this.movingState = asNonDecayingLeaf(state);
-            this.origin = origin.toImmutable();
-            this.target = target.toImmutable();
+            this.origin = origin.immutable();
+            this.target = target.immutable();
             this.moveSpeed = Math.max(0.05D, moveSpeed);
             this.maxLifetimeTicks = Math.max(
                     LEAF_MAX_LIFETIME_TICKS,
@@ -429,32 +428,32 @@ public final class PlantMagic {
 
         private boolean placeTarget() {
             BlockState currentState = world.getBlockState(target);
-            if (!currentState.isReplaceable() && !currentState.isIn(BlockTags.LEAVES)) {
+            if (!currentState.canBeReplaced() && !currentState.is(BlockTags.LEAVES)) {
                 return false;
             }
-            world.setBlockState(target, movingState, Block.NOTIFY_ALL);
+            world.setBlock(target, movingState, Block.UPDATE_ALL);
             return true;
         }
 
         private void clearTarget() {
-            if (!target.equals(origin) && world.getBlockState(target).isIn(BlockTags.LEAVES)) {
-                world.setBlockState(target, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
+            if (!target.equals(origin) && world.getBlockState(target).is(BlockTags.LEAVES)) {
+                world.setBlock(target, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
             }
         }
 
         private void restoreOrigin() {
             BlockState originState = world.getBlockState(origin);
-            if (originState.isReplaceable() || originState.isIn(BlockTags.LEAVES)) {
-                world.setBlockState(origin, state, Block.NOTIFY_ALL);
+            if (originState.canBeReplaced() || originState.is(BlockTags.LEAVES)) {
+                world.setBlock(origin, state, Block.UPDATE_ALL);
             }
         }
 
         private void startTravel(BlockPos from, BlockPos to) {
             discardAnimation();
-            Vec3d start = renderPosition(from);
-            Vec3d end = renderPosition(to);
+            Vec3 start = renderPosition(from);
+            Vec3 end = renderPosition(to);
             int ticks = travelTicks(from, to);
-            GravityBlockEntity entity = new GravityBlockEntity(world, start.x, start.y, start.z, movingState, Vec3d.ZERO, 0.0D);
+            GravityBlockEntity entity = new GravityBlockEntity(world, start.x, start.y, start.z, movingState, Vec3.ZERO, 0.0D);
             entity.setOwnerUuid(owner);
             entity.setGravityY(0.0D);
             entity.setNoGravity(true);
@@ -466,7 +465,7 @@ public final class PlantMagic {
                     signedAngularVelocity(world, 0.16D, 0.48D),
                     signedAngularVelocity(world, 0.12D, 0.36D)
             );
-            if (world.spawnEntity(entity)) {
+            if (world.addFreshEntity(entity)) {
                 animationEntity = entity;
             }
         }
@@ -487,12 +486,12 @@ public final class PlantMagic {
             return Math.max(1, (int) Math.ceil(distance / moveSpeed * 20.0D));
         }
 
-        private static Vec3d renderPosition(BlockPos pos) {
-            return new Vec3d(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D);
+        private static Vec3 renderPosition(BlockPos pos) {
+            return new Vec3(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D);
         }
 
-        private static float signedAngularVelocity(ServerWorld world, double min, double max) {
-            Random random = world.getRandom();
+        private static float signedAngularVelocity(ServerLevel world, double min, double max) {
+            RandomSource random = world.getRandom();
             double speed = min + random.nextDouble() * Math.max(0.0D, max - min);
             return (float) (random.nextBoolean() ? speed : -speed);
         }

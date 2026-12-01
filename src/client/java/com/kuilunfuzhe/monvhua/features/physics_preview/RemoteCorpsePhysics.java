@@ -1,10 +1,10 @@
 package com.kuilunfuzhe.monvhua.features.physics_preview;
 import com.kuilunfuzhe.monvhua.features.forensics.physics.*;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.Minecraft;
 import net.minecraft.nbt.*;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.entity.decoration.DisplayEntity.ItemDisplayEntity;
+import net.minecraft.world.entity.Display.ItemDisplay;
+import net.minecraft.world.phys.Vec3;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
@@ -24,23 +24,23 @@ public final class RemoteCorpsePhysics {
     private static long received;
     private static Object world;
     private static final Map<UUID,Long> acknowledged=new HashMap<>();
-    public static void tick(MinecraftClient client){if(world!=client.world){clear();world=client.world;}}
+    public static void tick(Minecraft client){if(world!=client.level){clear();world=client.level;}}
 
     public static void initialize(){ClientPlayNetworking.registerGlobalReceiver(CorpsePhysicsNetwork.Snapshot.ID,(packet,context)->context.client().execute(()->accept(packet.data())));}
-    public static boolean remote(){return MinecraftClient.getInstance().getServer()==null;}
+    public static boolean remote(){return Minecraft.getInstance().getSingleplayerServer()==null;}
     /** Empty-hand right click forwards a ray request, never a victim identity or a command. */
     public static boolean rescueDowned(){
-        var client=MinecraftClient.getInstance();
-        if(client.player==null||client.currentScreen!=null||!client.player.getMainHandStack().isEmpty())return false;
+        var client=Minecraft.getInstance();
+        if(client.player==null||client.screen!=null||!client.player.getMainHandItem().isEmpty())return false;
         var hit=pick(client.player);if(hit==null)return false;
         var view=views().stream().filter(v->v.display().equals(hit.id())).findFirst().orElse(null);
         if(view==null||!KomDyingCompat.proxy(view.skin()))return false;
-        action("rescue",false,0,Vec3d.ZERO,false);return true;
+        action("rescue",false,0,Vec3.ZERO,false);return true;
     }
     public static List<CorpsePhysicsCoordinator.LiveView> views(){
         var values=remote()?(System.nanoTime()-received>2_000_000_000L?List.<CorpsePhysicsCoordinator.LiveView>of():List.copyOf(views.values())):CorpsePhysicsCoordinator.liveViews();
         if(values.isEmpty())return List.of();
-        var client=MinecraftClient.getInstance();if(client.world==null)return List.of();
+        var client=Minecraft.getInstance();if(client.level==null)return List.of();
         var displays=loadedDisplays(client);
         return values.stream().filter(v->{
             var d=displays.get(v.display());if(d!=null){
@@ -49,9 +49,9 @@ public final class RemoteCorpsePhysics {
             }return false;
         }).toList();
     }
-    private static Map<UUID,ItemDisplayEntity> loadedDisplays(MinecraftClient client){
-        var result=new HashMap<UUID,ItemDisplayEntity>();
-        if(client.world!=null)for(var entity:client.world.getEntities())if(entity instanceof ItemDisplayEntity d)result.put(d.getUuid(),d);
+    private static Map<UUID,ItemDisplay> loadedDisplays(Minecraft client){
+        var result=new HashMap<UUID,ItemDisplay>();
+        if(client.level!=null)for(var entity:client.level.entitiesForRendering())if(entity instanceof ItemDisplay d)result.put(d.getUUID(),d);
         return result;
     }
     public static boolean pinned(UUID id){
@@ -61,55 +61,55 @@ public final class RemoteCorpsePhysics {
     public static CorpseGrabController.Status status(UUID id){return remote()?(System.nanoTime()-received>2_000_000_000L?null:status):CorpseGrabController.status(id);}
     public static void clear(){views.clear();acknowledged.clear();status=null;timeline=null;pendingTimeline=null;received=0;world=null;}
     public static void acknowledge(UUID id,long revision){if(remote()){acknowledged.put(id,revision);views.remove(id);}}
-    public static void action(String action,boolean partial,double wheel,Vec3d angular,boolean rotating){if(ClientPlayNetworking.canSend(CorpsePhysicsNetwork.Input.ID))ClientPlayNetworking.send(new CorpsePhysicsNetwork.Input(action,partial,wheel,angular.x,angular.y,angular.z,rotating));}
+    public static void action(String action,boolean partial,double wheel,Vec3 angular,boolean rotating){if(ClientPlayNetworking.canSend(CorpsePhysicsNetwork.Input.ID))ClientPlayNetworking.send(new CorpsePhysicsNetwork.Input(action,partial,wheel,angular.x,angular.y,angular.z,rotating));}
     public static List<CorpsePhysicsCoordinator.LiveView> overlayViews(){
-        var result=new ArrayList<>(views());var c=MinecraftClient.getInstance();
+        var result=new ArrayList<>(views());var c=Minecraft.getInstance();
         if(!remote()){
             for(var e:CorpseHistoryController.entries())if(e.valid&&e.view!=null&&result.stream().noneMatch(v->v.display().equals(e.id)))result.add(e.view);
-        }else if(c.world!=null&&c.player!=null){
-            for(var entity:c.world.getEntities())if(entity instanceof ItemDisplayEntity display&&display.squaredDistanceTo(c.player)<=16*16&&result.stream().noneMatch(v->v.display().equals(display.getUuid()))){
+        }else if(c.level!=null&&c.player!=null){
+            for(var entity:c.level.entitiesForRendering())if(entity instanceof ItemDisplay display&&display.distanceToSqr(c.player)<=16*16&&result.stream().noneMatch(v->v.display().equals(display.getUUID()))){
                 // Only the neutral canonical carrier can be reconstituted directly from its persisted six-body pose.
-                if(display.getYaw()!=0||display.getPitch()!=0||display.getItemDisplayContext()!=net.minecraft.item.ItemDisplayContext.NONE
-                        ||!com.kuilunfuzhe.monvhua.mixin.forensics.CorpseDisplayAccessor.monvhua$transform(display.getDataTracker()).getMatrix().equals(new org.joml.Matrix4f(),1e-6f))continue;
+                if(display.getYRot()!=0||display.getXRot()!=0||display.getItemTransform()!=net.minecraft.world.item.ItemDisplayContext.NONE
+                        ||!com.kuilunfuzhe.monvhua.mixin.forensics.CorpseDisplayAccessor.monvhua$transform(display.getEntityData()).getMatrix().equals(new org.joml.Matrix4f(),1e-6f))continue;
                 var record=com.kuilunfuzhe.monvhua.features.forensics.CorpsePoseRecord.read(com.kuilunfuzhe.monvhua.features.forensics.CorpsePoseRecord.data(display.getItemStack()));if(record.isEmpty())continue;
                 var p=record.get();var session=new Session();session.add(0,new PhysicsPoseDocument("SETTLED",0,p.parts(),0,"overlay",p.definition(),p.scale()));
-                result.add(new CorpsePhysicsCoordinator.LiveView(display.getUuid(),c.world.getRegistryKey().getValue().toString(),display.getPos(),display.getItemStack(),p.armModel().equals("slim"),session,null,p.revision()));
+                result.add(new CorpsePhysicsCoordinator.LiveView(display.getUUID(),c.level.dimension().location().toString(),display.position(),display.getItemStack(),p.armModel().equals("slim"),session,null,p.revision()));
             }
         }return result;
     }
-    public static CorpseGrabController.Hit pick(net.minecraft.entity.player.PlayerEntity player){
-        var from=player.getEyePos();var to=from.add(player.getRotationVec(1).multiply(Math.min(6,player.getEntityInteractionRange())));
-        var wall=player.getWorld().raycast(new net.minecraft.world.RaycastContext(from,to,net.minecraft.world.RaycastContext.ShapeType.COLLIDER,net.minecraft.world.RaycastContext.FluidHandling.NONE,player));
-        if(wall.getType()!=net.minecraft.util.hit.HitResult.Type.MISS)to=wall.getPos();
+    public static CorpseGrabController.Hit pick(net.minecraft.world.entity.player.Player player){
+        var from=player.getEyePosition();var to=from.add(player.getViewVector(1).scale(Math.min(6,player.entityInteractionRange())));
+        var wall=player.level().clip(new net.minecraft.world.level.ClipContext(from,to,net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,player));
+        if(wall.getType()!=net.minecraft.world.phys.HitResult.Type.MISS)to=wall.getLocation();
         CorpseGrabController.Hit best=null;
         for(var view:overlayViews()){
-            if(!view.dimension().equals(player.getWorld().getRegistryKey().getValue().toString()))continue;
+            if(!view.dimension().equals(player.level().dimension().location().toString()))continue;
             var frames=view.session().frames();if(frames.isEmpty())continue;
             for(var part:frames.getLast().poses().entrySet()){
                 var p=part.getValue();var inverse=p.rotation().conjugate();
                 var a=from.subtract(view.origin()).subtract(p.x(),p.y(),p.z());var b=to.subtract(view.origin()).subtract(p.x(),p.y(),p.z());
                 var aa=inverse.transform(new org.joml.Vector3f((float)a.x,(float)a.y,(float)a.z));var bb=inverse.transform(new org.joml.Vector3f((float)b.x,(float)b.y,(float)b.z));
                 var size=StandardBodyPhysicsAdapter.size(part.getKey(),view.slim()).mul(.5f*frames.getLast().scale());
-                var box=new net.minecraft.util.math.Box(-size.x,-size.y,-size.z,size.x,size.y,size.z);var la=new Vec3d(aa.x,aa.y,aa.z);
-                var hit=box.contains(la)?Optional.of(la):box.raycast(la,new Vec3d(bb.x,bb.y,bb.z));if(hit.isEmpty())continue;
-                double distance=la.distanceTo(hit.get());if(best==null||distance<best.distance())best=new CorpseGrabController.Hit(view.display(),part.getKey(),hit.get(),from.add(to.subtract(from).normalize().multiply(distance)),distance);
+                var box=new net.minecraft.world.phys.AABB(-size.x,-size.y,-size.z,size.x,size.y,size.z);var la=new Vec3(aa.x,aa.y,aa.z);
+                var hit=box.contains(la)?Optional.of(la):box.clip(la,new Vec3(bb.x,bb.y,bb.z));if(hit.isEmpty())continue;
+                double distance=la.distanceTo(hit.get());if(best==null||distance<best.distance())best=new CorpseGrabController.Hit(view.display(),part.getKey(),hit.get(),from.add(to.subtract(from).normalize().scale(distance)),distance);
             }
         }return best;
     }
-    private static void accept(NbtCompound data){
-        if(!remote())return;var c=MinecraftClient.getInstance();if(c.world==null||!c.world.getRegistryKey().getValue().toString().equals(data.getString("dimension","")))return;received=System.nanoTime();
+    private static void accept(CompoundTag data){
+        if(!remote())return;var c=Minecraft.getInstance();if(c.level==null||!c.level.dimension().location().toString().equals(data.getStringOr("dimension","")))return;received=System.nanoTime();
         var keep=new HashSet<UUID>();
         var displays=loadedDisplays(c);
-        for(var element:data.getListOrEmpty("views")){if(!(element instanceof NbtCompound n)||keep.size()>=24)continue;
-            try{UUID id=UUID.fromString(n.getString("id",""));if(n.getLong("revision",0)>0&&acknowledged.getOrDefault(id,-1L)==n.getLong("revision",0)){keep.add(id);continue;}ItemDisplayEntity display=displays.get(id);if(display==null)continue;
-            var parts=new LinkedHashMap<String,PhysicsPoseDocument.Pose>();for(var item:n.getListOrEmpty("parts"))if(item instanceof NbtCompound p)parts.put(p.getString("id",""),new PhysicsPoseDocument.Pose(p.getFloat("x",0),p.getFloat("y",0),p.getFloat("z",0),p.getFloat("qx",0),p.getFloat("qy",0),p.getFloat("qz",0),p.getFloat("qw",1)));
+        for(var element:data.getListOrEmpty("views")){if(!(element instanceof CompoundTag n)||keep.size()>=24)continue;
+            try{UUID id=UUID.fromString(n.getStringOr("id",""));if(n.getLongOr("revision",0)>0&&acknowledged.getOrDefault(id,-1L)==n.getLongOr("revision",0)){keep.add(id);continue;}ItemDisplay display=displays.get(id);if(display==null)continue;
+            var parts=new LinkedHashMap<String,PhysicsPoseDocument.Pose>();for(var item:n.getListOrEmpty("parts"))if(item instanceof CompoundTag p)parts.put(p.getStringOr("id",""),new PhysicsPoseDocument.Pose(p.getFloatOr("x",0),p.getFloatOr("y",0),p.getFloatOr("z",0),p.getFloatOr("qx",0),p.getFloatOr("qy",0),p.getFloatOr("qz",0),p.getFloatOr("qw",1)));
             PhysicsPoseDocument.validateParts(parts.keySet());
-            var old=views.get(id);long topology=n.getLong("topology",0);if(topology<0||old!=null&&((Session)old.session()).topology>topology){keep.add(id);continue;}var session=old==null||((Session)old.session()).topology!=topology||old.session().frames().isEmpty()||!old.session().frames().getLast().poses().keySet().equals(parts.keySet())?new Session():(Session)old.session();
-            session.topology=topology;var pose=new PhysicsPoseDocument("SIMULATING",n.getInt("step",0),parts,0,"server",n.getString("definition","standard_six_v1"),n.getFloat("scale",1));session.frozen=n.getBoolean("frozen",false);session.pinned=n.getBoolean("pinned",false);session.resting=n.getBoolean("resting",false);session.add(n.getLong("tick",0),pose);
-            String victim=n.getString("victim","");views.put(id,new CorpsePhysicsCoordinator.LiveView(id,data.getString("dimension",""),new Vec3d(n.getDouble("x",0),n.getDouble("y",0),n.getDouble("z",0)),display.getItemStack().copy(),n.getBoolean("slim",false),session,victim.isEmpty()?null:UUID.fromString(victim),n.getLong("revision",0)));keep.add(id);
+            var old=views.get(id);long topology=n.getLongOr("topology",0);if(topology<0||old!=null&&((Session)old.session()).topology>topology){keep.add(id);continue;}var session=old==null||((Session)old.session()).topology!=topology||old.session().frames().isEmpty()||!old.session().frames().getLast().poses().keySet().equals(parts.keySet())?new Session():(Session)old.session();
+            session.topology=topology;var pose=new PhysicsPoseDocument("SIMULATING",n.getIntOr("step",0),parts,0,"server",n.getStringOr("definition","standard_six_v1"),n.getFloatOr("scale",1));session.frozen=n.getBooleanOr("frozen",false);session.pinned=n.getBooleanOr("pinned",false);session.resting=n.getBooleanOr("resting",false);session.add(n.getLongOr("tick",0),pose);
+            String victim=n.getStringOr("victim","");views.put(id,new CorpsePhysicsCoordinator.LiveView(id,data.getStringOr("dimension",""),new Vec3(n.getDoubleOr("x",0),n.getDoubleOr("y",0),n.getDoubleOr("z",0)),display.getItemStack().copy(),n.getBooleanOr("slim",false),session,victim.isEmpty()?null:UUID.fromString(victim),n.getLongOr("revision",0)));keep.add(id);
         }catch(IllegalArgumentException ignored){} }views.keySet().retainAll(keep);acknowledged.keySet().retainAll(keep);
-        var timelineData=data.getCompoundOrEmpty("timeline");timeline=timelineData.isEmpty()?null:new Timeline(UUID.fromString(timelineData.getString("id","")),timelineData.getBoolean("confirmed",false),timelineData.getBoolean("manual",false),timelineData.getBoolean("active",false),timelineData.getLong("selected",-1),timelineData.getLongArray("steps").orElse(new long[0]));
-        if(timeline!=null&&pendingTimeline!=null&&c.currentScreen==null){pendingTimeline=null;c.setScreen(new RemoteCorpseTimelineScreen(timeline.id()));}
+        var timelineData=data.getCompoundOrEmpty("timeline");timeline=timelineData.isEmpty()?null:new Timeline(UUID.fromString(timelineData.getStringOr("id","")),timelineData.getBooleanOr("confirmed",false),timelineData.getBooleanOr("manual",false),timelineData.getBooleanOr("active",false),timelineData.getLongOr("selected",-1),timelineData.getLongArray("steps").orElse(new long[0]));
+        if(timeline!=null&&pendingTimeline!=null&&c.screen==null){pendingTimeline=null;c.setScreen(new RemoteCorpseTimelineScreen(timeline.id()));}
         status=CorpsePhysicsNetwork.decodeGrabStatus(data.getCompoundOrEmpty("grab"));
     }
     private static final class Session implements CorpsePhysicsBridge.Session {

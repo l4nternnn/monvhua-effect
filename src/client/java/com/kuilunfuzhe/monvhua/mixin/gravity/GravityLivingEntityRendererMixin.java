@@ -6,21 +6,21 @@ import com.kuilunfuzhe.monvhua.features.gravity.GravityMagic;
 import com.kuilunfuzhe.monvhua.features.gravity.SurfaceGravityClientEngine;
 import com.kuilunfuzhe.monvhua.features.gravity.SurfaceGravityCollision;
 import com.kuilunfuzhe.monvhua.features.gravity.SurfaceGravityEngine;
-import net.minecraft.client.render.entity.state.EntityHitbox;
-import net.minecraft.client.render.entity.state.EntityHitboxAndView;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.entity.LivingEntityRenderer;
-import net.minecraft.client.render.entity.state.BipedEntityRenderState;
-import net.minecraft.client.render.entity.state.LivingEntityRenderState;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.entity.LivingEntityRenderer;
+import net.minecraft.client.renderer.entity.state.HitboxRenderState;
+import net.minecraft.client.renderer.entity.state.HitboxesRenderState;
+import net.minecraft.client.renderer.entity.state.HumanoidRenderState;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.entity.state.PlayerRenderState;
+import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -32,61 +32,61 @@ public abstract class GravityLivingEntityRendererMixin {
     @Unique
     private boolean monvhua$surfaceGravityTransformActive;
 
-    @Inject(method = "updateRenderState(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;F)V", at = @At("RETURN"))
+    @Inject(method = "extractRenderState(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;F)V", at = @At("RETURN"))
     private void monvhua$flipInvertedAreaEntity(LivingEntity entity, LivingEntityRenderState state, float tickDelta, CallbackInfo ci) {
         if (GravityClient.isEntityInInvertedField(entity)) {
-            state.flipUpsideDown = true;
-            state.pitch = -state.pitch;
-            state.relativeHeadYaw = -state.relativeHeadYaw;
+            state.isUpsideDown = true;
+            state.xRot = -state.xRot;
+            state.yRot = -state.yRot;
         }
         monvhua$updateSurfaceGravityHeadAngles(entity, state, tickDelta);
         monvhua$updateSurfaceGravityHitbox(entity, state, tickDelta);
     }
 
-    @Inject(method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/entity/LivingEntityRenderer;setupTransforms(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;FF)V", shift = At.Shift.BEFORE),
+    @Inject(method = "render(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/LivingEntityRenderer;setupRotations(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;FF)V", shift = At.Shift.BEFORE),
             require = 0)
-    private void monvhua$applySurfaceGravityModelTransform(LivingEntityRenderState state, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light, CallbackInfo ci) {
-        if (!(state instanceof PlayerEntityRenderState playerState)) {
+    private void monvhua$applySurfaceGravityModelTransform(LivingEntityRenderState state, PoseStack matrices, MultiBufferSource vertexConsumers, int light, CallbackInfo ci) {
+        if (!(state instanceof PlayerRenderState playerState)) {
             return;
         }
         Entity entity = monvhua$getRenderedEntity(playerState.id);
         if (!SurfaceGravityClientEngine.isRenderActive(entity)) {
             return;
         }
-        matrices.push();
-        matrices.multiply(SurfaceGravityClientEngine.modelRotation(entity));
+        matrices.pushPose();
+        matrices.mulPose(SurfaceGravityClientEngine.modelRotation(entity));
         monvhua$surfaceGravityTransformActive = true;
     }
 
-    @Inject(method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/util/math/MatrixStack;pop()V"),
+    @Inject(method = "render(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+            at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;popPose()V"),
             require = 0)
-    private void monvhua$restoreSurfaceGravityModelTransform(LivingEntityRenderState state, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light, CallbackInfo ci) {
+    private void monvhua$restoreSurfaceGravityModelTransform(LivingEntityRenderState state, PoseStack matrices, MultiBufferSource vertexConsumers, int light, CallbackInfo ci) {
         if (!monvhua$surfaceGravityTransformActive) {
             return;
         }
-        matrices.pop();
+        matrices.popPose();
         monvhua$surfaceGravityTransformActive = false;
     }
 
     @Unique
     private static Entity monvhua$getRenderedEntity(int entityId) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        return client.world == null ? null : client.world.getEntityById(entityId);
+        Minecraft client = Minecraft.getInstance();
+        return client.level == null ? null : client.level.getEntity(entityId);
     }
 
     @Unique
     private static void monvhua$updateSurfaceGravityHitbox(Entity entity, LivingEntityRenderState state, float tickDelta) {
         Direction downDirection = GravityMagic.getSurfaceGravityDirection(entity);
-        if (downDirection == null || downDirection == Direction.DOWN || state.hitbox == null) {
+        if (downDirection == null || downDirection == Direction.DOWN || state.hitboxesRenderState == null) {
             return;
         }
-        Vec3d anchor = SurfaceGravityCollision.anchorFromBox(downDirection, entity.getBoundingBox());
-        Vec3d origin = new Vec3d(state.x, state.y, state.z);
-        Box box = entity.getBoundingBox().offset(origin.subtract(anchor));
-        Vec3d look = GravityMagic.getSurfaceLook(entity);
-        EntityHitbox hitbox = new EntityHitbox(
+        Vec3 anchor = SurfaceGravityCollision.anchorFromBox(downDirection, entity.getBoundingBox());
+        Vec3 origin = new Vec3(state.x, state.y, state.z);
+        AABB box = entity.getBoundingBox().move(origin.subtract(anchor));
+        Vec3 look = GravityMagic.getSurfaceLook(entity);
+        HitboxRenderState hitbox = new HitboxRenderState(
                 box.minX - state.x,
                 box.minY - state.y,
                 box.minZ - state.z,
@@ -97,7 +97,7 @@ public abstract class GravityLivingEntityRendererMixin {
                 1.0F,
                 1.0F
         );
-        state.hitbox = new EntityHitboxAndView(look.x, look.y, look.z, ImmutableList.of(hitbox));
+        state.hitboxesRenderState = new HitboxesRenderState(look.x, look.y, look.z, ImmutableList.of(hitbox));
     }
 
     @Unique
@@ -112,20 +112,20 @@ public abstract class GravityLivingEntityRendererMixin {
             return;
         }
 
-        float bodyYaw = MathHelper.lerpAngleDegrees(
+        float bodyYaw = Mth.rotLerp(
                 tickDelta,
                 surfaceState.lastLocalBodyYaw(),
                 surfaceState.localBodyYaw()
         );
-        state.bodyYaw = bodyYaw + monvhua$surfaceRenderYawOffset(downDirection);
-        state.relativeHeadYaw = MathHelper.wrapDegrees(surfaceState.localYaw() - bodyYaw);
-        state.pitch = surfaceState.localPitch();
-        if (state instanceof BipedEntityRenderState bipedState) {
-            bipedState.leaningPitch = 0.0F;
+        state.bodyRot = bodyYaw + monvhua$surfaceRenderYawOffset(downDirection);
+        state.yRot = Mth.wrapDegrees(surfaceState.localYaw() - bodyYaw);
+        state.xRot = surfaceState.localPitch();
+        if (state instanceof HumanoidRenderState bipedState) {
+            bipedState.swimAmount = 0.0F;
         }
-        if (state instanceof PlayerEntityRenderState playerState) {
-            playerState.applyFlyingRotation = false;
-            playerState.flyingRotation = 0.0F;
+        if (state instanceof PlayerRenderState playerState) {
+            playerState.shouldApplyFlyingYRot = false;
+            playerState.flyingYRot = 0.0F;
         }
     }
 

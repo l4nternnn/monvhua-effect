@@ -1,19 +1,19 @@
 package com.kuilunfuzhe.monvhua.mixin.possession;
 
 import com.kuilunfuzhe.monvhua.features.possession.PossessionClient;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.item.HeldItemRenderer;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.ItemInHandRenderer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(HeldItemRenderer.class)
+@Mixin(ItemInHandRenderer.class)
 public abstract class PossessionFirstPersonHandMixin {
     @Unique private boolean monvhua$overridingPose;
     @Unique private float monvhua$yaw;
@@ -26,56 +26,56 @@ public abstract class PossessionFirstPersonHandMixin {
     @Unique private float monvhua$lastRenderPitch;
 
     @Inject(
-            method = "renderItem(FLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider$Immediate;Lnet/minecraft/client/network/ClientPlayerEntity;I)V",
+            method = "renderHandsWithItems(FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource$BufferSource;Lnet/minecraft/client/player/LocalPlayer;I)V",
             at = @At("HEAD")
     )
-    private void monvhua$usePossessionViewPose(float tickDelta, MatrixStack matrices,
-                                               VertexConsumerProvider.Immediate vertexConsumers,
-                                               ClientPlayerEntity player, int light, CallbackInfo ci) {
-        MinecraftClient client = MinecraftClient.getInstance();
+    private void monvhua$usePossessionViewPose(float tickDelta, PoseStack matrices,
+                                               MultiBufferSource.BufferSource vertexConsumers,
+                                               LocalPlayer player, int light, CallbackInfo ci) {
+        Minecraft client = Minecraft.getInstance();
         Entity camera = client.cameraEntity;
         if (!PossessionClient.isActive() || player != client.player || camera == null || camera == player) {
             return;
         }
 
         monvhua$overridingPose = true;
-        monvhua$yaw = player.getYaw();
-        monvhua$pitch = player.getPitch();
-        monvhua$lastYaw = player.lastYaw;
-        monvhua$lastPitch = player.lastPitch;
-        monvhua$renderYaw = player.renderYaw;
-        monvhua$renderPitch = player.renderPitch;
-        monvhua$lastRenderYaw = player.lastRenderYaw;
-        monvhua$lastRenderPitch = player.lastRenderPitch;
+        monvhua$yaw = player.getYRot();
+        monvhua$pitch = player.getXRot();
+        monvhua$lastYaw = player.yRotO;
+        monvhua$lastPitch = player.xRotO;
+        monvhua$renderYaw = player.yBob;
+        monvhua$renderPitch = player.xBob;
+        monvhua$lastRenderYaw = player.yBobO;
+        monvhua$lastRenderPitch = player.xBobO;
 
-        player.lastYaw = camera.lastYaw;
-        player.lastPitch = camera.lastPitch;
-        player.setYaw(camera.getYaw());
-        player.setPitch(camera.getPitch());
-        player.lastRenderYaw = camera.lastYaw;
-        player.lastRenderPitch = camera.lastPitch;
-        player.renderYaw = camera.getYaw();
-        player.renderPitch = camera.getPitch();
+        player.yRotO = camera.yRotO;
+        player.xRotO = camera.xRotO;
+        player.setYRot(camera.getYRot());
+        player.setXRot(camera.getXRot());
+        player.yBobO = camera.yRotO;
+        player.xBobO = camera.xRotO;
+        player.yBob = camera.getYRot();
+        player.xBob = camera.getXRot();
     }
 
     @Inject(
-            method = "renderItem(FLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider$Immediate;Lnet/minecraft/client/network/ClientPlayerEntity;I)V",
+            method = "renderHandsWithItems(FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource$BufferSource;Lnet/minecraft/client/player/LocalPlayer;I)V",
             at = @At("RETURN")
     )
-    private void monvhua$restoreControllerViewPose(float tickDelta, MatrixStack matrices,
-                                                    VertexConsumerProvider.Immediate vertexConsumers,
-                                                    ClientPlayerEntity player, int light, CallbackInfo ci) {
+    private void monvhua$restoreControllerViewPose(float tickDelta, PoseStack matrices,
+                                                    MultiBufferSource.BufferSource vertexConsumers,
+                                                    LocalPlayer player, int light, CallbackInfo ci) {
         if (!monvhua$overridingPose) {
             return;
         }
-        player.setYaw(monvhua$yaw);
-        player.setPitch(monvhua$pitch);
-        player.lastYaw = monvhua$lastYaw;
-        player.lastPitch = monvhua$lastPitch;
-        player.renderYaw = monvhua$renderYaw;
-        player.renderPitch = monvhua$renderPitch;
-        player.lastRenderYaw = monvhua$lastRenderYaw;
-        player.lastRenderPitch = monvhua$lastRenderPitch;
+        player.setYRot(monvhua$yaw);
+        player.setXRot(monvhua$pitch);
+        player.yRotO = monvhua$lastYaw;
+        player.xRotO = monvhua$lastPitch;
+        player.yBob = monvhua$renderYaw;
+        player.xBob = monvhua$renderPitch;
+        player.yBobO = monvhua$lastRenderYaw;
+        player.xBobO = monvhua$lastRenderPitch;
         monvhua$overridingPose = false;
     }
 }

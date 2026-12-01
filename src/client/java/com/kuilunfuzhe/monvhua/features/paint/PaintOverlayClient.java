@@ -1,7 +1,9 @@
 package com.kuilunfuzhe.monvhua.features.paint;
 
 import com.kuilunfuzhe.monvhua.mixin.SpriteContentsAccessor;
-import com.kuilunfuzhe.monvhua.network.paint.PaintOverlayPackets;
+import com.kuilunfuzhe.monvhua.features.paint.network.PaintOverlayPackets;
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.kuilunfuzhe.monvhua.gui.CombinedConfigScreen;
 import com.kuilunfuzhe.monvhua.item.config.PaintConfig;
 import com.kuilunfuzhe.monvhua.item.paint.PaintBrushItem;
@@ -15,44 +17,41 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
-import net.minecraft.block.BlockState;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.NbtComponent;
-import net.minecraft.client.render.LightmapTextureManager;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.render.Frustum;
-import net.minecraft.client.render.Camera;
-import net.minecraft.client.render.model.BakedQuad;
-import net.minecraft.client.render.model.BlockModelPart;
-import net.minecraft.client.render.block.entity.BlockEntityRendererFactories;
-import net.minecraft.client.render.RenderTickCounter;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.item.ItemStack;
-import net.minecraft.text.Text;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.Identifier;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.decoration.DisplayEntity.ItemDisplayEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.EntityHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.world.RaycastContext;
+import net.minecraft.client.Camera;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.renderer.block.model.BlockModelPart;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Display.ItemDisplay;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.lwjgl.glfw.GLFW;
@@ -146,8 +145,8 @@ public final class PaintOverlayClient {
 
     public static void initialize() {
         PaintBucketClientBridge.setOpener(pos -> {
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client.currentScreen != null) {
+            Minecraft client = Minecraft.getInstance();
+            if (client.screen != null) {
                 return true;
             }
             openPaintBucketColorScreen(client, pos);
@@ -170,27 +169,27 @@ public final class PaintOverlayClient {
             finishPendingEditorHistoryIfIdle(false);
         });
         UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
-            if (world.isClient() && localImportedPaper != null && player != null
-                    && player.getStackInHand(hand).isOf(PaintItems.PAINT_PAPER)) {
-                return ActionResult.SUCCESS;
+            if (world.isClientSide() && localImportedPaper != null && player != null
+                    && player.getItemInHand(hand).is(PaintItems.PAINT_PAPER)) {
+                return InteractionResult.SUCCESS;
             }
-            if (!world.isClient() || player == null
+            if (!world.isClientSide() || player == null
                     || world.getBlockState(hitResult.getBlockPos()).getBlock() != PaintItems.PAINT_BUCKET_BLOCK) {
-                return ActionResult.PASS;
+                return InteractionResult.PASS;
             }
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client.currentScreen != null) {
-                return ActionResult.SUCCESS;
+            Minecraft client = Minecraft.getInstance();
+            if (client.screen != null) {
+                return InteractionResult.SUCCESS;
             }
-            if (player.isSneaking()) {
-                return ActionResult.PASS;
+            if (player.isShiftKeyDown()) {
+                return InteractionResult.PASS;
             }
             if (player.isCreative()) {
                 openPaintBucketColorScreen(client, hitResult.getBlockPos());
-                return ActionResult.SUCCESS;
+                return InteractionResult.SUCCESS;
             }
-            if (!isPaintBrush(player.getMainHandStack()) && !isPaintBrush(player.getOffHandStack())) {
-                return ActionResult.PASS;
+            if (!isPaintBrush(player.getMainHandItem()) && !isPaintBrush(player.getOffhandItem())) {
+                return InteractionResult.PASS;
             }
             if (world.getBlockEntity(hitResult.getBlockPos()) instanceof PaintBucketBlockEntity bucket && bucket.isFilled()) {
                 int color = 0xFF000000 | bucket.getColor();
@@ -198,9 +197,9 @@ public final class PaintOverlayClient {
                 recordPickedColor(color);
             }
             SafeClientNetworking.send(new PaintOverlayPackets.LoadBrushFromBucketC2S(hitResult.getBlockPos()));
-            return ActionResult.SUCCESS;
+            return InteractionResult.SUCCESS;
         });
-        BlockEntityRendererFactories.register(
+        BlockEntityRenderers.register(
                 PaintBucketBlockEntities.PAINT_BUCKET_BLOCK_ENTITY,
                 context -> new PaintBucketBlockEntityRenderer()
         );
@@ -238,7 +237,7 @@ public final class PaintOverlayClient {
         PaintBucketCarryClientState.initialize();
     }
 
-    public static boolean tryOpenColorScreen(MinecraftClient client) {
+    public static boolean tryOpenColorScreen(Minecraft client) {
         if (client.player == null) {
             return false;
         }
@@ -258,11 +257,11 @@ public final class PaintOverlayClient {
         return false;
     }
 
-    public static boolean isPaintEditorActive(MinecraftClient client) {
-        return client != null && client.currentScreen instanceof PaintEditorScreen;
+    public static boolean isPaintEditorActive(Minecraft client) {
+        return client != null && client.screen instanceof PaintEditorScreen;
     }
 
-    public static boolean shouldSuppressVanillaCrosshair(MinecraftClient client) {
+    public static boolean shouldSuppressVanillaCrosshair(Minecraft client) {
         return (isPaintEditorActive(client) || suspendedPaintEditorScreen != null) && !editorViewPassthrough;
     }
 
@@ -275,17 +274,17 @@ public final class PaintOverlayClient {
     }
 
     public static void beginEditorViewPassthrough(PaintEditorScreen screen) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null || client.player == null || editorViewPassthrough) {
             return;
         }
         suspendedPaintEditorScreen = screen;
         editorViewPassthrough = true;
-        client.mouse.lockCursor();
+        client.mouseHandler.grabMouse();
     }
 
     public static void endEditorViewPassthrough() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (!editorViewPassthrough) {
             return;
         }
@@ -293,8 +292,8 @@ public final class PaintOverlayClient {
         editorViewPassthrough = false;
         suspendedPaintEditorScreen = null;
         if (client != null) {
-            client.mouse.unlockCursor();
-            if (client.player != null && client.currentScreen == null && screen != null) {
+            client.mouseHandler.releaseMouse();
+            if (client.player != null && client.screen == null && screen != null) {
                 client.setScreen(screen);
             }
         }
@@ -312,22 +311,22 @@ public final class PaintOverlayClient {
         return true;
     }
 
-    public static void enterPaintEditor(MinecraftClient client) {
+    public static void enterPaintEditor(Minecraft client) {
         if (client.player == null) {
             return;
         }
         if (editorPreviousNoClip == null) {
-            editorPreviousNoClip = client.player.noClip;
+            editorPreviousNoClip = client.player.noPhysics;
         }
         if (editorPreviousNoGravity == null) {
-            editorPreviousNoGravity = client.player.hasNoGravity();
+            editorPreviousNoGravity = client.player.isNoGravity();
         }
-        client.player.noClip = true;
+        client.player.noPhysics = true;
         client.player.setNoGravity(true);
         client.player.fallDistance = 0.0F;
     }
 
-    public static void exitPaintEditor(MinecraftClient client) {
+    public static void exitPaintEditor(Minecraft client) {
         if (editorViewPassthrough) {
             editorViewPassthrough = false;
             suspendedPaintEditorScreen = null;
@@ -340,7 +339,7 @@ public final class PaintOverlayClient {
             return;
         }
         if (editorPreviousNoClip != null) {
-            client.player.noClip = editorPreviousNoClip;
+            client.player.noPhysics = editorPreviousNoClip;
             editorPreviousNoClip = null;
         }
         if (editorPreviousNoGravity != null) {
@@ -352,11 +351,11 @@ public final class PaintOverlayClient {
         repeatedStrokeTicks = 0;
     }
 
-    public static void openPaintBucketColorScreen(MinecraftClient client, BlockPos pos) {
-        if (client.player == null || !client.player.isCreative() || client.world == null || client.world.getBlockState(pos).getBlock() != PaintItems.PAINT_BUCKET_BLOCK) {
+    public static void openPaintBucketColorScreen(Minecraft client, BlockPos pos) {
+        if (client.player == null || !client.player.isCreative() || client.level == null || client.level.getBlockState(pos).getBlock() != PaintItems.PAINT_BUCKET_BLOCK) {
             return;
         }
-        BlockEntity blockEntity = client.world.getBlockEntity(pos);
+        BlockEntity blockEntity = client.level.getBlockEntity(pos);
         if (blockEntity instanceof PaintBucketBlockEntity bucket && bucket.isFilled()) {
             setSelectedColor(0xFF000000 | bucket.getColor());
         }
@@ -390,7 +389,7 @@ public final class PaintOverlayClient {
         if (!Double.isFinite(displayRadius)) {
             return PaintOverlayFeature.MIN_RADIUS;
         }
-        return MathHelper.clamp((int) Math.round(displayRadius * PaintOverlayStore.SUBDIVISION),
+        return Mth.clamp((int) Math.round(displayRadius * PaintOverlayStore.SUBDIVISION),
                 PaintOverlayFeature.MIN_RADIUS, PaintOverlayFeature.MAX_MANUAL_RADIUS);
     }
 
@@ -428,7 +427,7 @@ public final class PaintOverlayClient {
     }
 
     public static void setSelectedRadius(EditorTool tool, int radius) {
-        int nextRadius = MathHelper.clamp(radius, PaintOverlayFeature.MIN_RADIUS, PaintOverlayFeature.MAX_MANUAL_RADIUS);
+        int nextRadius = Mth.clamp(radius, PaintOverlayFeature.MIN_RADIUS, PaintOverlayFeature.MAX_MANUAL_RADIUS);
         if (tool == EditorTool.ERASER) {
             if (nextRadius == selectedEraserRadius) {
                 return;
@@ -517,7 +516,7 @@ public final class PaintOverlayClient {
     }
 
     public static void setSelectedPaperSize(int size) {
-        int nextSize = MathHelper.clamp(size, PaintOverlayFeature.MIN_PAPER_SIZE, PaintOverlayFeature.MAX_PAPER_SIZE);
+        int nextSize = Mth.clamp(size, PaintOverlayFeature.MIN_PAPER_SIZE, PaintOverlayFeature.MAX_PAPER_SIZE);
         if (nextSize == selectedPaperSize) {
             return;
         }
@@ -542,7 +541,7 @@ public final class PaintOverlayClient {
     }
 
     public static void setSelectedAlpha(int alpha) {
-        alpha = MathHelper.clamp(alpha, 0, 255);
+        alpha = Mth.clamp(alpha, 0, 255);
         setSelectedColor((alpha << 24) | (selectedColor() & 0xFFFFFF));
     }
 
@@ -556,9 +555,9 @@ public final class PaintOverlayClient {
     }
 
     public static void selectBrushSlot(int slot) {
-        slot = MathHelper.clamp(slot, 0, PaintBrushItem.COLOR_SLOTS - 1);
+        slot = Mth.clamp(slot, 0, PaintBrushItem.COLOR_SLOTS - 1);
         selectedBrushSlot = slot;
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         ItemStack brush = paintBrushStack(client);
         if (!brush.isEmpty()) {
             PaintBrushItem.setSelectedSlot(brush, slot);
@@ -587,12 +586,12 @@ public final class PaintOverlayClient {
     }
 
     public static boolean presetSlotFilled(int slot) {
-        ItemStack brush = paintBrushStack(MinecraftClient.getInstance());
+        ItemStack brush = paintBrushStack(Minecraft.getInstance());
         return !brush.isEmpty() && PaintBrushItem.hasSlotColor(brush, slot);
     }
 
     public static int presetSlotColor(int slot) {
-        ItemStack brush = paintBrushStack(MinecraftClient.getInstance());
+        ItemStack brush = paintBrushStack(Minecraft.getInstance());
         return brush.isEmpty() ? 0 : PaintBrushItem.getPaintColor(brush, slot);
     }
 
@@ -602,7 +601,7 @@ public final class PaintOverlayClient {
 
     public static void storeColorInPresetSlot(int slot, int color) {
         slot = 0;
-        ItemStack brush = paintBrushStack(MinecraftClient.getInstance());
+        ItemStack brush = paintBrushStack(Minecraft.getInstance());
         if (!brush.isEmpty()) {
             PaintBrushItem.setSlotColor(brush, slot, color);
         }
@@ -625,22 +624,22 @@ public final class PaintOverlayClient {
     }
 
     public static void render(WorldRenderContext context) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.world == null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null) {
             return;
         }
 
-        Vec3d camera = context.camera().getPos();
+        Vec3 camera = context.camera().getPosition();
         Frustum frustum = context.frustum();
         if (context.consumers() == null || context.matrixStack() == null) {
             return;
         }
-        Matrix4f matrix = context.matrixStack().peek().getPositionMatrix();
+        Matrix4f matrix = context.matrixStack().last().pose();
         VertexConsumer vertices = context.consumers().getBuffer(PaintRenderLayers.paintOverlay());
         List<VisibleChunk> visibleChunks = new ArrayList<>();
 
         for (ChunkMesh mesh : CHUNK_MESHES.values()) {
-            Box bounds = mesh.bounds();
+            AABB bounds = mesh.bounds();
             double distanceSquared = squaredDistanceToBox(camera, bounds);
             if (distanceSquared > MAX_RENDER_DISTANCE_SQUARED) {
                 continue;
@@ -686,7 +685,7 @@ public final class PaintOverlayClient {
     }
 
     /** Renders dense faces independently so they never consume the chunk mesh vertex budget. */
-    private static void renderTextureFaces(WorldRenderContext context, Matrix4f matrix, Vec3d camera, Frustum frustum) {
+    private static void renderTextureFaces(WorldRenderContext context, Matrix4f matrix, Vec3 camera, Frustum frustum) {
         if (TEXTURE_FACES.isEmpty() || context.consumers() == null) {
             return;
         }
@@ -696,7 +695,7 @@ public final class PaintOverlayClient {
             if (PENDING_TEXTURE_FACES.contains(key) || hiddenEditorPixelsFor(key)) {
                 continue;
             }
-            Box bounds = new Box(key.pos()).expand(0.01D);
+            AABB bounds = new AABB(key.pos()).inflate(0.01D);
             double distanceSquared = squaredDistanceToBox(camera, bounds);
             if (distanceSquared > MAX_RENDER_DISTANCE_SQUARED || (frustum != null && !frustum.isVisible(bounds))) {
                 continue;
@@ -710,12 +709,12 @@ public final class PaintOverlayClient {
         for (VisibleTextureFace visible : visibleFaces) {
             TextureFace textureFace = visible.textureFace();
             VertexConsumer vertices = context.consumers().getBuffer(
-                    net.minecraft.client.render.RenderLayer.getEntityTranslucent(textureFace.page().textureId()));
+                    net.minecraft.client.renderer.RenderType.entityTranslucent(textureFace.page().textureId()));
             appendTextureFaceQuad(vertices, matrix, camera, visible.key(), textureFace);
         }
     }
 
-    private static void appendTextureFaceQuad(VertexConsumer vertices, Matrix4f matrix, Vec3d camera,
+    private static void appendTextureFaceQuad(VertexConsumer vertices, Matrix4f matrix, Vec3 camera,
                                               PaintOverlayStore.FaceKey key, TextureFace textureFace) {
         int slotX = textureFace.slot() % TEXTURE_ATLAS_SLOTS_PER_EDGE;
         int slotY = textureFace.slot() / TEXTURE_ATLAS_SLOTS_PER_EDGE;
@@ -724,7 +723,7 @@ public final class PaintOverlayClient {
         float u1 = (slotX + 1) / (float) TEXTURE_ATLAS_SLOTS_PER_EDGE;
         float v1 = (slotY + 1) / (float) TEXTURE_ATLAS_SLOTS_PER_EDGE;
         Direction face = key.face();
-        Vec3d normal = PaintSurface.normal(face);
+        Vec3 normal = PaintSurface.normal(face);
         BlockPos pos = key.pos();
         appendTextureFaceVertex(vertices, matrix, camera, PaintSurface.point(pos, face, 0, 0, STEP, OFFSET), normal, u0, v0);
         appendTextureFaceVertex(vertices, matrix, camera, PaintSurface.point(pos, face, PaintOverlayStore.SIZE, 0, STEP, OFFSET), normal, u1, v0);
@@ -732,15 +731,15 @@ public final class PaintOverlayClient {
         appendTextureFaceVertex(vertices, matrix, camera, PaintSurface.point(pos, face, 0, PaintOverlayStore.SIZE, STEP, OFFSET), normal, u0, v1);
     }
 
-    private static void appendTextureFaceVertex(VertexConsumer vertices, Matrix4f matrix, Vec3d camera, Vec3d point,
-                                                Vec3d normal, float u, float v) {
-        vertices.vertex(matrix, (float) (point.x - camera.x), (float) (point.y - camera.y), (float) (point.z - camera.z))
-                .color(255, 255, 255, 255).texture(u, v).overlay(OverlayTexture.DEFAULT_UV)
-                .light(LightmapTextureManager.MAX_LIGHT_COORDINATE)
-                .normal((float) normal.x, (float) normal.y, (float) normal.z);
+    private static void appendTextureFaceVertex(VertexConsumer vertices, Matrix4f matrix, Vec3 camera, Vec3 point,
+                                                Vec3 normal, float u, float v) {
+        vertices.addVertex(matrix, (float) (point.x - camera.x), (float) (point.y - camera.y), (float) (point.z - camera.z))
+                .setColor(255, 255, 255, 255).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(LightTexture.FULL_BRIGHT)
+                .setNormal((float) normal.x, (float) normal.y, (float) normal.z);
     }
 
-    private static void renderImportedPaperPreview(WorldRenderContext context, Matrix4f matrix, Vec3d camera) {
+    private static void renderImportedPaperPreview(WorldRenderContext context, Matrix4f matrix, Vec3 camera) {
         if (importedPaperPreview == null || importedPaperTexture == null || context.consumers() == null || clientWorldMissing()) {
             return;
         }
@@ -750,10 +749,10 @@ public final class PaintOverlayClient {
             return;
         }
         PaperRectangle rectangle = preview.rectangle(texture.width(), texture.height());
-        boolean valid = rectangle != null && isImportedPaperPlacementValid(MinecraftClient.getInstance(), preview, rectangle);
+        boolean valid = rectangle != null && isImportedPaperPlacementValid(Minecraft.getInstance(), preview, rectangle);
         float pulse = (float) (0.46D + 0.22D * Math.sin(System.currentTimeMillis() / 260.0D));
-        int alpha = MathHelper.clamp((int) ((valid ? pulse : 0.32F) * 255.0F), 28, 190);
-        VertexConsumer vertices = context.consumers().getBuffer(net.minecraft.client.render.RenderLayer.getEntityTranslucent(texture.textureId()));
+        int alpha = Mth.clamp((int) ((valid ? pulse : 0.32F) * 255.0F), 28, 190);
+        VertexConsumer vertices = context.consumers().getBuffer(net.minecraft.client.renderer.RenderType.entityTranslucent(texture.textureId()));
         if (rectangle == null) {
             return;
         }
@@ -780,12 +779,12 @@ public final class PaintOverlayClient {
     }
 
     private static boolean clientWorldMissing() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        return client == null || client.world == null;
+        Minecraft client = Minecraft.getInstance();
+        return client == null || client.level == null;
     }
 
-    private static boolean isImportedPaperPlacementValid(MinecraftClient client, ImportedPaperPreview preview, PaperRectangle rectangle) {
-        if (client == null || client.world == null) {
+    private static boolean isImportedPaperPlacementValid(Minecraft client, ImportedPaperPreview preview, PaperRectangle rectangle) {
+        if (client == null || client.level == null) {
             return false;
         }
         int minBlockX = Math.floorDiv(rectangle.microX(), PaintOverlayStore.SIZE);
@@ -795,7 +794,7 @@ public final class PaintOverlayClient {
         for (int blockY = minBlockY; blockY <= maxBlockY; blockY++) {
             for (int blockX = minBlockX; blockX <= maxBlockX; blockX++) {
                 BlockPos target = PaintSurface.blockAt(preview.pos(), preview.face(), blockX, blockY);
-                if (!PaintOverlayFeature.canPlacePaint(client.world, target) || client.world.isAir(target)) {
+                if (!PaintOverlayFeature.canPlacePaint(client.level, target) || client.level.isEmptyBlock(target)) {
                     return false;
                 }
             }
@@ -803,14 +802,14 @@ public final class PaintOverlayClient {
         return true;
     }
 
-    private static void appendImportedPaperQuad(VertexConsumer vertices, Matrix4f matrix, Vec3d camera, BlockPos pos, Direction face,
+    private static void appendImportedPaperQuad(VertexConsumer vertices, Matrix4f matrix, Vec3 camera, BlockPos pos, Direction face,
                                                 int x0, int y0, int x1, int y1, float u0, float v0, float u1, float v1,
                                                 int alpha, boolean valid, int rotation) {
-        Vec3d normal = PaintSurface.normal(face);
-        Vec3d p00 = PaintSurface.point(pos, face, x0, y0, STEP, OFFSET);
-        Vec3d p10 = PaintSurface.point(pos, face, x1, y0, STEP, OFFSET);
-        Vec3d p11 = PaintSurface.point(pos, face, x1, y1, STEP, OFFSET);
-        Vec3d p01 = PaintSurface.point(pos, face, x0, y1, STEP, OFFSET);
+        Vec3 normal = PaintSurface.normal(face);
+        Vec3 p00 = PaintSurface.point(pos, face, x0, y0, STEP, OFFSET);
+        Vec3 p10 = PaintSurface.point(pos, face, x1, y0, STEP, OFFSET);
+        Vec3 p11 = PaintSurface.point(pos, face, x1, y1, STEP, OFFSET);
+        Vec3 p01 = PaintSurface.point(pos, face, x0, y1, STEP, OFFSET);
         int red = valid ? 255 : 255;
         int green = valid ? 255 : 86;
         int blue = valid ? 255 : 86;
@@ -843,25 +842,25 @@ public final class PaintOverlayClient {
         }
     }
 
-    private static void appendImportedPaperVertex(VertexConsumer vertices, Matrix4f matrix, Vec3d camera, Vec3d point, Vec3d normal,
+    private static void appendImportedPaperVertex(VertexConsumer vertices, Matrix4f matrix, Vec3 camera, Vec3 point, Vec3 normal,
                                                    float u, float v, int red, int green, int blue, int alpha) {
-        vertices.vertex(matrix, (float) (point.x - camera.x), (float) (point.y - camera.y), (float) (point.z - camera.z))
-                .color(red, green, blue, alpha).texture(u, v).overlay(OverlayTexture.DEFAULT_UV)
-                .light(LightmapTextureManager.MAX_LIGHT_COORDINATE).normal((float) normal.x, (float) normal.y, (float) normal.z);
+        vertices.addVertex(matrix, (float) (point.x - camera.x), (float) (point.y - camera.y), (float) (point.z - camera.z))
+                .setColor(red, green, blue, alpha).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(LightTexture.FULL_BRIGHT).setNormal((float) normal.x, (float) normal.y, (float) normal.z);
     }
 
     private static PlaneMicroCoord projectToPreviewPlane(BlockPos origin, Direction face, BlockHitResult hit) {
-        if (hit.getSide() != face) {
+        if (hit.getDirection() != face) {
             return null;
         }
         BlockPos pos = hit.getBlockPos();
-        int[] local = PaintBrushItem.getPixel(hit.getPos(), pos, hit.getSide());
+        int[] local = PaintBrushItem.getPixel(hit.getLocation(), pos, hit.getDirection());
         return new PlaneMicroCoord(
                 PaintSurface.blockU(origin, pos, face) * PaintOverlayStore.SIZE + local[0],
                 PaintSurface.blockV(origin, pos, face) * PaintOverlayStore.SIZE + local[1]);
     }
 
-    private static void renderEditorPreview(VertexConsumer vertices, Matrix4f matrix, Vec3d camera) {
+    private static void renderEditorPreview(VertexConsumer vertices, Matrix4f matrix, Vec3 camera) {
         if (editorHidePreviews.isEmpty() && editorPixelPreviews.isEmpty()
                 && editorPreviews.isEmpty() && editorGeometryPreviews.isEmpty()) {
             return;
@@ -910,10 +909,10 @@ public final class PaintOverlayClient {
 
     private static MeshData buildPreviewMesh(EditorPreview preview) {
         MeshBuilder builder = new MeshBuilder();
-        int minX = MathHelper.clamp(Math.min(preview.minX(), preview.maxX()), 0, PaintOverlayStore.SIZE - 1);
-        int minY = MathHelper.clamp(Math.min(preview.minY(), preview.maxY()), 0, PaintOverlayStore.SIZE - 1);
-        int maxX = MathHelper.clamp(Math.max(preview.minX(), preview.maxX()), minX, PaintOverlayStore.SIZE - 1);
-        int maxY = MathHelper.clamp(Math.max(preview.minY(), preview.maxY()), minY, PaintOverlayStore.SIZE - 1);
+        int minX = Mth.clamp(Math.min(preview.minX(), preview.maxX()), 0, PaintOverlayStore.SIZE - 1);
+        int minY = Mth.clamp(Math.min(preview.minY(), preview.maxY()), 0, PaintOverlayStore.SIZE - 1);
+        int maxX = Mth.clamp(Math.max(preview.minX(), preview.maxX()), minX, PaintOverlayStore.SIZE - 1);
+        int maxY = Mth.clamp(Math.max(preview.minY(), preview.maxY()), minY, PaintOverlayStore.SIZE - 1);
         if (preview.handles() && minX == maxX && minY == maxY) {
             appendHandle(builder, preview.key().face(), minX, minY);
             return new MeshData(builder.positions(), builder.colors(), builder.normals());
@@ -1027,14 +1026,14 @@ public final class PaintOverlayClient {
         if (anchor == null) {
             return;
         }
-        Vec3d origin = Vec3d.of(anchor.pos());
-        Vec3d a = editorPlanePoint(anchor, minU, minV).subtract(origin);
-        Vec3d b = editorPlanePoint(anchor, maxU, minV).subtract(origin);
-        Vec3d c = editorPlanePoint(anchor, maxU, maxV).subtract(origin);
-        Vec3d d = editorPlanePoint(anchor, minU, maxV).subtract(origin);
-        float normalX = anchor.face().getOffsetX();
-        float normalY = anchor.face().getOffsetY();
-        float normalZ = anchor.face().getOffsetZ();
+        Vec3 origin = Vec3.atLowerCornerOf(anchor.pos());
+        Vec3 a = editorPlanePoint(anchor, minU, minV).subtract(origin);
+        Vec3 b = editorPlanePoint(anchor, maxU, minV).subtract(origin);
+        Vec3 c = editorPlanePoint(anchor, maxU, maxV).subtract(origin);
+        Vec3 d = editorPlanePoint(anchor, minU, maxV).subtract(origin);
+        float normalX = anchor.face().getStepX();
+        float normalY = anchor.face().getStepY();
+        float normalZ = anchor.face().getStepZ();
         builder.vertex((float) a.x, (float) a.y, (float) a.z, color, normalX, normalY, normalZ);
         builder.vertex((float) b.x, (float) b.y, (float) b.z, color, normalX, normalY, normalZ);
         builder.vertex((float) c.x, (float) c.y, (float) c.z, color, normalX, normalY, normalZ);
@@ -1072,15 +1071,15 @@ public final class PaintOverlayClient {
 
     private static void appendHandle(MeshBuilder builder, Direction face, int x, int y) {
         int size = 2;
-        int x0 = MathHelper.clamp(x - size, 0, PaintOverlayStore.SIZE - 1);
-        int y0 = MathHelper.clamp(y - size, 0, PaintOverlayStore.SIZE - 1);
-        int x1 = MathHelper.clamp(x + size + 1, x0 + 1, PaintOverlayStore.SIZE);
-        int y1 = MathHelper.clamp(y + size + 1, y0 + 1, PaintOverlayStore.SIZE);
+        int x0 = Mth.clamp(x - size, 0, PaintOverlayStore.SIZE - 1);
+        int y0 = Mth.clamp(y - size, 0, PaintOverlayStore.SIZE - 1);
+        int x1 = Mth.clamp(x + size + 1, x0 + 1, PaintOverlayStore.SIZE);
+        int y1 = Mth.clamp(y + size + 1, y0 + 1, PaintOverlayStore.SIZE);
         appendRect(builder, face, x0, y0, x1, y1, 0xFFFFFFFF);
     }
 
-    private static void registerScrollCallback(MinecraftClient client) {
-        long window = client.getWindow().getHandle();
+    private static void registerScrollCallback(Minecraft client) {
+        long window = client.getWindow().getWindow();
         previousScrollCallback = GLFW.glfwSetScrollCallback(window, (handle, xOffset, yOffset) -> {
             if (handlePaintBrushScroll(yOffset)) {
                 return;
@@ -1093,8 +1092,8 @@ public final class PaintOverlayClient {
     }
 
     private static boolean handlePaintBrushScroll(double yOffset) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null || client.currentScreen != null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.player == null || client.screen != null) {
             return false;
         }
         int delta = yOffset > 0 ? 1 : -1;
@@ -1102,7 +1101,7 @@ public final class PaintOverlayClient {
             return false;
         }
         if (isHoldingPaintPaper(client)) {
-            int nextSize = MathHelper.clamp(selectedPaperSize + delta, PaintOverlayFeature.MIN_PAPER_SIZE, PaintOverlayFeature.MAX_PAPER_SIZE);
+            int nextSize = Mth.clamp(selectedPaperSize + delta, PaintOverlayFeature.MIN_PAPER_SIZE, PaintOverlayFeature.MAX_PAPER_SIZE);
             if (nextSize == selectedPaperSize) {
                 return true;
             }
@@ -1118,11 +1117,11 @@ public final class PaintOverlayClient {
         return true;
     }
 
-    private static void tickBrushSlotKeys(MinecraftClient client) {
+    private static void tickBrushSlotKeys(Minecraft client) {
     }
 
-    private static void tickContinuousPainting(MinecraftClient client) {
-        boolean usePressed = client.options.useKey.isPressed();
+    private static void tickContinuousPainting(Minecraft client) {
+        boolean usePressed = client.options.keyUse.isDown();
         boolean useStarted = usePressed && !wasUsePressed;
         wasUsePressed = usePressed;
 
@@ -1132,7 +1131,7 @@ public final class PaintOverlayClient {
             return;
         }
 
-        if (client.player == null || client.currentScreen != null || !usePressed || !isHoldingPaintTool(client)) {
+        if (client.player == null || client.screen != null || !usePressed || !isHoldingPaintTool(client)) {
             lastStrokeKey = null;
             repeatedStrokeTicks = 0;
             return;
@@ -1157,7 +1156,7 @@ public final class PaintOverlayClient {
             repeatedStrokeTicks = 0;
             SafeClientNetworking.send(new PaintOverlayPackets.ModelPaintStrokeC2S(
                     modelHit.entityId(), modelHit.surface(), modelHit.face(), modelHit.x(), modelHit.y(), clear));
-            client.player.sendMessage(Text.literal("模型绘画 " + modelHit.surface() + " " + directionLabel(modelHit.face())
+            client.player.displayClientMessage(Component.literal("模型绘画 " + modelHit.surface() + " " + directionLabel(modelHit.face())
                     + " (" + modelHit.x() + "," + modelHit.y() + ")"), true);
             return;
         }
@@ -1177,8 +1176,8 @@ public final class PaintOverlayClient {
             }
             lastStrokeKey = key;
             repeatedStrokeTicks = 0;
-            Entity target = client.world.getEntityById(playerHit.entityId());
-            if (target instanceof PlayerEntity targetPlayer) {
+            Entity target = client.level.getEntity(playerHit.entityId());
+            if (target instanceof Player targetPlayer) {
                 boolean changed = PlayerSkinPaintManager.paintAt(targetPlayer, playerHit.surface(), playerHit.face(),
                         playerHit.x(), playerHit.y(), color, radius, clear);
                 if (changed) {
@@ -1189,21 +1188,21 @@ public final class PaintOverlayClient {
             return;
         }
 
-        if (!(client.crosshairTarget instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
+        if (!(client.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
             lastStrokeKey = null;
             repeatedStrokeTicks = 0;
             return;
         }
 
         BlockPos pos = hit.getBlockPos();
-        if (client.world != null && (client.world.getBlockState(pos).getBlock() == ModBlocks.DRAWING_BOARD
-                || client.world.getBlockState(pos).getBlock() == PaintItems.PAINT_BUCKET_BLOCK)) {
+        if (client.level != null && (client.level.getBlockState(pos).getBlock() == ModBlocks.DRAWING_BOARD
+                || client.level.getBlockState(pos).getBlock() == PaintItems.PAINT_BUCKET_BLOCK)) {
             lastStrokeKey = null;
             repeatedStrokeTicks = 0;
             return;
         }
-        Direction face = hit.getSide();
-        int[] pixel = PaintBrushItem.getPixel(hit.getPos(), pos, face);
+        Direction face = hit.getDirection();
+        int[] pixel = PaintBrushItem.getPixel(hit.getLocation(), pos, face);
         boolean clear = eraser && eraserFaceMode;
         StrokeKey key = new StrokeKey(pos, face, pixel[0], pixel[1], clear);
         repeatedStrokeTicks++;
@@ -1216,14 +1215,14 @@ public final class PaintOverlayClient {
             syncSettings(EditorTool.SPRAY);
         }
         SafeClientNetworking.send(new PaintOverlayPackets.PaintStrokeC2S(
-                pos, face, pixel[0], pixel[1], clear, hit.getPos()));
+                pos, face, pixel[0], pixel[1], clear, hit.getLocation()));
     }
 
-    public static boolean isBrushInputActive(MinecraftClient client) {
+    public static boolean isBrushInputActive(Minecraft client) {
         return isPaintEditorActive(client);
     }
 
-    public static void handleBrushPickInput(MinecraftClient client) {
+    public static void handleBrushPickInput(Minecraft client) {
         if (client == null || client.player == null) {
             return;
         }
@@ -1241,10 +1240,10 @@ public final class PaintOverlayClient {
 
         setSelectedColor(color);
         recordPickedColor(color);
-        client.player.sendMessage(Text.literal("取色 " + toHex(color)), true);
+        client.player.displayClientMessage(Component.literal("取色 " + toHex(color)), true);
     }
 
-    public static void handleBrushPickInputAtScreenPoint(MinecraftClient client, double mouseX, double mouseY, int width, int height) {
+    public static void handleBrushPickInputAtScreenPoint(Minecraft client, double mouseX, double mouseY, int width, int height) {
         if (client == null || client.player == null) {
             return;
         }
@@ -1254,18 +1253,18 @@ public final class PaintOverlayClient {
         }
         if (!client.player.isCreative()) {
             BlockHitResult hit = raycastBlock(client, ray);
-            if (hit == null || hit.getType() != HitResult.Type.BLOCK || client.world == null
-                    || client.world.getBlockState(hit.getBlockPos()).getBlock() != PaintItems.PAINT_BUCKET_BLOCK
-                    || !(client.world.getBlockEntity(hit.getBlockPos()) instanceof PaintBucketBlockEntity bucket)
+            if (hit == null || hit.getType() != HitResult.Type.BLOCK || client.level == null
+                    || client.level.getBlockState(hit.getBlockPos()).getBlock() != PaintItems.PAINT_BUCKET_BLOCK
+                    || !(client.level.getBlockEntity(hit.getBlockPos()) instanceof PaintBucketBlockEntity bucket)
                     || !bucket.isFilled()) {
-                client.player.sendMessage(Text.literal("请对准装有颜料的桶"), true);
+                client.player.displayClientMessage(Component.literal("请对准装有颜料的桶"), true);
                 return;
             }
             int color = 0xFF000000 | bucket.getColor();
             setSelectedColor(color);
             recordPickedColor(color);
             SafeClientNetworking.send(new PaintOverlayPackets.LoadBrushFromBucketC2S(hit.getBlockPos()));
-            client.player.sendMessage(Text.literal("载入画笔颜色 " + toHex(color)), true);
+            client.player.displayClientMessage(Component.literal("载入画笔颜色 " + toHex(color)), true);
             return;
         }
 
@@ -1286,14 +1285,14 @@ public final class PaintOverlayClient {
         }
         setSelectedColor(color);
         recordPickedColor(color);
-        client.player.sendMessage(Text.literal("取色 " + toHex(color)), true);
+        client.player.displayClientMessage(Component.literal("取色 " + toHex(color)), true);
     }
 
-    public static void performEditorUse(MinecraftClient client, EditorTool tool) {
+    public static void performEditorUse(Minecraft client, EditorTool tool) {
         performEditorUseAtScreenPoint(client, tool, -1.0D, -1.0D, 0, 0);
     }
 
-    public static void performEditorUseAtScreenPoint(MinecraftClient client, EditorTool tool, double mouseX, double mouseY, int width, int height) {
+    public static void performEditorUseAtScreenPoint(Minecraft client, EditorTool tool, double mouseX, double mouseY, int width, int height) {
         if (client == null || client.player == null || tool == null || tool == EditorTool.NONE) {
             lastStrokeKey = null;
             repeatedStrokeTicks = 0;
@@ -1312,13 +1311,13 @@ public final class PaintOverlayClient {
             }
             lastStrokeKey = key;
             repeatedStrokeTicks = 0;
-            Entity target = client.world.getEntityById(modelHit.entityId());
-            if (target instanceof ItemDisplayEntity display) {
+            Entity target = client.level.getEntity(modelHit.entityId());
+            if (target instanceof ItemDisplay display) {
                 ModelPaintFaceKey historyKey = new ModelPaintFaceKey(modelHit.entityId(), modelHit.surface(), modelHit.face());
-                NbtCompound beforeRoot = modelPaintRoot(display);
+                CompoundTag beforeRoot = modelPaintRoot(display);
                 boolean slim = isSlimModel(beforeRoot);
                 int[] before = ModelPaintData.copyFacePixels(beforeRoot, modelHit.surface(), modelHit.face(), slim);
-                NbtCompound afterRoot = beforeRoot.copy();
+                CompoundTag afterRoot = beforeRoot.copy();
                 int color = clear ? 0 : selectedColor();
                 int radius = selectedRadius(tool);
                 boolean changed = ModelPaintData.paint(afterRoot, modelHit.surface(), modelHit.face(), modelHit.x(), modelHit.y(),
@@ -1351,8 +1350,8 @@ public final class PaintOverlayClient {
             }
             lastStrokeKey = key;
             repeatedStrokeTicks = 0;
-            Entity target = client.world.getEntityById(playerHit.entityId());
-            if (target instanceof PlayerEntity targetPlayer) {
+            Entity target = client.level.getEntity(playerHit.entityId());
+            if (target instanceof Player targetPlayer) {
                 PlayerPaintFaceKey historyKey = new PlayerPaintFaceKey(playerHit.entityId(), playerHit.surface(), playerHit.face());
                 int[] before = PlayerSkinPaintManager.copyFacePixels(targetPlayer, playerHit.surface(), playerHit.face());
                 beginEditorPlayerHistory(tool, clear, historyKey);
@@ -1376,13 +1375,13 @@ public final class PaintOverlayClient {
         }
 
         BlockPos pos = hit.getBlockPos();
-        if (client.world != null && (client.world.getBlockState(pos).getBlock() == ModBlocks.DRAWING_BOARD
-                || client.world.getBlockState(pos).getBlock() == PaintItems.PAINT_BUCKET_BLOCK)) {
+        if (client.level != null && (client.level.getBlockState(pos).getBlock() == ModBlocks.DRAWING_BOARD
+                || client.level.getBlockState(pos).getBlock() == PaintItems.PAINT_BUCKET_BLOCK)) {
             lastStrokeKey = null;
             repeatedStrokeTicks = 0;
             return;
         }
-        Direction face = hit.getSide();
+        Direction face = hit.getDirection();
         if (tool == EditorTool.PAPER) {
             // Temporarily disable paint paper rubbing from the editor.
             // SafeClientNetworking.send(new PaintOverlayPackets.EditorPaperUseC2S(pos, face, client.player.isSneaking()));
@@ -1391,7 +1390,7 @@ public final class PaintOverlayClient {
             return;
         }
 
-        int[] pixel = PaintBrushItem.getPixel(hit.getPos(), pos, face);
+        int[] pixel = PaintBrushItem.getPixel(hit.getLocation(), pos, face);
         boolean clear = tool == EditorTool.ERASER && eraserFaceMode;
         StrokeKey key = new StrokeKey(pos, face, pixel[0], pixel[1], clear);
         repeatedStrokeTicks++;
@@ -1400,27 +1399,27 @@ public final class PaintOverlayClient {
         }
         lastStrokeKey = key;
         repeatedStrokeTicks = 0;
-        beginEditorHistory(tool, clear, client, hit.getPos(), pos, face);
+        beginEditorHistory(tool, clear, client, hit.getLocation(), pos, face);
         if (tool == EditorTool.SPRAY) {
             syncSettings(EditorTool.SPRAY);
         }
         SafeClientNetworking.send(new PaintOverlayPackets.EditorPaintStrokeC2S(
-                pos, face, pixel[0], pixel[1], tool.networkId(), clear, hit.getPos()));
+                pos, face, pixel[0], pixel[1], tool.networkId(), clear, hit.getLocation()));
     }
 
-    private static BlockHitResult crosshairBlockHit(MinecraftClient client) {
-        return client.crosshairTarget instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit : null;
+    private static BlockHitResult crosshairBlockHit(Minecraft client) {
+        return client.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit : null;
     }
 
-    private static BlockHitResult raycastBlock(MinecraftClient client, Ray ray) {
-        if (client.world == null || client.player == null || ray == null) {
+    private static BlockHitResult raycastBlock(Minecraft client, Ray ray) {
+        if (client.level == null || client.player == null || ray == null) {
             return null;
         }
-        HitResult hit = client.world.raycast(new RaycastContext(
+        HitResult hit = client.level.clip(new ClipContext(
                 ray.start(),
                 ray.end(),
-                RaycastContext.ShapeType.OUTLINE,
-                RaycastContext.FluidHandling.NONE,
+                ClipContext.Block.OUTLINE,
+                ClipContext.Fluid.NONE,
                 client.player
         ));
         return hit instanceof BlockHitResult blockHit && blockHit.getType() == HitResult.Type.BLOCK ? blockHit : null;
@@ -1432,7 +1431,7 @@ public final class PaintOverlayClient {
         closePendingEditorHistory();
     }
 
-    public static EditorHit editorHitAtScreenPoint(MinecraftClient client, double mouseX, double mouseY, int width, int height) {
+    public static EditorHit editorHitAtScreenPoint(Minecraft client, double mouseX, double mouseY, int width, int height) {
         if (client == null || client.player == null) {
             return null;
         }
@@ -1442,16 +1441,16 @@ public final class PaintOverlayClient {
             return null;
         }
         BlockPos pos = hit.getBlockPos();
-        if (client.world != null && (client.world.getBlockState(pos).getBlock() == ModBlocks.DRAWING_BOARD
-                || client.world.getBlockState(pos).getBlock() == PaintItems.PAINT_BUCKET_BLOCK)) {
+        if (client.level != null && (client.level.getBlockState(pos).getBlock() == ModBlocks.DRAWING_BOARD
+                || client.level.getBlockState(pos).getBlock() == PaintItems.PAINT_BUCKET_BLOCK)) {
             return null;
         }
-        int[] pixel = PaintBrushItem.getPixel(hit.getPos(), pos, hit.getSide());
-        PaintOverlayStore.FaceKey key = new PaintOverlayStore.FaceKey(pos, hit.getSide());
+        int[] pixel = PaintBrushItem.getPixel(hit.getLocation(), pos, hit.getDirection());
+        PaintOverlayStore.FaceKey key = new PaintOverlayStore.FaceKey(pos, hit.getDirection());
         return new EditorHit(key, pixel[0], pixel[1]);
     }
 
-    public static EditorHit editorPlaneHitAtScreenPoint(MinecraftClient client, double mouseX, double mouseY,
+    public static EditorHit editorPlaneHitAtScreenPoint(Minecraft client, double mouseX, double mouseY,
                                                         int width, int height, PaintOverlayStore.FaceKey anchor) {
         if (client == null || client.player == null || anchor == null) {
             return null;
@@ -1461,36 +1460,36 @@ public final class PaintOverlayClient {
             return null;
         }
         Direction face = anchor.face();
-        Vec3d normal = new Vec3d(face.getOffsetX(), face.getOffsetY(), face.getOffsetZ());
-        Vec3d direction = ray.direction();
-        double denominator = direction.dotProduct(normal);
+        Vec3 normal = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
+        Vec3 direction = ray.direction();
+        double denominator = direction.dot(normal);
         if (Math.abs(denominator) < 1.0E-6D) {
             return null;
         }
-        Vec3d planePoint = faceSurfacePoint(anchor);
-        double distance = planePoint.subtract(ray.start()).dotProduct(normal) / denominator;
+        Vec3 planePoint = faceSurfacePoint(anchor);
+        double distance = planePoint.subtract(ray.start()).dot(normal) / denominator;
         if (distance < 0.0D || distance > EDITOR_RAY_DISTANCE) {
             return null;
         }
-        Vec3d hitPos = ray.start().add(direction.multiply(distance));
-        Vec3d insidePos = hitPos.subtract(normal.multiply(OFFSET + 1.0E-5D));
-        BlockPos pos = BlockPos.ofFloored(insidePos.x, insidePos.y, insidePos.z);
+        Vec3 hitPos = ray.start().add(direction.scale(distance));
+        Vec3 insidePos = hitPos.subtract(normal.scale(OFFSET + 1.0E-5D));
+        BlockPos pos = BlockPos.containing(insidePos.x, insidePos.y, insidePos.z);
         int[] pixel = PaintBrushItem.getPixel(insidePos, pos, face);
         return new EditorHit(new PaintOverlayStore.FaceKey(pos, face), pixel[0], pixel[1]);
     }
 
-    public static ScreenPoint projectEditorPlanePixel(MinecraftClient client, PaintOverlayStore.FaceKey anchor,
+    public static ScreenPoint projectEditorPlanePixel(Minecraft client, PaintOverlayStore.FaceKey anchor,
                                                       int u, int v, int width, int height) {
         return projectEditorPlanePoint(client, anchor, u + 0.5D, v + 0.5D, width, height);
     }
 
-    public static ScreenPoint projectEditorPlanePoint(MinecraftClient client, PaintOverlayStore.FaceKey anchor,
+    public static ScreenPoint projectEditorPlanePoint(Minecraft client, PaintOverlayStore.FaceKey anchor,
                                                       double u, double v, int width, int height) {
         if (client == null || client.player == null || anchor == null || width <= 0 || height <= 0) {
             return null;
         }
-        Vec3d world = editorPlanePoint(anchor, u, v);
-        Vec3d projected = client.gameRenderer.project(world);
+        Vec3 world = editorPlanePoint(anchor, u, v);
+        Vec3 projected = client.gameRenderer.projectPointToScreen(world);
         if (projected.z < -1.0D || projected.z > 1.0D) {
             return null;
         }
@@ -1499,11 +1498,11 @@ public final class PaintOverlayClient {
         return new ScreenPoint(screenX, screenY, projected.z);
     }
 
-    private static Vec3d editorPlanePixelCenter(PaintOverlayStore.FaceKey anchor, int u, int v) {
+    private static Vec3 editorPlanePixelCenter(PaintOverlayStore.FaceKey anchor, int u, int v) {
         return editorPlanePoint(anchor, u + 0.5D, v + 0.5D);
     }
 
-    private static Vec3d editorPlanePoint(PaintOverlayStore.FaceKey anchor, double u, double v) {
+    private static Vec3 editorPlanePoint(PaintOverlayStore.FaceKey anchor, double u, double v) {
         int size = PaintOverlayStore.SIZE;
         int blockU = (int) Math.floor(u / size);
         int blockV = (int) Math.floor(v / size);
@@ -1515,24 +1514,24 @@ public final class PaintOverlayClient {
             case WEST, EAST -> new BlockPos(anchor.pos().getX(), blockV, blockU);
         };
         return switch (anchor.face()) {
-            case UP -> new Vec3d(pos.getX() + cellU, pos.getY() + 1.0D + OFFSET, pos.getZ() + cellV);
-            case DOWN -> new Vec3d(pos.getX() + cellU, pos.getY() - OFFSET, pos.getZ() + cellV);
-            case NORTH -> new Vec3d(pos.getX() + cellU, pos.getY() + cellV, pos.getZ() - OFFSET);
-            case SOUTH -> new Vec3d(pos.getX() + cellU, pos.getY() + cellV, pos.getZ() + 1.0D + OFFSET);
-            case WEST -> new Vec3d(pos.getX() - OFFSET, pos.getY() + cellV, pos.getZ() + cellU);
-            case EAST -> new Vec3d(pos.getX() + 1.0D + OFFSET, pos.getY() + cellV, pos.getZ() + cellU);
+            case UP -> new Vec3(pos.getX() + cellU, pos.getY() + 1.0D + OFFSET, pos.getZ() + cellV);
+            case DOWN -> new Vec3(pos.getX() + cellU, pos.getY() - OFFSET, pos.getZ() + cellV);
+            case NORTH -> new Vec3(pos.getX() + cellU, pos.getY() + cellV, pos.getZ() - OFFSET);
+            case SOUTH -> new Vec3(pos.getX() + cellU, pos.getY() + cellV, pos.getZ() + 1.0D + OFFSET);
+            case WEST -> new Vec3(pos.getX() - OFFSET, pos.getY() + cellV, pos.getZ() + cellU);
+            case EAST -> new Vec3(pos.getX() + 1.0D + OFFSET, pos.getY() + cellV, pos.getZ() + cellU);
         };
     }
 
-    private static Vec3d faceSurfacePoint(PaintOverlayStore.FaceKey key) {
+    private static Vec3 faceSurfacePoint(PaintOverlayStore.FaceKey key) {
         BlockPos pos = key.pos();
         return switch (key.face()) {
-            case UP -> new Vec3d(pos.getX(), pos.getY() + 1.0D + OFFSET, pos.getZ());
-            case DOWN -> new Vec3d(pos.getX(), pos.getY() - OFFSET, pos.getZ());
-            case NORTH -> new Vec3d(pos.getX(), pos.getY(), pos.getZ() - OFFSET);
-            case SOUTH -> new Vec3d(pos.getX(), pos.getY(), pos.getZ() + 1.0D + OFFSET);
-            case WEST -> new Vec3d(pos.getX() - OFFSET, pos.getY(), pos.getZ());
-            case EAST -> new Vec3d(pos.getX() + 1.0D + OFFSET, pos.getY(), pos.getZ());
+            case UP -> new Vec3(pos.getX(), pos.getY() + 1.0D + OFFSET, pos.getZ());
+            case DOWN -> new Vec3(pos.getX(), pos.getY() - OFFSET, pos.getZ());
+            case NORTH -> new Vec3(pos.getX(), pos.getY(), pos.getZ() - OFFSET);
+            case SOUTH -> new Vec3(pos.getX(), pos.getY(), pos.getZ() + 1.0D + OFFSET);
+            case WEST -> new Vec3(pos.getX() - OFFSET, pos.getY(), pos.getZ());
+            case EAST -> new Vec3(pos.getX() + 1.0D + OFFSET, pos.getY(), pos.getZ());
         };
     }
 
@@ -1597,7 +1596,7 @@ public final class PaintOverlayClient {
         return true;
     }
 
-    public static void undoEditorStroke(MinecraftClient client) {
+    public static void undoEditorStroke(Minecraft client) {
         finishPendingEditorHistoryIfIdle(true);
         if (client == null || client.player == null || !canUndoEditorStroke()) {
             return;
@@ -1607,7 +1606,7 @@ public final class PaintOverlayClient {
         editorHistoryCursor--;
     }
 
-    public static void redoEditorStroke(MinecraftClient client) {
+    public static void redoEditorStroke(Minecraft client) {
         finishPendingEditorHistoryIfIdle(true);
         if (client == null || client.player == null || !canRedoEditorStroke()) {
             return;
@@ -1617,7 +1616,7 @@ public final class PaintOverlayClient {
         editorHistoryCursor++;
     }
 
-    public static void jumpEditorHistory(MinecraftClient client, int targetIndex) {
+    public static void jumpEditorHistory(Minecraft client, int targetIndex) {
         finishPendingEditorHistoryIfIdle(true);
         if (client == null || client.player == null || targetIndex < 0 || targetIndex >= EDITOR_HISTORY.size()) {
             return;
@@ -1638,154 +1637,154 @@ public final class PaintOverlayClient {
         editorHistoryCursor = targetCursor;
     }
 
-    public static void moveEditorView(MinecraftClient client, double amount) {
+    public static void moveEditorView(Minecraft client, double amount) {
         if (client == null || client.player == null) {
             return;
         }
         setEditorViewVelocity(client, amount, 0.0D);
     }
 
-    public static void setEditorViewVelocity(MinecraftClient client, double forwardAmount, double strafeAmount) {
+    public static void setEditorViewVelocity(Minecraft client, double forwardAmount, double strafeAmount) {
         setEditorViewVelocity(client, forwardAmount, strafeAmount, 0.0D);
     }
 
-    public static void setEditorViewVelocity(MinecraftClient client, double forwardAmount, double strafeAmount, double verticalAmount) {
+    public static void setEditorViewVelocity(Minecraft client, double forwardAmount, double strafeAmount, double verticalAmount) {
         if (client == null || client.player == null) {
             return;
         }
-        Vec3d look = client.player.getRotationVec(1.0F).normalize();
-        Vec3d up = new Vec3d(0.0D, 1.0D, 0.0D);
-        Vec3d right = look.crossProduct(up);
-        if (right.lengthSquared() < 1.0E-4D) {
-            right = new Vec3d(1.0D, 0.0D, 0.0D);
+        Vec3 look = client.player.getViewVector(1.0F).normalize();
+        Vec3 up = new Vec3(0.0D, 1.0D, 0.0D);
+        Vec3 right = look.cross(up);
+        if (right.lengthSqr() < 1.0E-4D) {
+            right = new Vec3(1.0D, 0.0D, 0.0D);
         } else {
             right = right.normalize();
         }
-        Vec3d velocity = look.multiply(forwardAmount)
-                .add(right.multiply(strafeAmount))
+        Vec3 velocity = look.scale(forwardAmount)
+                .add(right.scale(strafeAmount))
                 .add(0.0D, verticalAmount, 0.0D);
-        client.player.setVelocity(velocity);
+        client.player.setDeltaMovement(velocity);
         client.player.fallDistance = 0.0F;
     }
 
-    public static void moveEditorViewTowardScreenPoint(MinecraftClient client, double mouseX, double mouseY, int width, int height, double amount) {
+    public static void moveEditorViewTowardScreenPoint(Minecraft client, double mouseX, double mouseY, int width, int height, double amount) {
         if (client == null || client.player == null || width <= 0 || height <= 0) {
             return;
         }
-        Vec3d direction = screenDirection(client, mouseX, mouseY, width, height);
+        Vec3 direction = screenDirection(client, mouseX, mouseY, width, height);
         if (direction == null) {
             return;
         }
-        client.player.updatePosition(
+        client.player.absSnapTo(
                 client.player.getX() + direction.x * amount,
                 client.player.getY() + direction.y * amount,
                 client.player.getZ() + direction.z * amount
         );
-        client.player.setVelocity(Vec3d.ZERO);
+        client.player.setDeltaMovement(Vec3.ZERO);
         client.player.fallDistance = 0.0F;
     }
 
-    private static Ray screenRay(MinecraftClient client, double mouseX, double mouseY, int width, int height) {
+    private static Ray screenRay(Minecraft client, double mouseX, double mouseY, int width, int height) {
         if (client == null || client.player == null || width <= 0 || height <= 0 || mouseX < 0.0D || mouseY < 0.0D) {
             return null;
         }
-        Vec3d direction = screenDirection(client, mouseX, mouseY, width, height);
+        Vec3 direction = screenDirection(client, mouseX, mouseY, width, height);
         if (direction == null) {
             return null;
         }
-        Vec3d start = client.gameRenderer.getCamera().getPos();
-        return new Ray(start, start.add(direction.multiply(EDITOR_RAY_DISTANCE)));
+        Vec3 start = client.gameRenderer.getMainCamera().getPosition();
+        return new Ray(start, start.add(direction.scale(EDITOR_RAY_DISTANCE)));
     }
 
-    private static Vec3d screenDirection(MinecraftClient client, double mouseX, double mouseY, int width, int height) {
+    private static Vec3 screenDirection(Minecraft client, double mouseX, double mouseY, int width, int height) {
         if (client == null || client.player == null || width <= 0 || height <= 0) {
             return null;
         }
-        Camera camera = client.gameRenderer.getCamera();
-        double ndcX = MathHelper.clamp((mouseX / width - 0.5D) * 2.0D, -1.0D, 1.0D);
-        double ndcY = MathHelper.clamp((0.5D - mouseY / height) * 2.0D, -1.0D, 1.0D);
-        Vec3d cameraPos = camera.getPos();
-        Vec3d forward = new Vec3d(camera.getHorizontalPlane()).normalize();
-        Vec3d right = new Vec3d(camera.getDiagonalPlane()).normalize();
-        Vec3d up = new Vec3d(camera.getVerticalPlane()).normalize();
+        Camera camera = client.gameRenderer.getMainCamera();
+        double ndcX = Mth.clamp((mouseX / width - 0.5D) * 2.0D, -1.0D, 1.0D);
+        double ndcY = Mth.clamp((0.5D - mouseY / height) * 2.0D, -1.0D, 1.0D);
+        Vec3 cameraPos = camera.getPosition();
+        Vec3 forward = new Vec3(camera.getLookVector()).normalize();
+        Vec3 right = new Vec3(camera.getLeftVector()).normalize();
+        Vec3 up = new Vec3(camera.getUpVector()).normalize();
         double sampleDistance = 8.0D;
-        Vec3d centerWorld = cameraPos.add(forward.multiply(sampleDistance));
-        Vec3d center = client.gameRenderer.project(centerWorld);
-        Vec3d rightPoint = client.gameRenderer.project(centerWorld.add(right.multiply(sampleDistance)));
-        Vec3d upPoint = client.gameRenderer.project(centerWorld.add(up.multiply(sampleDistance)));
+        Vec3 centerWorld = cameraPos.add(forward.scale(sampleDistance));
+        Vec3 center = client.gameRenderer.projectPointToScreen(centerWorld);
+        Vec3 rightPoint = client.gameRenderer.projectPointToScreen(centerWorld.add(right.scale(sampleDistance)));
+        Vec3 upPoint = client.gameRenderer.projectPointToScreen(centerWorld.add(up.scale(sampleDistance)));
         double rightScale = rightPoint.x - center.x;
         double upScale = upPoint.y - center.y;
         if (!Double.isFinite(rightScale) || !Double.isFinite(upScale)
                 || Math.abs(rightScale) <= 1.0E-6D || Math.abs(upScale) <= 1.0E-6D) {
-            return camera.getProjection().getPosition((float) ndcX, (float) ndcY).normalize();
+            return camera.getNearPlane().getPointOnPlane((float) ndcX, (float) ndcY).normalize();
         }
-        Vec3d target = centerWorld
-                .add(right.multiply((ndcX - center.x) / rightScale * sampleDistance))
-                .add(up.multiply((ndcY - center.y) / upScale * sampleDistance));
+        Vec3 target = centerWorld
+                .add(right.scale((ndcX - center.x) / rightScale * sampleDistance))
+                .add(up.scale((ndcY - center.y) / upScale * sampleDistance));
         return target.subtract(cameraPos).normalize();
     }
 
-    public static void panEditorView(MinecraftClient client, double deltaX, double deltaY) {
+    public static void panEditorView(Minecraft client, double deltaX, double deltaY) {
         if (client == null || client.player == null) {
             return;
         }
-        Vec3d look = client.player.getRotationVec(1.0F).normalize();
-        Vec3d up = new Vec3d(0.0D, 1.0D, 0.0D);
-        Vec3d right = look.crossProduct(up);
-        if (right.lengthSquared() < 1.0E-4D) {
-            right = new Vec3d(1.0D, 0.0D, 0.0D);
+        Vec3 look = client.player.getViewVector(1.0F).normalize();
+        Vec3 up = new Vec3(0.0D, 1.0D, 0.0D);
+        Vec3 right = look.cross(up);
+        if (right.lengthSqr() < 1.0E-4D) {
+            right = new Vec3(1.0D, 0.0D, 0.0D);
         } else {
             right = right.normalize();
         }
         double scale = 0.018D;
-        Vec3d offset = right.multiply(deltaX * scale).add(up.multiply(-deltaY * scale));
-        client.player.updatePosition(client.player.getX() + offset.x, client.player.getY() + offset.y, client.player.getZ() + offset.z);
-        client.player.setVelocity(Vec3d.ZERO);
+        Vec3 offset = right.scale(deltaX * scale).add(up.scale(-deltaY * scale));
+        client.player.absSnapTo(client.player.getX() + offset.x, client.player.getY() + offset.y, client.player.getZ() + offset.z);
+        client.player.setDeltaMovement(Vec3.ZERO);
         client.player.fallDistance = 0.0F;
     }
 
-    public static ScreenPanAnchor createEditorPanAnchor(MinecraftClient client, double mouseX, double mouseY, int width, int height) {
+    public static ScreenPanAnchor createEditorPanAnchor(Minecraft client, double mouseX, double mouseY, int width, int height) {
         Ray ray = screenRay(client, mouseX, mouseY, width, height);
         if (ray == null) {
             return null;
         }
         BlockHitResult hit = raycastBlock(client, ray);
-        Vec3d point = hit != null && hit.getType() == HitResult.Type.BLOCK
-                ? hit.getPos()
-                : ray.start().add(ray.direction().multiply(8.0D));
+        Vec3 point = hit != null && hit.getType() == HitResult.Type.BLOCK
+                ? hit.getLocation()
+                : ray.start().add(ray.direction().scale(8.0D));
         return new ScreenPanAnchor(point, Math.max(0.25D, point.distanceTo(ray.start())));
     }
 
-    public static void panEditorViewToScreenPoint(MinecraftClient client, ScreenPanAnchor anchor, double mouseX, double mouseY, int width, int height) {
+    public static void panEditorViewToScreenPoint(Minecraft client, ScreenPanAnchor anchor, double mouseX, double mouseY, int width, int height) {
         if (client == null || client.player == null || anchor == null) {
             return;
         }
-        Vec3d direction = screenDirection(client, mouseX, mouseY, width, height);
+        Vec3 direction = screenDirection(client, mouseX, mouseY, width, height);
         if (direction == null) {
             return;
         }
-        Vec3d cameraPos = client.gameRenderer.getCamera().getPos();
-        Vec3d targetCameraPos = anchor.point().subtract(direction.multiply(anchor.distance()));
-        Vec3d delta = targetCameraPos.subtract(cameraPos);
-        client.player.updatePosition(client.player.getX() + delta.x, client.player.getY() + delta.y, client.player.getZ() + delta.z);
-        client.player.setVelocity(Vec3d.ZERO);
+        Vec3 cameraPos = client.gameRenderer.getMainCamera().getPosition();
+        Vec3 targetCameraPos = anchor.point().subtract(direction.scale(anchor.distance()));
+        Vec3 delta = targetCameraPos.subtract(cameraPos);
+        client.player.absSnapTo(client.player.getX() + delta.x, client.player.getY() + delta.y, client.player.getZ() + delta.z);
+        client.player.setDeltaMovement(Vec3.ZERO);
         client.player.fallDistance = 0.0F;
     }
 
-    public static void rotateEditorView(MinecraftClient client, double deltaX, double deltaY) {
+    public static void rotateEditorView(Minecraft client, double deltaX, double deltaY) {
         rotateEditorView(client, deltaX, deltaY, 0.18F);
     }
 
-    public static void rotateEditorView(MinecraftClient client, double deltaX, double deltaY, float sensitivity) {
+    public static void rotateEditorView(Minecraft client, double deltaX, double deltaY, float sensitivity) {
         if (client == null || client.player == null) {
             return;
         }
-        client.player.setYaw(client.player.getYaw() + (float) deltaX * sensitivity);
-        client.player.setPitch(MathHelper.clamp(client.player.getPitch() + (float) deltaY * sensitivity, -89.9F, 89.9F));
+        client.player.setYRot(client.player.getYRot() + (float) deltaX * sensitivity);
+        client.player.setXRot(Mth.clamp(client.player.getXRot() + (float) deltaY * sensitivity, -89.9F, 89.9F));
     }
 
-    private static void beginEditorHistory(EditorTool tool, boolean clearFace, MinecraftClient client,
-                                           Vec3d hitPos, BlockPos pos, Direction face) {
+    private static void beginEditorHistory(EditorTool tool, boolean clearFace, Minecraft client,
+                                           Vec3 hitPos, BlockPos pos, Direction face) {
         Set<EditorHistoryTarget> expectedKeys = expectedEditorHistoryKeys(tool, clearFace, client, hitPos, pos, face);
         if (pendingEditorHistory == null || pendingEditorHistory.closed()) {
             finishPendingEditorHistoryIfIdle(true);
@@ -1839,10 +1838,10 @@ public final class PaintOverlayClient {
     }
 
     private static Set<EditorHistoryTarget> expectedEditorHistoryKeys(EditorTool tool, boolean clearFace,
-                                                                      MinecraftClient client, Vec3d hitPos,
+                                                                      Minecraft client, Vec3 hitPos,
                                                                       BlockPos pos, Direction face) {
         Set<EditorHistoryTarget> keys = new HashSet<>();
-        int radius = MathHelper.clamp(selectedRadius(tool),
+        int radius = Mth.clamp(selectedRadius(tool),
                 PaintOverlayFeature.MIN_RADIUS, PaintOverlayFeature.MAX_MANUAL_RADIUS);
         if (tool == EditorTool.ERASER && clearFace) {
             int blockRadius = Math.max(0, radius - 1);
@@ -1856,8 +1855,8 @@ public final class PaintOverlayClient {
             }
         } else if (radius <= PaintOverlayFeature.MIN_RADIUS) {
             keys.add(EditorHistoryTarget.block(new PaintOverlayStore.FaceKey(pos, face)));
-        } else if (client != null && client.world != null && hitPos != null) {
-            for (PaintOverlayStore.FaceKey key : PaintSurfaceTargeting.collectFaces(client.world, hitPos, radius)) {
+        } else if (client != null && client.level != null && hitPos != null) {
+            for (PaintOverlayStore.FaceKey key : PaintSurfaceTargeting.collectFaces(client.level, hitPos, radius)) {
                 keys.add(EditorHistoryTarget.block(key));
             }
         }
@@ -1869,9 +1868,9 @@ public final class PaintOverlayClient {
 
     private static BlockPos offsetOnFacePlane(BlockPos pos, Direction face, int a, int b) {
         return switch (face) {
-            case UP, DOWN -> pos.add(a, 0, b);
-            case NORTH, SOUTH -> pos.add(a, b, 0);
-            case WEST, EAST -> pos.add(0, b, a);
+            case UP, DOWN -> pos.offset(a, 0, b);
+            case NORTH, SOUTH -> pos.offset(a, b, 0);
+            case WEST, EAST -> pos.offset(0, b, a);
         };
     }
 
@@ -1966,12 +1965,12 @@ public final class PaintOverlayClient {
     }
 
     private static void restorePlayerHistoryFace(PlayerPaintFaceKey key, int[] pixels) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.world == null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.level == null) {
             return;
         }
-        Entity target = client.world.getEntityById(key.entityId());
-        if (target instanceof PlayerEntity player) {
+        Entity target = client.level.getEntity(key.entityId());
+        if (target instanceof Player player) {
             PlayerSkinPaintManager.setFacePixels(player, key.surface(), key.face(), pixels);
         }
     }
@@ -1981,17 +1980,17 @@ public final class PaintOverlayClient {
                 key.entityId(), key.surface(), key.face(), pixels));
     }
 
-    private static NbtCompound modelPaintRoot(ItemDisplayEntity display) {
+    private static CompoundTag modelPaintRoot(ItemDisplay display) {
         if (display == null) {
-            return new NbtCompound();
+            return new CompoundTag();
         }
         ItemStack stack = display.getItemStack();
-        NbtComponent component = stack.get(DataComponentTypes.CUSTOM_DATA);
-        return component == null ? new NbtCompound() : component.copyNbt();
+        CustomData component = stack.get(DataComponents.CUSTOM_DATA);
+        return component == null ? new CompoundTag() : component.copyTag();
     }
 
-    private static boolean isSlimModel(NbtCompound root) {
-        return root != null && "slim".equals(root.getString("arm_model", ""));
+    private static boolean isSlimModel(CompoundTag root) {
+        return root != null && "slim".equals(root.getStringOr("arm_model", ""));
     }
 
     private static void suppressEditorHistoryUpdate(PaintOverlayPackets.FaceData faceData) {
@@ -2024,30 +2023,30 @@ public final class PaintOverlayClient {
         return null;
     }
 
-    private static int pickBlockTextureColor(MinecraftClient client) {
-        if (client.world == null || !(client.crosshairTarget instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
+    private static int pickBlockTextureColor(Minecraft client) {
+        if (client.level == null || !(client.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
             return 0;
         }
         return pickBlockTextureColor(client, hit);
     }
 
-    private static int pickBlockTextureColor(MinecraftClient client, BlockHitResult hit) {
-        if (client.world == null || hit == null || hit.getType() != HitResult.Type.BLOCK) {
+    private static int pickBlockTextureColor(Minecraft client, BlockHitResult hit) {
+        if (client.level == null || hit == null || hit.getType() != HitResult.Type.BLOCK) {
             return 0;
         }
         BlockPos pos = hit.getBlockPos();
-        BlockState state = client.world.getBlockState(pos);
-        Vec3d localHit = hit.getPos().subtract(pos.getX(), pos.getY(), pos.getZ());
-        Random random = Random.create(state.getRenderingSeed(pos));
+        BlockState state = client.level.getBlockState(pos);
+        Vec3 localHit = hit.getLocation().subtract(pos.getX(), pos.getY(), pos.getZ());
+        RandomSource random = RandomSource.create(state.getSeed(pos));
         TextureSample best = null;
 
-        for (BlockModelPart part : client.getBlockRenderManager().getModel(state).getParts(random)) {
-            best = betterSample(best, findTextureSample(part.getQuads(hit.getSide()), localHit));
+        for (BlockModelPart part : client.getBlockRenderer().getBlockModel(state).collectParts(random)) {
+            best = betterSample(best, findTextureSample(part.getQuads(hit.getDirection()), localHit));
             best = betterSample(best, findTextureSample(part.getQuads(null), localHit));
         }
 
         if (best == null) {
-            Sprite sprite = client.getBlockRenderManager().getModel(state).particleSprite();
+            TextureAtlasSprite sprite = client.getBlockRenderer().getBlockModel(state).particleIcon();
             return sampleSpriteColor(client, state, pos, sprite, 0.5F, 0.5F, -1);
         }
         return sampleSpriteColor(client, state, pos, best.quad().sprite(), best.u(), best.v(), best.quad().tintIndex());
@@ -2063,7 +2062,7 @@ public final class PaintOverlayClient {
         return current;
     }
 
-    private static TextureSample findTextureSample(List<BakedQuad> quads, Vec3d localHit) {
+    private static TextureSample findTextureSample(List<BakedQuad> quads, Vec3 localHit) {
         TextureSample best = null;
         for (BakedQuad quad : quads) {
             best = betterSample(best, sampleQuad(quad, localHit));
@@ -2071,8 +2070,8 @@ public final class PaintOverlayClient {
         return best;
     }
 
-    private static TextureSample sampleQuad(BakedQuad quad, Vec3d point) {
-        int vertices = quad.vertexData().length / 8;
+    private static TextureSample sampleQuad(BakedQuad quad, Vec3 point) {
+        int vertices = quad.vertices().length / 8;
         if (vertices < 4) {
             return null;
         }
@@ -2085,7 +2084,7 @@ public final class PaintOverlayClient {
         return betterSample(first, second);
     }
 
-    private static TextureSample sampleTriangle(BakedQuad quad, Vec3d point, QuadVertex a, QuadVertex b, QuadVertex c) {
+    private static TextureSample sampleTriangle(BakedQuad quad, Vec3 point, QuadVertex a, QuadVertex b, QuadVertex c) {
         Vector3d ab = new Vector3d(b.position()).sub(a.position());
         Vector3d ac = new Vector3d(c.position()).sub(a.position());
         Vector3d ap = new Vector3d(point.x, point.y, point.z).sub(a.position());
@@ -2118,7 +2117,7 @@ public final class PaintOverlayClient {
 
     private static QuadVertex quadVertex(BakedQuad quad, int vertex) {
         int base = vertex * 8;
-        int[] data = quad.vertexData();
+        int[] data = quad.vertices();
         Vector3d position = new Vector3d(
                 Float.intBitsToFloat(data[base]),
                 Float.intBitsToFloat(data[base + 1]),
@@ -2129,23 +2128,23 @@ public final class PaintOverlayClient {
         return new QuadVertex(position, u, v);
     }
 
-    private static int sampleSpriteColor(MinecraftClient client, BlockState state, BlockPos pos, Sprite sprite, float u, float v, int tintIndex) {
+    private static int sampleSpriteColor(Minecraft client, BlockState state, BlockPos pos, TextureAtlasSprite sprite, float u, float v, int tintIndex) {
         if (sprite == null) {
             return 0;
         }
-        NativeImage image = ((SpriteContentsAccessor) sprite.getContents()).monvhua$getImage();
+        NativeImage image = ((SpriteContentsAccessor) sprite.contents()).monvhua$getImage();
         if (image == null || image.getWidth() <= 0 || image.getHeight() <= 0) {
             return 0;
         }
 
-        int x = MathHelper.clamp((int) sprite.getFrameFromU(u), 0, image.getWidth() - 1);
-        int y = MathHelper.clamp((int) sprite.getFrameFromV(v), 0, image.getHeight() - 1);
-        int color = image.getColorArgb(x, y);
+        int x = Mth.clamp((int) sprite.getUOffset(u), 0, image.getWidth() - 1);
+        int y = Mth.clamp((int) sprite.getVOffset(v), 0, image.getHeight() - 1);
+        int color = image.getPixel(x, y);
         if (((color >>> 24) & 0xFF) == 0) {
             return 0;
         }
-        if (tintIndex >= 0 && client.world != null) {
-            color = multiplyRgb(color, client.getBlockColors().getColor(state, client.world, pos, tintIndex));
+        if (tintIndex >= 0 && client.level != null) {
+            color = multiplyRgb(color, client.getBlockColors().getColor(state, client.level, pos, tintIndex));
         }
         return color;
     }
@@ -2158,56 +2157,56 @@ public final class PaintOverlayClient {
         return alpha | (red << 16) | (green << 8) | blue;
     }
 
-    public static void consumeBrushColorSlotKeys(MinecraftClient client) {
+    public static void consumeBrushColorSlotKeys(Minecraft client) {
         if (!isBrushInputActive(client)) {
             return;
         }
-        for (int slot = 0; slot < 3 && slot < client.options.hotbarKeys.length; slot++) {
-            while (client.options.hotbarKeys[slot].wasPressed()) {
+        for (int slot = 0; slot < 3 && slot < client.options.keyHotbarSlots.length; slot++) {
+            while (client.options.keyHotbarSlots[slot].consumeClick()) {
             }
         }
     }
 
-    private static void selectRecentColorSlot(MinecraftClient client, int slot) {
+    private static void selectRecentColorSlot(Minecraft client, int slot) {
         if (slot < 0 || slot >= RECENT_COLORS.size()) {
             if (client.player != null) {
-                client.player.sendMessage(Text.literal("最近颜色 " + (slot + 1) + " 为空"), true);
+                client.player.displayClientMessage(Component.literal("最近颜色 " + (slot + 1) + " 为空"), true);
             }
             return;
         }
         int color = RECENT_COLORS.get(slot);
         setSelectedColor(color);
         if (client.player != null) {
-            client.player.sendMessage(Text.literal("取色 " + toHex(color)), true);
+            client.player.displayClientMessage(Component.literal("取色 " + toHex(color)), true);
         }
     }
 
-    private static int pickModelColor(MinecraftClient client) {
+    private static int pickModelColor(Minecraft client) {
         PaintModelOverlayClient.ModelHit modelHit = PaintModelOverlayClient.raycastCombinedBody(client);
         return pickModelColor(client, modelHit);
     }
 
-    private static PlayerSkinPaintManager.PlayerPaintHit fallbackCrosshairPlayerHit(MinecraftClient client) {
-        if (!(client.crosshairTarget instanceof EntityHitResult hit) || !(hit.getEntity() instanceof PlayerEntity player) || player == client.player) {
+    private static PlayerSkinPaintManager.PlayerPaintHit fallbackCrosshairPlayerHit(Minecraft client) {
+        if (!(client.hitResult instanceof EntityHitResult hit) || !(hit.getEntity() instanceof Player player) || player == client.player) {
             return null;
         }
-        return PlayerSkinPaintManager.approximateHit(player, hit.getPos(), client.player.getEyePos());
+        return PlayerSkinPaintManager.approximateHit(player, hit.getLocation(), client.player.getEyePosition());
     }
 
-    private static int pickModelColor(MinecraftClient client, Ray ray) {
+    private static int pickModelColor(Minecraft client, Ray ray) {
         PaintModelOverlayClient.ModelHit modelHit = ray == null ? null : PaintModelOverlayClient.raycastCombinedBody(client, ray.start(), ray.end());
         return pickModelColor(client, modelHit);
     }
 
-    private static int pickModelColor(MinecraftClient client, PaintModelOverlayClient.ModelHit modelHit) {
+    private static int pickModelColor(Minecraft client, PaintModelOverlayClient.ModelHit modelHit) {
         if (modelHit == null) {
             return 0;
         }
         return PaintModelOverlayClient.colorAt(client, modelHit);
     }
 
-    private static int pickBlockColor(MinecraftClient client) {
-        if (!(client.crosshairTarget instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
+    private static int pickBlockColor(Minecraft client) {
+        if (!(client.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
             return 0;
         }
         return pickBlockColor(hit);
@@ -2217,8 +2216,8 @@ public final class PaintOverlayClient {
         if (hit == null || hit.getType() != HitResult.Type.BLOCK) {
             return 0;
         }
-        int[] pixel = PaintBrushItem.getPixel(hit.getPos(), hit.getBlockPos(), hit.getSide());
-        int[] pixels = FACE_PIXELS.get(new PaintOverlayStore.FaceKey(hit.getBlockPos(), hit.getSide()));
+        int[] pixel = PaintBrushItem.getPixel(hit.getLocation(), hit.getBlockPos(), hit.getDirection());
+        int[] pixels = FACE_PIXELS.get(new PaintOverlayStore.FaceKey(hit.getBlockPos(), hit.getDirection()));
         if (pixels == null) {
             return 0;
         }
@@ -2231,28 +2230,28 @@ public final class PaintOverlayClient {
         return color;
     }
 
-    private static boolean shouldToggleEraserMode(MinecraftClient client, PaintModelOverlayClient.ModelHit modelHit) {
+    private static boolean shouldToggleEraserMode(Minecraft client, PaintModelOverlayClient.ModelHit modelHit) {
         if (client.player == null) {
             return false;
         }
-        if (client.player.isSneaking()) {
+        if (client.player.isShiftKeyDown()) {
             return true;
         }
         if (modelHit != null) {
             return false;
         }
-        return !(client.crosshairTarget instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK;
+        return !(client.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK;
     }
 
-    private static void toggleEraserMode(MinecraftClient client) {
+    private static void toggleEraserMode(Minecraft client) {
         eraserFaceMode = !eraserFaceMode;
         if (client.player != null) {
-            client.player.sendMessage(Text.literal(eraserFaceMode ? "橡皮: 整面" : "橡皮: 像素"), true);
+            client.player.displayClientMessage(Component.literal(eraserFaceMode ? "橡皮: 整面" : "橡皮: 像素"), true);
         }
     }
 
-    private static void renderHud(DrawContext context, RenderTickCounter tickCounter) {
-        MinecraftClient client = MinecraftClient.getInstance();
+    private static void renderHud(GuiGraphics context, DeltaTracker tickCounter) {
+        Minecraft client = Minecraft.getInstance();
         if (client.player == null || (!isHoldingPaintTool(client) && !isHoldingPaintPaper(client))) {
             return;
         }
@@ -2265,9 +2264,9 @@ public final class PaintOverlayClient {
         String colorText = paper ? "纸张" : (eraser ? (eraserFaceMode ? "整面" : "像素") : (spray ? "喷漆 " + toHex(selectedColor) : toHex(selectedColor)));
         int width = 96;
         int height = 30;
-        int hotbarLeft = context.getScaledWindowWidth() / 2 - 91;
+        int hotbarLeft = context.guiWidth() / 2 - 91;
         int x = hotbarLeft - 40 - width;
-        int y = context.getScaledWindowHeight() - 60;
+        int y = context.guiHeight() - 60;
         if (x < 4) {
             x = 4;
         }
@@ -2278,8 +2277,8 @@ public final class PaintOverlayClient {
         context.fill(x + 6, y + 23, x + 24, y + 24, 0xFF000000);
         context.fill(x + 6, y + 6, x + 7, y + 24, 0xFFFFFFFF);
         context.fill(x + 23, y + 6, x + 24, y + 24, 0xFF000000);
-        context.drawText(client.textRenderer, Text.literal(radiusText), x + 30, y + 5, 0xFFFFFFFF, false);
-        context.drawText(client.textRenderer, Text.literal(colorText), x + 30, y + 17, 0xFFE6E6E6, false);
+        context.drawString(client.font, Component.literal(radiusText), x + 30, y + 5, 0xFFFFFFFF, false);
+        context.drawString(client.font, Component.literal(colorText), x + 30, y + 17, 0xFFE6E6E6, false);
 
         int slotY = y + height + 4;
         List<Integer> recent = recentColors();
@@ -2297,7 +2296,7 @@ public final class PaintOverlayClient {
         renderBrushCharge(context, client);
     }
 
-    private static void renderBrushCharge(DrawContext context, MinecraftClient client) {
+    private static void renderBrushCharge(GuiGraphics context, Minecraft client) {
         if (client.player == null || client.player.isCreative()) {
             return;
         }
@@ -2305,15 +2304,15 @@ public final class PaintOverlayClient {
         if (brush.isEmpty()) {
             return;
         }
-        int hotbarLeft = context.getScaledWindowWidth() / 2 - 91;
+        int hotbarLeft = context.guiWidth() / 2 - 91;
         int x;
-        if (isPaintBrush(client.player.getMainHandStack())) {
+        if (isPaintBrush(client.player.getMainHandItem())) {
             int hotbarSlot = client.player.getInventory().getSelectedSlot();
             x = hotbarLeft + hotbarSlot * 20 - 36;
         } else {
             x = hotbarLeft - 92;
         }
-        int y = context.getScaledWindowHeight() - 42;
+        int y = context.guiHeight() - 42;
         int slotW = 12;
         int gap = 2;
         for (int i = 0; i < PaintBrushItem.COLOR_SLOTS; i++) {
@@ -2326,25 +2325,25 @@ public final class PaintOverlayClient {
             if (remaining > 0.0D) {
                 context.fill(slotX + 1, y + 1, slotX + slotW - 1, y + 7, color);
             }
-            int filled = MathHelper.clamp((int) Math.round((slotW - 2) * (remaining / (double) PaintBrushItem.MAX_PAINT_PIXELS)), 0, slotW - 2);
+            int filled = Mth.clamp((int) Math.round((slotW - 2) * (remaining / (double) PaintBrushItem.MAX_PAINT_PIXELS)), 0, slotW - 2);
             context.fill(slotX + 1, y + 10, slotX + 1 + filled, y + 13, remaining > 0.0D ? 0xFF58D66D : 0xFF7A3030);
         }
         double remaining = PaintBrushItem.getRemainingPaintPercent(brush, 0);
-        context.drawText(client.textRenderer, Text.literal("容量 " + formatPaintPercent(remaining)), x, y - 10, 0xFFE6E6E6, false);
+        context.drawString(client.font, Component.literal("容量 " + formatPaintPercent(remaining)), x, y - 10, 0xFFE6E6E6, false);
     }
 
-    private static boolean isHoldingPaintBrush(MinecraftClient client) {
+    private static boolean isHoldingPaintBrush(Minecraft client) {
         if (client.player == null) {
             return false;
         }
-        return isPaintBrush(client.player.getMainHandStack()) || isPaintBrush(client.player.getOffHandStack());
+        return isPaintBrush(client.player.getMainHandItem()) || isPaintBrush(client.player.getOffhandItem());
     }
 
-    private static boolean isHoldingSprayCan(MinecraftClient client) {
+    private static boolean isHoldingSprayCan(Minecraft client) {
         if (client.player == null) {
             return false;
         }
-        return isSprayCan(client.player.getMainHandStack()) || isSprayCan(client.player.getOffHandStack());
+        return isSprayCan(client.player.getMainHandItem()) || isSprayCan(client.player.getOffhandItem());
     }
 
     private static String formatPaintPercent(double remaining) {
@@ -2355,15 +2354,15 @@ public final class PaintOverlayClient {
         return String.format(java.util.Locale.ROOT, "%.1f%%", percent);
     }
 
-    private static ItemStack paintBrushStack(MinecraftClient client) {
+    private static ItemStack paintBrushStack(Minecraft client) {
         if (client.player == null) {
             return ItemStack.EMPTY;
         }
-        if (isPaintBrush(client.player.getMainHandStack())) {
-            return client.player.getMainHandStack();
+        if (isPaintBrush(client.player.getMainHandItem())) {
+            return client.player.getMainHandItem();
         }
-        if (isPaintBrush(client.player.getOffHandStack())) {
-            return client.player.getOffHandStack();
+        if (isPaintBrush(client.player.getOffhandItem())) {
+            return client.player.getOffhandItem();
         }
         return ItemStack.EMPTY;
     }
@@ -2376,26 +2375,26 @@ public final class PaintOverlayClient {
         return stack.getItem() == PaintItems.PAINT_SPRAY_CAN;
     }
 
-    private static boolean isHoldingEraser(MinecraftClient client) {
+    private static boolean isHoldingEraser(Minecraft client) {
         if (client.player == null) {
             return false;
         }
-        return isEraser(client.player.getMainHandStack()) || isEraser(client.player.getOffHandStack());
+        return isEraser(client.player.getMainHandItem()) || isEraser(client.player.getOffhandItem());
     }
 
     private static boolean isEraser(ItemStack stack) {
         return stack.getItem() == PaintItems.ERASER;
     }
 
-    private static boolean isHoldingPaintTool(MinecraftClient client) {
+    private static boolean isHoldingPaintTool(Minecraft client) {
         return isHoldingPaintBrush(client) || isHoldingEraser(client);
     }
 
-    private static boolean isHoldingPaintPaper(MinecraftClient client) {
+    private static boolean isHoldingPaintPaper(Minecraft client) {
         if (client.player == null) {
             return false;
         }
-        return isPaintPaper(client.player.getMainHandStack()) || isPaintPaper(client.player.getOffHandStack());
+        return isPaintPaper(client.player.getMainHandItem()) || isPaintPaper(client.player.getOffhandItem());
     }
 
     private static boolean isPaintPaper(ItemStack stack) {
@@ -2403,7 +2402,7 @@ public final class PaintOverlayClient {
     }
 
     private static void syncSelectedSlotFromBrush() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         ItemStack brush = paintBrushStack(client);
         if (brush.isEmpty()) {
             return;
@@ -2412,7 +2411,7 @@ public final class PaintOverlayClient {
     }
 
     private static void syncSelectedColorFromBrush() {
-        ItemStack brush = paintBrushStack(MinecraftClient.getInstance());
+        ItemStack brush = paintBrushStack(Minecraft.getInstance());
         if (brush.isEmpty()) {
             return;
         }
@@ -2424,8 +2423,8 @@ public final class PaintOverlayClient {
         }
     }
 
-    private static boolean isCtrlDown(MinecraftClient client) {
-        long handle = client.getWindow().getHandle();
+    private static boolean isCtrlDown(Minecraft client) {
+        long handle = client.getWindow().getWindow();
         return GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_LEFT_CONTROL) == GLFW.GLFW_PRESS
                 || GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_RIGHT_CONTROL) == GLFW.GLFW_PRESS;
     }
@@ -2487,8 +2486,8 @@ public final class PaintOverlayClient {
         trimDistantPaintCache();
     }
 
-    private static boolean handleImportedPaperUse(MinecraftClient client) {
-        if (client == null || client.player == null || client.currentScreen != null) {
+    private static boolean handleImportedPaperUse(Minecraft client) {
+        if (client == null || client.player == null || client.screen != null) {
             return false;
         }
         if (localImportedPaper == null || !isHoldingPaintPaper(client)) {
@@ -2498,10 +2497,10 @@ public final class PaintOverlayClient {
         if (hit == null || !isValidPaperTarget(client, hit)) {
             return true;
         }
-        int[] pixel = PaintBrushItem.getPixel(hit.getPos(), hit.getBlockPos(), hit.getSide());
+        int[] pixel = PaintBrushItem.getPixel(hit.getLocation(), hit.getBlockPos(), hit.getDirection());
         UUID imageId = localImportedPaper.id();
         if (importedPaperPreview == null || !imageId.equals(importedPaperPreview.imageId())) {
-            importedPaperPreview = new ImportedPaperPreview(imageId, hit.getBlockPos(), hit.getSide(),
+            importedPaperPreview = new ImportedPaperPreview(imageId, hit.getBlockPos(), hit.getDirection(),
                     pixel[0], pixel[1], pixel[0], pixel[1], 0, localImportedPaper.aspectRatioLocked());
             installLocalPaperTexture(localImportedPaper);
             return true;
@@ -2511,7 +2510,7 @@ public final class PaintOverlayClient {
         }
         PaperRectangle rectangle = importedPaperPreview.rectangle(localImportedPaper.width(), localImportedPaper.height());
         if (rectangle == null) {
-            client.player.sendMessage(Text.literal("目标矩形超过图片原始尺寸"), true);
+            client.player.displayClientMessage(Component.literal("目标矩形超过图片原始尺寸"), true);
             return true;
         }
         localPaperUpload = new LocalPaperUpload(localImportedPaper, importedPaperPreview.pos(), importedPaperPreview.face(),
@@ -2537,16 +2536,16 @@ public final class PaintOverlayClient {
                 return;
             }
             clearImportedPaperTexture();
-            Identifier id = Identifier.of(com.kuilunfuzhe.monvhua.MonvhuaMod.MOD_ID, "dynamic/local_imported_paper/" + paper.id());
-            NativeImageBackedTexture texture = new NativeImageBackedTexture(() -> "monvhua local imported paper", image);
+            ResourceLocation id = ResourceLocation.fromNamespaceAndPath(com.kuilunfuzhe.monvhua.MonvhuaMod.MOD_ID, "dynamic/local_imported_paper/" + paper.id());
+            DynamicTexture texture = new DynamicTexture(() -> "monvhua local imported paper", image);
             texture.setFilter(false, false);
-            MinecraftClient.getInstance().getTextureManager().registerTexture(id, texture);
+            Minecraft.getInstance().getTextureManager().register(id, texture);
             importedPaperTexture = new ImportedPaperTexture(paper.id(), paper.width(), paper.height(), id);
         } catch (IOException ignored) {
         }
     }
 
-    private static void tickLocalPaperUpload(MinecraftClient client) {
+    private static void tickLocalPaperUpload(Minecraft client) {
         if (localPaperUpload == null || client == null || client.player == null) {
             return;
         }
@@ -2575,9 +2574,9 @@ public final class PaintOverlayClient {
         if (localPaperUpload == null || !packet.imageId().equals(localPaperUpload.paper().id())) {
             return;
         }
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client.player != null) {
-            client.player.sendMessage(Text.literal(packet.message()), true);
+            client.player.displayClientMessage(Component.literal(packet.message()), true);
         }
         if (packet.success()) {
             clearImportedPaperPreview();
@@ -2588,9 +2587,9 @@ public final class PaintOverlayClient {
         localPaperUpload = null;
     }
 
-    private static void tickImportedPaperPreview(MinecraftClient client) {
-        if (importedPaperPreview == null || client == null || client.player == null || client.currentScreen != null) {
-            if (client == null || client.player == null || client.currentScreen != null) {
+    private static void tickImportedPaperPreview(Minecraft client) {
+        if (importedPaperPreview == null || client == null || client.player == null || client.screen != null) {
+            if (client == null || client.player == null || client.screen != null) {
                 clearImportedPaperPreview();
             }
             if (importedPaperPreview == null) {
@@ -2599,7 +2598,7 @@ public final class PaintOverlayClient {
             }
             return;
         }
-        boolean escapeDown = GLFW.glfwGetKey(client.getWindow().getHandle(), GLFW.GLFW_KEY_ESCAPE) == GLFW.GLFW_PRESS;
+        boolean escapeDown = GLFW.glfwGetKey(client.getWindow().getWindow(), GLFW.GLFW_KEY_ESCAPE) == GLFW.GLFW_PRESS;
         if (escapeDown && !importedPaperPreviewEscapeWasDown) {
             clearImportedPaperPreview();
             return;
@@ -2610,7 +2609,7 @@ public final class PaintOverlayClient {
             clearImportedPaperPreview();
             return;
         }
-        boolean rotateDown = GLFW.glfwGetKey(client.getWindow().getHandle(), GLFW.GLFW_KEY_R) == GLFW.GLFW_PRESS;
+        boolean rotateDown = GLFW.glfwGetKey(client.getWindow().getWindow(), GLFW.GLFW_KEY_R) == GLFW.GLFW_PRESS;
         if (rotateDown && !importedPaperPreviewRotateWasDown && localPaperUpload == null) {
             importedPaperPreview = importedPaperPreview.rotateClockwise();
         }
@@ -2622,7 +2621,7 @@ public final class PaintOverlayClient {
         if (hit == null) {
             return;
         }
-        if (hit.getSide() != importedPaperPreview.face()) {
+        if (hit.getDirection() != importedPaperPreview.face()) {
             return;
         }
         PlaneMicroCoord end = projectToPreviewPlane(importedPaperPreview.pos(), importedPaperPreview.face(), hit);
@@ -2631,14 +2630,14 @@ public final class PaintOverlayClient {
         }
     }
 
-    private static boolean isValidPaperTarget(MinecraftClient client, BlockHitResult hit) {
-        if (client.world == null || hit == null) {
+    private static boolean isValidPaperTarget(Minecraft client, BlockHitResult hit) {
+        if (client.level == null || hit == null) {
             return false;
         }
         BlockPos pos = hit.getBlockPos();
-        return client.world.getBlockState(pos).getBlock() != ModBlocks.DRAWING_BOARD
-                && client.world.getBlockState(pos).getBlock() != PaintItems.PAINT_BUCKET_BLOCK
-                && PaintOverlayFeature.canPlacePaint(client.world, pos);
+        return client.level.getBlockState(pos).getBlock() != ModBlocks.DRAWING_BOARD
+                && client.level.getBlockState(pos).getBlock() != PaintItems.PAINT_BUCKET_BLOCK
+                && PaintOverlayFeature.canPlacePaint(client.level, pos);
     }
 
     private static void clearWorldPaintCache() {
@@ -2647,7 +2646,7 @@ public final class PaintOverlayClient {
         PENDING_TEXTURE_FACES.clear();
         TEXTURE_FACES.clear();
         for (PaintTextureAtlasPage page : TEXTURE_ATLAS_PAGES) {
-            MinecraftClient.getInstance().getTextureManager().destroyTexture(page.textureId());
+            Minecraft.getInstance().getTextureManager().release(page.textureId());
         }
         TEXTURE_ATLAS_PAGES.clear();
         nextTextureAtlasPageId = 0;
@@ -2664,10 +2663,10 @@ public final class PaintOverlayClient {
             NativeImage image = PaintImageDecoder.read(new ByteArrayInputStream(packet.pngBytes()));
             if (image.getWidth() != packet.width() || image.getHeight() != packet.height()) { image.close(); return; }
             clearImportedPaperTexture();
-            Identifier id = Identifier.of(com.kuilunfuzhe.monvhua.MonvhuaMod.MOD_ID, "dynamic/imported_paper/" + packet.imageId());
-            NativeImageBackedTexture texture = new NativeImageBackedTexture(() -> "monvhua imported paper", image);
+            ResourceLocation id = ResourceLocation.fromNamespaceAndPath(com.kuilunfuzhe.monvhua.MonvhuaMod.MOD_ID, "dynamic/imported_paper/" + packet.imageId());
+            DynamicTexture texture = new DynamicTexture(() -> "monvhua imported paper", image);
             texture.setFilter(false, false);
-            MinecraftClient.getInstance().getTextureManager().registerTexture(id, texture);
+            Minecraft.getInstance().getTextureManager().register(id, texture);
             importedPaperTexture = new ImportedPaperTexture(packet.imageId(), packet.width(), packet.height(), id);
         } catch (IOException ignored) { }
     }
@@ -2679,18 +2678,18 @@ public final class PaintOverlayClient {
         clearImportedPaperTexture();
     }
     private static void clearImportedPaperTexture() {
-        if (importedPaperTexture != null) MinecraftClient.getInstance().getTextureManager().destroyTexture(importedPaperTexture.textureId());
+        if (importedPaperTexture != null) Minecraft.getInstance().getTextureManager().release(importedPaperTexture.textureId());
         importedPaperTexture = null;
     }
 
     private static void trimDistantPaintCache() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null || client.player == null) {
             return;
         }
         List<PaintOverlayStore.FaceKey> expired = new ArrayList<>();
         for (PaintOverlayStore.FaceKey key : FACE_PIXELS.keySet()) {
-            if (Vec3d.ofCenter(key.pos()).squaredDistanceTo(client.player.getEyePos()) > PAINT_CACHE_DISTANCE_SQUARED) {
+            if (Vec3.atCenterOf(key.pos()).distanceToSqr(client.player.getEyePosition()) > PAINT_CACHE_DISTANCE_SQUARED) {
                 expired.add(key);
             }
         }
@@ -2710,39 +2709,39 @@ public final class PaintOverlayClient {
         markChunkDirty(chunkPos);
     }
 
-    private static void trimPaintCacheOnMovement(MinecraftClient client) {
+    private static void trimPaintCacheOnMovement(Minecraft client) {
         if (client == null || client.player == null) {
             lastPaintCacheTrimPosition = null;
             return;
         }
-        BlockPos current = client.player.getBlockPos();
+        BlockPos current = client.player.blockPosition();
         if (current.equals(lastPaintCacheTrimPosition)) {
             return;
         }
-        lastPaintCacheTrimPosition = current.toImmutable();
+        lastPaintCacheTrimPosition = current.immutable();
         trimDistantPaintCache();
     }
 
 
     private static void applyPlayerPaint(PaintOverlayPackets.PlayerPaintStrokeS2C packet) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.world == null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.level == null) {
             return;
         }
-        Entity target = client.world.getEntityById(packet.entityId());
-        if (target instanceof PlayerEntity player) {
+        Entity target = client.level.getEntity(packet.entityId());
+        if (target instanceof Player player) {
             PlayerSkinPaintManager.paintAt(player, packet.surface(), packet.face(), packet.x(), packet.y(),
                     packet.color(), packet.radius(), packet.clearFace());
         }
     }
 
     private static void applyPlayerPaintData(PaintOverlayPackets.PlayerPaintDataS2C packet) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.world == null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.level == null) {
             return;
         }
-        Entity target = client.world.getEntityById(packet.entityId());
-        if (!(target instanceof PlayerEntity player)) {
+        Entity target = client.level.getEntity(packet.entityId());
+        if (!(target instanceof Player player)) {
             return;
         }
         PlayerSkinPaintManager.resetTexture(player);
@@ -2753,12 +2752,12 @@ public final class PaintOverlayClient {
     }
 
     private static void clearPlayerPaint(int entityId) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client == null || client.world == null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client == null || client.level == null) {
             return;
         }
-        Entity target = client.world.getEntityById(entityId);
-        if (target instanceof PlayerEntity player) {
+        Entity target = client.level.getEntity(entityId);
+        if (target instanceof Player player) {
             PlayerSkinPaintManager.resetTexture(player);
         }
     }
@@ -2856,12 +2855,12 @@ public final class PaintOverlayClient {
                 // Keep the old chunk mesh visible until the chunk has been rebuilt without this face.
                 PENDING_TEXTURE_FACES.add(key);
             }
-            return new FaceMesh(key.pos(), new Box(key.pos()).expand(0.01D), EMPTY_MESH, EMPTY_MESH, EMPTY_MESH);
+            return new FaceMesh(key.pos(), new AABB(key.pos()).inflate(0.01D), EMPTY_MESH, EMPTY_MESH, EMPTY_MESH);
         }
         releaseTextureFace(key);
         return new FaceMesh(
                 key.pos(),
-                new Box(key.pos()).expand(0.01D),
+                new AABB(key.pos()).inflate(0.01D),
                 buildFaceMesh(key.face(), pixels, 1),
                 buildFaceMesh(key.face(), pixels, 2),
                 buildFaceMesh(key.face(), pixels, 8)
@@ -2905,7 +2904,7 @@ public final class PaintOverlayClient {
         int startY = slotY * PaintOverlayStore.SIZE;
         for (int y = 0; y < PaintOverlayStore.SIZE; y++) {
             for (int x = 0; x < PaintOverlayStore.SIZE; x++) {
-                image.setColorArgb(startX + x, startY + y, pixels[y * PaintOverlayStore.SIZE + x]);
+                image.setPixel(startX + x, startY + y, pixels[y * PaintOverlayStore.SIZE + x]);
             }
         }
         try {
@@ -2932,10 +2931,10 @@ public final class PaintOverlayClient {
         try {
             int index = nextTextureAtlasPageId++;
             NativeImage image = new NativeImage(TEXTURE_ATLAS_PAGE_SIZE, TEXTURE_ATLAS_PAGE_SIZE, false);
-            NativeImageBackedTexture texture = new NativeImageBackedTexture(() -> "monvhua paint atlas " + index, image);
+            DynamicTexture texture = new DynamicTexture(() -> "monvhua paint atlas " + index, image);
             texture.setFilter(false, false);
-            Identifier textureId = Identifier.of(com.kuilunfuzhe.monvhua.MonvhuaMod.MOD_ID, "dynamic/paint_atlas/" + index);
-            MinecraftClient.getInstance().getTextureManager().registerTexture(textureId, texture);
+            ResourceLocation textureId = ResourceLocation.fromNamespaceAndPath(com.kuilunfuzhe.monvhua.MonvhuaMod.MOD_ID, "dynamic/paint_atlas/" + index);
+            Minecraft.getInstance().getTextureManager().register(textureId, texture);
             PaintTextureAtlasPage page = new PaintTextureAtlasPage(image, texture, textureId);
             TEXTURE_ATLAS_PAGES.add(page);
             return new TextureFace(page, page.allocateSlot());
@@ -2955,7 +2954,7 @@ public final class PaintOverlayClient {
         if (!page.isEmpty()) {
             return;
         }
-        MinecraftClient.getInstance().getTextureManager().destroyTexture(page.textureId());
+        Minecraft.getInstance().getTextureManager().release(page.textureId());
         TEXTURE_ATLAS_PAGES.remove(page);
     }
 
@@ -3034,7 +3033,7 @@ public final class PaintOverlayClient {
         if (alphaTotal == 0) {
             return 0;
         }
-        int alpha = MathHelper.clamp((int) (alphaTotal / total), 1, 255);
+        int alpha = Mth.clamp((int) (alphaTotal / total), 1, 255);
         int red = quantizeLodColor((int) (redTotal / alphaTotal), cellSize);
         int green = quantizeLodColor((int) (greenTotal / alphaTotal), cellSize);
         int blue = quantizeLodColor((int) (blueTotal / alphaTotal), cellSize);
@@ -3051,9 +3050,9 @@ public final class PaintOverlayClient {
         float maxU = x1 * STEP;
         float minV = y0 * STEP;
         float maxV = y1 * STEP;
-        float normalX = face.getOffsetX();
-        float normalY = face.getOffsetY();
-        float normalZ = face.getOffsetZ();
+        float normalX = face.getStepX();
+        float normalY = face.getStepY();
+        float normalZ = face.getStepZ();
         switch (face) {
             case UP -> {
                 builder.vertex(minU, 1.0F + OFFSET, minV, color, normalX, normalY, normalZ);
@@ -3166,7 +3165,7 @@ public final class PaintOverlayClient {
             return;
         }
 
-        Box bounds = null;
+        AABB bounds = null;
         int fullVertexCount = 0;
         int mediumVertexCount = 0;
         int farVertexCount = 0;
@@ -3392,10 +3391,10 @@ public final class PaintOverlayClient {
             if (preview == null || !key.equals(preview.key())) {
                 continue;
             }
-            int minX = MathHelper.clamp(Math.min(preview.minX(), preview.maxX()), 0, PaintOverlayStore.SIZE - 1);
-            int minY = MathHelper.clamp(Math.min(preview.minY(), preview.maxY()), 0, PaintOverlayStore.SIZE - 1);
-            int maxX = MathHelper.clamp(Math.max(preview.minX(), preview.maxX()), minX, PaintOverlayStore.SIZE - 1);
-            int maxY = MathHelper.clamp(Math.max(preview.minY(), preview.maxY()), minY, PaintOverlayStore.SIZE - 1);
+            int minX = Mth.clamp(Math.min(preview.minX(), preview.maxX()), 0, PaintOverlayStore.SIZE - 1);
+            int minY = Mth.clamp(Math.min(preview.minY(), preview.maxY()), 0, PaintOverlayStore.SIZE - 1);
+            int maxX = Mth.clamp(Math.max(preview.minX(), preview.maxX()), minX, PaintOverlayStore.SIZE - 1);
+            int maxY = Mth.clamp(Math.max(preview.minY(), preview.maxY()), minY, PaintOverlayStore.SIZE - 1);
             for (int y = minY; y <= maxY; y++) {
                 for (int x = minX; x <= maxX; x++) {
                     pixels[y * PaintOverlayStore.SIZE + x] = 0;
@@ -3405,15 +3404,15 @@ public final class PaintOverlayClient {
         return pixels;
     }
 
-    private static double squaredDistanceToBox(Vec3d point, Box box) {
+    private static double squaredDistanceToBox(Vec3 point, AABB box) {
         double dx = point.x < box.minX ? box.minX - point.x : Math.max(point.x - box.maxX, 0.0D);
         double dy = point.y < box.minY ? box.minY - point.y : Math.max(point.y - box.maxY, 0.0D);
         double dz = point.z < box.minZ ? box.minZ - point.z : Math.max(point.z - box.maxZ, 0.0D);
         return dx * dx + dy * dy + dz * dz;
     }
 
-    private static Box union(Box a, Box b) {
-        return new Box(
+    private static AABB union(AABB a, AABB b) {
+        return new AABB(
                 Math.min(a.minX, b.minX),
                 Math.min(a.minY, b.minY),
                 Math.min(a.minZ, b.minZ),
@@ -3428,15 +3427,15 @@ public final class PaintOverlayClient {
         for (int i = 0; i < colors.length; i++) {
             int color = colors[i];
             int positionIndex = i * 3;
-            vertices.vertex(matrix,
+            vertices.addVertex(matrix,
                             (float) (originX + positions[positionIndex]),
                             (float) (originY + positions[positionIndex + 1]),
                             (float) (originZ + positions[positionIndex + 2]))
-                    .color((color >>> 16) & 0xFF, (color >>> 8) & 0xFF, color & 0xFF, renderAlpha(color))
-                    .texture(0.0F, 0.0F)
-                    .overlay(OverlayTexture.DEFAULT_UV)
-                    .light(LightmapTextureManager.MAX_LIGHT_COORDINATE)
-                    .normal(normals[positionIndex], normals[positionIndex + 1], normals[positionIndex + 2]);
+                    .setColor((color >>> 16) & 0xFF, (color >>> 8) & 0xFF, color & 0xFF, renderAlpha(color))
+                    .setUv(0.0F, 0.0F)
+                    .setOverlay(OverlayTexture.NO_OVERLAY)
+                    .setLight(LightTexture.FULL_BRIGHT)
+                    .setNormal(normals[positionIndex], normals[positionIndex + 1], normals[positionIndex + 2]);
         }
     }
 
@@ -3464,7 +3463,7 @@ public final class PaintOverlayClient {
         }
     }
 
-    private record FaceMesh(BlockPos pos, Box bounds, MeshData full, MeshData medium, MeshData far) {
+    private record FaceMesh(BlockPos pos, AABB bounds, MeshData full, MeshData medium, MeshData far) {
     }
 
     private record TextureFace(PaintTextureAtlasPage page, int slot) {
@@ -3473,17 +3472,17 @@ public final class PaintOverlayClient {
     private record FaceMeshPart(BlockPos pos, MeshData mesh) {
     }
 
-    private record ChunkMesh(int originX, int originZ, Box bounds, MeshData full, MeshData medium, MeshData far) {
+    private record ChunkMesh(int originX, int originZ, AABB bounds, MeshData full, MeshData medium, MeshData far) {
     }
 
     private static final class PaintTextureAtlasPage {
         private final NativeImage image;
-        private final NativeImageBackedTexture texture;
-        private final Identifier textureId;
+        private final DynamicTexture texture;
+        private final ResourceLocation textureId;
         private final boolean[] slots = new boolean[TEXTURE_ATLAS_SLOT_COUNT];
         private int usedSlots;
 
-        private PaintTextureAtlasPage(NativeImage image, NativeImageBackedTexture texture, Identifier textureId) {
+        private PaintTextureAtlasPage(NativeImage image, DynamicTexture texture, ResourceLocation textureId) {
             this.image = image;
             this.texture = texture;
             this.textureId = textureId;
@@ -3516,11 +3515,11 @@ public final class PaintOverlayClient {
             return image;
         }
 
-        private NativeImageBackedTexture texture() {
+        private DynamicTexture texture() {
             return texture;
         }
 
-        private Identifier textureId() {
+        private ResourceLocation textureId() {
             return textureId;
         }
     }
@@ -3531,15 +3530,15 @@ public final class PaintOverlayClient {
     private record TextureSample(BakedQuad quad, float u, float v, double distanceSquared) {
     }
 
-    private record Ray(Vec3d start, Vec3d end) {
-        private Vec3d direction() {
+    private record Ray(Vec3 start, Vec3 end) {
+        private Vec3 direction() {
             return end.subtract(start).normalize();
         }
     }
 
     private record ImportedPaperPreview(UUID imageId, BlockPos pos, Direction face, int startX, int startY, int endX, int endY,
                                         int rotation, boolean aspectRatioLocked) {
-        private ImportedPaperPreview { pos = pos.toImmutable(); }
+        private ImportedPaperPreview { pos = pos.immutable(); }
 
         private ImportedPaperPreview withEnd(int x, int y) {
             return new ImportedPaperPreview(imageId, pos, face, startX, startY, x, y, rotation, aspectRatioLocked);
@@ -3580,7 +3579,7 @@ public final class PaintOverlayClient {
         }
     }
 
-    private record ImportedPaperTexture(UUID imageId, int width, int height, Identifier textureId) {
+    private record ImportedPaperTexture(UUID imageId, int width, int height, ResourceLocation textureId) {
     }
 
     private record LocalImportedPaper(UUID id, String name, int width, int height, byte[] pngBytes, byte[] sha256,
@@ -3617,7 +3616,7 @@ public final class PaintOverlayClient {
     private record PaperRectangle(int microX, int microY, int width, int height) {
     }
 
-    public record ScreenPanAnchor(Vec3d point, double distance) {
+    public record ScreenPanAnchor(Vec3 point, double distance) {
     }
 
     public record EditorHistoryEntry(int index, int sequence, String label, int changedFaces) {
@@ -3795,7 +3794,7 @@ public final class PaintOverlayClient {
 
     private record StrokeKey(BlockPos pos, Direction face, int x, int y, boolean clear) {
         private StrokeKey {
-            pos = pos.toImmutable();
+            pos = pos.immutable();
         }
     }
 

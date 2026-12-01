@@ -2,13 +2,15 @@ package com.kuilunfuzhe.monvhua.features.forensics.butterfly;
 
 import com.kuilunfuzhe.monvhua.features.forensics.*;
 import com.kuilunfuzhe.monvhua.features.forensics.blood.*;
-import com.kuilunfuzhe.monvhua.network.forensics.ButterflyPackets;
+import com.kuilunfuzhe.monvhua.features.forensics.network.ButterflyPackets;
 import net.fabricmc.fabric.api.event.lifecycle.v1.*;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.core.Direction;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.*;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.phys.Vec3;
 import java.util.*;
 
 /** Main-thread, non-entity flights. No chunk tickets or client position authority. */
@@ -20,17 +22,17 @@ public final class BloodButterflyService {
     public static final int PERIOD=100;
     public static final double PLAYER_RADIUS=100,MIN_POOL_MASS=1024;
     private static int sourceCursor,sequence,rotation;
-    private record Source(ServerWorld world,String corpse,String event,List<String> patches) {}
+    private record Source(ServerLevel world,String corpse,String event,List<String> patches) {}
     private record Birth(Source source,ArrayDeque<UUID> targets) {}
-    private record Attraction(ServerWorld world,UUID target) {}
+    private record Attraction(ServerLevel world,UUID target) {}
     private static final class Flight {
-        final int id=++sequence,seed,lifetime;final ServerWorld world;final UUID target;
+        final int id=++sequence,seed,lifetime;final ServerLevel world;final UUID target;
         final double phase;
-        Vec3d pos,velocity=Vec3d.ZERO,goal,plannedTarget,progressPoint;
-        ButterflyPath search;List<Vec3d> path=List.of();
+        Vec3 pos,velocity=Vec3.ZERO,goal,plannedTarget,progressPoint;
+        ButterflyPath search;List<Vec3> path=List.of();
         int age,stalled,nextPlan,searchAge;boolean arrived,retired,boosted;
-        final ArrayDeque<Vec3d> trail=new ArrayDeque<>();
-        Flight(ServerWorld w,Vec3d p,UUID target){
+        final ArrayDeque<Vec3> trail=new ArrayDeque<>();
+        Flight(ServerLevel w,Vec3 p,UUID target){
             world=w;pos=p;progressPoint=p;this.target=target;seed=w.random.nextInt();phase=(seed&65535)*Math.PI*2/65536;
             lifetime=ButterflyMotion.lifetime(w.random.nextInt(317));
             for(int i=0;i<5;i++)trail.add(p);
@@ -39,7 +41,7 @@ public final class BloodButterflyService {
     private static final class Budget {
         int queries;final long deadline;
         Budget(){var c=ForensicConfig.current.butterflies;queries=c.searchQueriesPerTick;deadline=System.nanoTime()+(long)(c.searchMillis*1_000_000);}
-        boolean clear(ServerWorld w,Vec3d a,Vec3d b){
+        boolean clear(ServerLevel w,Vec3 a,Vec3 b){
             return ButterflyClearance.clear(w,a,b,()->{
                 if(queries--<=0||System.nanoTime()>=deadline)throw new ButterflyPath.Yield();
             });
@@ -47,19 +49,19 @@ public final class BloodButterflyService {
     }
     private BloodButterflyService(){}
     /** Server-thread diagnostics, never transmitted to clients. */
-    public record Observation(int id,UUID target,Vec3d position,boolean arrived,boolean boosted,int lifetime,int age) {}
-    public static List<Observation> observations(ServerWorld world){
-        if(!world.getServer().isOnThread())throw new IllegalStateException("Server thread required");
+    public record Observation(int id,UUID target,Vec3 position,boolean arrived,boolean boosted,int lifetime,int age) {}
+    public static List<Observation> observations(ServerLevel world){
+        if(!world.getServer().isSameThread())throw new IllegalStateException("Server thread required");
         return FLIGHTS.stream().filter(f->f.world==world).map(f->new Observation(f.id,f.target,f.pos,f.arrived,f.boosted,f.lifetime,f.age)).toList();
     }
-    public static List<Vec3d> positions(ServerWorld world){return observations(world).stream().map(Observation::position).toList();}
+    public static List<Vec3> positions(ServerLevel world){return observations(world).stream().map(Observation::position).toList();}
     private static boolean enabled(){return BloodRules.generating()&&ForensicConfig.current.butterflies.enabled;}
     public static void initialize(){
         ButterflyPackets.register();
         ServerTickEvents.END_SERVER_TICK.register(s->BloodTraceService.safe(()->tick(s)));
         ServerLifecycleEvents.SERVER_STOPPED.register(s->{FLIGHTS.clear();BIRTHS.clear();EXPIRED.clear();RECIPIENTS.clear();sequence=rotation=sourceCursor=0;});
     }
-    private static boolean eligible(ServerPlayerEntity p){
+    private static boolean eligible(ServerPlayer p){
         return p.isAlive()&&!p.isSpectator()&&!com.kuilunfuzhe.monvhua.features.forensics.physics.KomDyingCompat.isDying(p);
     }
     public static boolean poolCandidate(BloodTraceStore.Entry entry){
@@ -70,12 +72,12 @@ public final class BloodButterflyService {
     /** Only corpse/limb pools qualify; a site spanning several block tiles is one source. */
     private static void cycle(MinecraftServer server){
         BIRTHS.clear();var sources=new ArrayList<Source>();
-        for(var world:server.getWorlds()){
+        for(var world:server.getAllLevels()){
             var traces=BloodTraceStore.get(world);var groups=new LinkedHashMap<String,List<String>>();
             for(long key:traces.chunkKeys()){
                 var chunk=new ChunkPos(key);
-                if(!world.isChunkLoaded(chunk.x,chunk.z)||world.getPlayers().stream().noneMatch(p->eligible(p)
-                        &&Math.abs(p.getX()-(chunk.getStartX()+8))<=108&&Math.abs(p.getZ()-(chunk.getStartZ()+8))<=108))continue;
+                if(!world.hasChunk(chunk.x,chunk.z)||world.players().stream().noneMatch(p->eligible(p)
+                        &&Math.abs(p.getX()-(chunk.getMinBlockX()+8))<=108&&Math.abs(p.getZ()-(chunk.getMinBlockZ()+8))<=108))continue;
                 for(var entry:traces.chunk(key))if(poolCandidate(entry))
                     groups.computeIfAbsent(entry.source()+"/"+entry.event(),k->new ArrayList<>()).add(entry.patch().id());
             }
@@ -89,15 +91,15 @@ public final class BloodButterflyService {
         if(sources.isEmpty())return;
         for(int i=0;i<Math.min(128,sources.size());i++){
             var source=sources.get(Math.floorMod(sourceCursor+i,sources.size()));
-            Vec3d point=sourcePoint(source);if(point==null)continue;
+            Vec3 point=sourcePoint(source);if(point==null)continue;
             var targets=new ArrayDeque<UUID>();
-            source.world.getPlayers().stream().filter(p->eligible(p)&&p.squaredDistanceTo(point)<=PLAYER_RADIUS*PLAYER_RADIUS)
-                    .sorted(Comparator.comparing(p->p.getUuid().toString())).forEach(p->targets.add(p.getUuid()));
+            source.world.players().stream().filter(p->eligible(p)&&p.distanceToSqr(point)<=PLAYER_RADIUS*PLAYER_RADIUS)
+                    .sorted(Comparator.comparing(p->p.getUUID().toString())).forEach(p->targets.add(p.getUUID()));
             if(!targets.isEmpty())BIRTHS.add(new Birth(source,targets));
         }
         sourceCursor=(sourceCursor+128)%sources.size();
     }
-    private static Vec3d sourcePoint(Source source){
+    private static Vec3 sourcePoint(Source source){
         var store=BloodTraceStore.get(source.world);double mass=0,bestMass=0;BloodPatch best=null;
         for(var id:source.patches){
             var entry=store.entry(id);
@@ -110,13 +112,13 @@ public final class BloodButterflyService {
         }
         if(mass<MIN_POOL_MASS||best==null)return null;
         // Pick an actually blood-covered location, including partially washed and edge tiles.
-        Vec3d origin=best.center().subtract(best.right().multiply(best.u())).subtract(best.down().multiply(best.v()));
-        double nearest=Double.MAX_VALUE;Vec3d point=null;
+        Vec3 origin=best.center().subtract(best.right().scale(best.u())).subtract(best.down().scale(best.v()));
+        double nearest=Double.MAX_VALUE;Vec3 point=null;
         for(int y=0;y<16;y++)for(int x=0;x<16;x++){
             double u=(x+.5)/16,v=(y+.5)/16;
             if(!best.covers(u,v)||best.density(u,v)<128)continue;
             double d=Math.pow(u-best.u(),2)+Math.pow(v-best.v(),2);
-            if(d<nearest){nearest=d;point=origin.add(best.right().multiply(u)).add(best.down().multiply(v)).add(0,.16,0);}
+            if(d<nearest){nearest=d;point=origin.add(best.right().scale(u)).add(best.down().scale(v)).add(0,.16,0);}
         }
         return point;
     }
@@ -125,27 +127,27 @@ public final class BloodButterflyService {
         for(int i=0;i<4&&!BIRTHS.isEmpty();i++){
             var birth=BIRTHS.removeFirst();var source=birth.source;
             UUID id=birth.targets.removeFirst();
-            var player=source.world.getServer().getPlayerManager().getPlayer(id);
-            Vec3d point=sourcePoint(source);
+            var player=source.world.getServer().getPlayerList().getPlayer(id);
+            Vec3 point=sourcePoint(source);
             if(FLIGHTS.size()<c.maxTotal&&FLIGHTS.stream().filter(f->f.world==source.world).count()<c.maxPerDimension
-                    &&point!=null&&player!=null&&player.getWorld()==source.world&&eligible(player)
-                    &&player.squaredDistanceTo(point)<=PLAYER_RADIUS*PLAYER_RADIUS&&ButterflyClearance.clear(source.world,point,point))
+                    &&point!=null&&player!=null&&player.level()==source.world&&eligible(player)
+                    &&player.distanceToSqr(point)<=PLAYER_RADIUS*PLAYER_RADIUS&&ButterflyClearance.clear(source.world,point,point))
                 FLIGHTS.add(new Flight(source.world,point,id));
             if(!birth.targets.isEmpty())BIRTHS.addLast(birth);
         }
     }
-    private static ServerPlayerEntity target(Flight f){
-        var p=f.world.getServer().getPlayerManager().getPlayer(f.target);
-        return p!=null&&p.getWorld()==f.world&&eligible(p)&&p.squaredDistanceTo(f.pos)<=PLAYER_RADIUS*PLAYER_RADIUS?p:null;
+    private static ServerPlayer target(Flight f){
+        var p=f.world.getServer().getPlayerList().getPlayer(f.target);
+        return p!=null&&p.level()==f.world&&eligible(p)&&p.distanceToSqr(f.pos)<=PLAYER_RADIUS*PLAYER_RADIUS?p:null;
     }
     private static void tick(MinecraftServer server){
-        if(!enabled()){FLIGHTS.clear();BIRTHS.clear();EXPIRED.clear();if(server.getTicks()%4==0)send(server);return;}
-        if(server.getTicks()%PERIOD==0)cycle(server);
+        if(!enabled()){FLIGHTS.clear();BIRTHS.clear();EXPIRED.clear();if(server.getTickCount()%4==0)send(server);return;}
+        if(server.getTickCount()%PERIOD==0)cycle(server);
         births();
         var attractions=new HashSet<Attraction>();
         for(var f:FLIGHTS)if(f.arrived&&!f.retired&&f.age+1<f.lifetime){
             var player=target(f);
-            if(player!=null&&player.getPos().add(0,1,0).squaredDistanceTo(f.pos)<9)
+            if(player!=null&&player.position().add(0,1,0).distanceToSqr(f.pos)<9)
                 attractions.add(new Attraction(f.world,f.target));
         }
         // Movement has its own small, fixed sweep allowance per flight. A* cannot consume it.
@@ -165,56 +167,56 @@ public final class BloodButterflyService {
         rotation++;
         FLIGHTS.removeIf(f->f.retired||f.age>=f.lifetime);
         for(int i=0;i<2&&!EXPIRED.isEmpty();i++){var f=EXPIRED.removeFirst();ButterflyResidue.deposit(f.world,f.pos,f.seed);}
-        if(server.getTicks()%4==0)send(server);
+        if(server.getTickCount()%4==0)send(server);
     }
-    private static void move(Flight f,ServerPlayerEntity player){
-        Vec3d center=player.getPos().add(0,1,0);
-        if(f.arrived&&f.pos.squaredDistanceTo(center)>9){
+    private static void move(Flight f,ServerPlayer player){
+        Vec3 center=player.position().add(0,1,0);
+        if(f.arrived&&f.pos.distanceToSqr(center)>9){
             // A moving player can leave the orbit behind; resume the same locked pursuit.
             f.arrived=false;f.goal=null;f.path=List.of();f.search=null;
         }
-        if(!f.arrived&&f.pos.squaredDistanceTo(center)<=1.5*1.5){f.arrived=true;f.boosted=false;f.path=List.of();f.search=null;}
-        Vec3d destination;
+        if(!f.arrived&&f.pos.distanceToSqr(center)<=1.5*1.5){f.arrived=true;f.boosted=false;f.path=List.of();f.search=null;}
+        Vec3 destination;
         if(f.arrived){
             destination=ButterflyMotion.orbit(center,f.phase,f.age);
             f.goal=null;
         }else{
-            if(f.goal==null||f.pos.squaredDistanceTo(f.goal)<.25||f.plannedTarget.squaredDistanceTo(center)>4){
-                Vec3d toward=center.subtract(f.pos);
-                f.goal=toward.length()>8?f.pos.add(toward.normalize().multiply(8)):center;
+            if(f.goal==null||f.pos.distanceToSqr(f.goal)<.25||f.plannedTarget.distanceToSqr(center)>4){
+                Vec3 toward=center.subtract(f.pos);
+                f.goal=toward.length()>8?f.pos.add(toward.normalize().scale(8)):center;
                 f.plannedTarget=center;f.search=null;f.searchAge=0;f.path=List.of();
             }
             // Consume reached nodes without spending a stationary tick at every grid point.
-            while(!f.path.isEmpty()&&f.pos.squaredDistanceTo(f.path.getFirst())<.12*.12)f.path=f.path.subList(1,f.path.size());
+            while(!f.path.isEmpty()&&f.pos.distanceToSqr(f.path.getFirst())<.12*.12)f.path=f.path.subList(1,f.path.size());
             destination=f.path.isEmpty()?f.goal:f.path.getFirst();
         }
-        Vec3d direction=destination.subtract(f.pos);double speed=ButterflyMotion.speed(f.boosted);
-        Vec3d curved=ButterflyMotion.steer(f.velocity,direction,f.age,f.phase,speed,f.arrived);
-        Vec3d forward=direction.normalize().multiply(speed);
+        Vec3 direction=destination.subtract(f.pos);double speed=ButterflyMotion.speed(f.boosted);
+        Vec3 curved=ButterflyMotion.steer(f.velocity,direction,f.age,f.phase,speed,f.arrived);
+        Vec3 forward=direction.normalize().scale(speed);
         // Bounded local escape while the global path is still being searched. Every trial is swept.
         double angle=f.phase+f.age*.11;
-        Vec3d lateral=new Vec3d(Math.cos(angle),.4*Math.sin(angle*.7),Math.sin(angle)).normalize().multiply(speed);
-        Vec3d[] trials={curved,forward,lateral,new Vec3d(0,speed,0),lateral.multiply(-1)};
+        Vec3 lateral=new Vec3(Math.cos(angle),.4*Math.sin(angle*.7),Math.sin(angle)).normalize().scale(speed);
+        Vec3[] trials={curved,forward,lateral,new Vec3(0,speed,0),lateral.scale(-1)};
         for(int i=0;i<trials.length;i++){
-            Vec3d delta=trials[i];
-            if(delta.lengthSquared()<1e-10)continue;
-            Vec3d next=f.pos.add(delta);
+            Vec3 delta=trials[i];
+            if(delta.lengthSqr()<1e-10)continue;
+            Vec3 next=f.pos.add(delta);
             if(ButterflyClearance.clear(f.world,f.pos,next)){
                 // Local avoidance must not restart the ongoing global search every tick.
                 if(i>=2)f.path=List.of();
                 f.velocity=delta;f.pos=next;f.stalled=0;
                 if(!f.arrived&&f.age%50==0){
-                    if(f.pos.squaredDistanceTo(f.progressPoint)<.3*.3)f.retired=true;
+                    if(f.pos.distanceToSqr(f.progressPoint)<.3*.3)f.retired=true;
                     f.progressPoint=f.pos;
                 }
                 return;
             }
         }
         if(++f.stalled>=50)f.retired=true;
-        f.velocity=Vec3d.ZERO;f.path=List.of();
+        f.velocity=Vec3.ZERO;f.path=List.of();
     }
     private static void plan(Flight f,Budget budget){
-        int now=f.world.getServer().getTicks();
+        int now=f.world.getServer().getTickCount();
         // Shorten only periodically; failed long sweeps cannot stall the movement pass.
         if(!f.path.isEmpty()){
             if(f.age%4==0)for(int i=Math.min(4,f.path.size()-1);i>0;i--)
@@ -223,7 +225,7 @@ public final class BloodButterflyService {
         }
         if(f.goal==null||now<f.nextPlan)return;
         if(f.search==null){
-            if(f.pos.squaredDistanceTo(f.goal)<=64&&budget.clear(f.world,f.pos,f.goal)){f.path=List.of(f.goal);return;}
+            if(f.pos.distanceToSqr(f.goal)<=64&&budget.clear(f.world,f.pos,f.goal)){f.path=List.of(f.goal);return;}
             f.search=new ButterflyPath(f.pos,f.goal);f.searchAge=0;
         }
         f.search.step((a,b)->budget.clear(f.world,a,b),12);
@@ -232,20 +234,20 @@ public final class BloodButterflyService {
             // Reconnect to the nearest validated route point after local search-time motion.
             if(!result.isEmpty()){
                 int closest=0;
-                for(int i=1;i<result.size();i++)if(result.get(i).squaredDistanceTo(f.pos)<result.get(closest).squaredDistanceTo(f.pos))closest=i;
+                for(int i=1;i<result.size();i++)if(result.get(i).distanceToSqr(f.pos)<result.get(closest).distanceToSqr(f.pos))closest=i;
                 f.path=result.subList(Math.min(closest+1,result.size()-1),result.size());
             }else f.nextPlan=now+4;
         }else if(++f.searchAge>=50){f.search=null;f.nextPlan=now+1;}
     }
     private static void send(MinecraftServer server){
-        RECIPIENTS.removeIf(id->server.getPlayerManager().getPlayer(id)==null);
-        for(var player:server.getPlayerManager().getPlayerList()){
+        RECIPIENTS.removeIf(id->server.getPlayerList().getPlayer(id)==null);
+        for(var player:server.getPlayerList().getPlayers()){
             if(!ServerPlayNetworking.canSend(player,ButterflyPackets.Sync.ID))continue;
-            var flights=FLIGHTS.stream().filter(f->f.world==player.getWorld()&&player.squaredDistanceTo(f.pos)<=48*48)
+            var flights=FLIGHTS.stream().filter(f->f.world==player.level()&&player.distanceToSqr(f.pos)<=48*48)
                 .map(f->new ButterflyPackets.Flight(f.id,f.seed,Math.max(0,f.lifetime-f.age),List.copyOf(f.trail))).toList();
-            if(flights.isEmpty()){if(!RECIPIENTS.remove(player.getUuid()))continue;}
-            else RECIPIENTS.add(player.getUuid());
-            ServerPlayNetworking.send(player,new ButterflyPackets.Sync(player.getWorld().getRegistryKey().getValue().toString(),server.getTicks(),
+            if(flights.isEmpty()){if(!RECIPIENTS.remove(player.getUUID()))continue;}
+            else RECIPIENTS.add(player.getUUID());
+            ServerPlayNetworking.send(player,new ButterflyPackets.Sync(player.level().dimension().location().toString(),server.getTickCount(),
                 ForensicConfig.current.butterflies.randomRadius,flights));
         }
     }

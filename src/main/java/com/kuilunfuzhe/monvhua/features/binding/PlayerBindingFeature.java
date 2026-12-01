@@ -6,16 +6,13 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.entity.Entity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.Vec3d;
-
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.Vec3;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.UUID;
@@ -38,15 +35,15 @@ public final class PlayerBindingFeature {
 
     public static void initialize() {
         UseEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
-            if (world.isClient || !(player instanceof ServerPlayerEntity holder) || !(entity instanceof ServerPlayerEntity target)) {
-                return ActionResult.PASS;
+            if (world.isClientSide || !(player instanceof ServerPlayer holder) || !(entity instanceof ServerPlayer target)) {
+                return InteractionResult.PASS;
             }
-            ItemStack stack = player.getStackInHand(hand);
-            if (!stack.isOf(Items.LEAD) || holder == target) {
-                return ActionResult.PASS;
+            ItemStack stack = player.getItemInHand(hand);
+            if (!stack.is(Items.LEAD) || holder == target) {
+                return InteractionResult.PASS;
             }
             bind(holder, target, stack);
-            return ActionResult.SUCCESS_SERVER;
+            return InteractionResult.SUCCESS_SERVER;
         });
 
         ServerTickEvents.END_SERVER_TICK.register(PlayerBindingFeature::tick);
@@ -59,38 +56,38 @@ public final class PlayerBindingFeature {
                 context.server().execute(() -> struggle(context.player())));
     }
 
-    public static boolean isBoundTarget(ServerPlayerEntity player) {
-        return BINDINGS_BY_TARGET.containsKey(player.getUuid());
+    public static boolean isBoundTarget(ServerPlayer player) {
+        return BINDINGS_BY_TARGET.containsKey(player.getUUID());
     }
 
-    private static void bind(ServerPlayerEntity holder, ServerPlayerEntity target, ItemStack leadStack) {
+    private static void bind(ServerPlayer holder, ServerPlayer target, ItemStack leadStack) {
         if (CarryManager.CARRIED_BY.containsKey(target) || CarryManager.CARRIED_ENTITIES.containsKey(target)) {
-            holder.sendMessage(Text.literal("§c目标正在抱人状态中，无法拴住"), true);
+            holder.displayClientMessage(Component.literal("§c目标正在抱人状态中，无法拴住"), true);
             return;
         }
-        BindingState previous = BINDINGS_BY_TARGET.get(target.getUuid());
-        BindingState state = new BindingState(holder.getUuid(), target.getUuid(), DEFAULT_LENGTH);
-        BINDINGS_BY_TARGET.put(target.getUuid(), state);
+        BindingState previous = BINDINGS_BY_TARGET.get(target.getUUID());
+        BindingState state = new BindingState(holder.getUUID(), target.getUUID(), DEFAULT_LENGTH);
+        BINDINGS_BY_TARGET.put(target.getUUID(), state);
         state.struggleCount = 0;
         if (previous == null && !holder.isCreative()) {
-            leadStack.decrement(1);
+            leadStack.shrink(1);
         }
         syncToAll(holder.getServer(), holder, target, state, true);
-        holder.sendMessage(Text.literal("§b已用拴绳拴住 " + target.getName().getString()), true);
-        target.sendMessage(Text.literal("§e你被 " + holder.getName().getString() + " 拴住了。潜行并空手右键 3 次可挣脱。"), false);
+        holder.displayClientMessage(Component.literal("§b已用拴绳拴住 " + target.getName().getString()), true);
+        target.displayClientMessage(Component.literal("§e你被 " + holder.getName().getString() + " 拴住了。潜行并空手右键 3 次可挣脱。"), false);
     }
 
-    private static void adjustLength(ServerPlayerEntity holder, int direction) {
-        if (direction == 0 || !holder.getMainHandStack().isOf(Items.LEAD)) {
+    private static void adjustLength(ServerPlayer holder, int direction) {
+        if (direction == 0 || !holder.getMainHandItem().is(Items.LEAD)) {
             return;
         }
         int adjusted = 0;
         double lastLength = DEFAULT_LENGTH;
         for (BindingState state : BINDINGS_BY_TARGET.values()) {
-            if (!state.holderUuid.equals(holder.getUuid())) {
+            if (!state.holderUuid.equals(holder.getUUID())) {
                 continue;
             }
-            ServerPlayerEntity target = holder.getServer().getPlayerManager().getPlayer(state.targetUuid);
+            ServerPlayer target = holder.getServer().getPlayerList().getPlayer(state.targetUuid);
             if (target == null) {
                 removeBinding(holder.getServer(), state.targetUuid);
                 continue;
@@ -102,30 +99,30 @@ public final class PlayerBindingFeature {
             syncToAll(holder.getServer(), holder, target, state, true);
         }
         if (adjusted > 0) {
-            holder.sendMessage(Text.literal("§b拴绳长度: " + formatLength(lastLength) + " 格"), true);
+            holder.displayClientMessage(Component.literal("§b拴绳长度: " + formatLength(lastLength) + " 格"), true);
         }
     }
 
-    private static void struggle(ServerPlayerEntity target) {
-        BindingState state = BINDINGS_BY_TARGET.get(target.getUuid());
+    private static void struggle(ServerPlayer target) {
+        BindingState state = BINDINGS_BY_TARGET.get(target.getUUID());
         if (state == null) {
             return;
         }
-        if (!target.isSneaking() || !target.getMainHandStack().isEmpty() || !target.getOffHandStack().isEmpty()) {
+        if (!target.isShiftKeyDown() || !target.getMainHandItem().isEmpty() || !target.getOffhandItem().isEmpty()) {
             return;
         }
-        ServerPlayerEntity holder = target.getServer().getPlayerManager().getPlayer(state.holderUuid);
+        ServerPlayer holder = target.getServer().getPlayerList().getPlayer(state.holderUuid);
         if (holder == null) {
-            removeBinding(target.getServer(), target.getUuid());
+            removeBinding(target.getServer(), target.getUUID());
             return;
         }
         state.struggleCount++;
         if (state.struggleCount >= STRUGGLE_THRESHOLD) {
-            removeBinding(target.getServer(), target.getUuid());
-            holder.sendMessage(Text.literal("§c" + target.getName().getString() + " 挣脱了拴绳"), false);
-            target.sendMessage(Text.literal("§a你挣脱了拴绳"), false);
+            removeBinding(target.getServer(), target.getUUID());
+            holder.displayClientMessage(Component.literal("§c" + target.getName().getString() + " 挣脱了拴绳"), false);
+            target.displayClientMessage(Component.literal("§a你挣脱了拴绳"), false);
         } else {
-            target.sendMessage(Text.literal("§e挣脱进度: " + state.struggleCount + "/" + STRUGGLE_THRESHOLD), true);
+            target.displayClientMessage(Component.literal("§e挣脱进度: " + state.struggleCount + "/" + STRUGGLE_THRESHOLD), true);
         }
     }
 
@@ -134,10 +131,10 @@ public final class PlayerBindingFeature {
         while (iterator.hasNext()) {
             Map.Entry<UUID, BindingState> entry = iterator.next();
             BindingState state = entry.getValue();
-            ServerPlayerEntity holder = server.getPlayerManager().getPlayer(state.holderUuid);
-            ServerPlayerEntity target = server.getPlayerManager().getPlayer(state.targetUuid);
+            ServerPlayer holder = server.getPlayerList().getPlayer(state.holderUuid);
+            ServerPlayer target = server.getPlayerList().getPlayer(state.targetUuid);
             if (holder == null || target == null || !holder.isAlive() || !target.isAlive()
-                    || holder.getWorld() != target.getWorld()
+                    || holder.level() != target.level()
                     || !isHoldingLead(holder)
                     || CarryManager.CARRIED_BY.containsKey(target)
                     || CarryManager.CARRIED_ENTITIES.containsKey(target)) {
@@ -149,41 +146,41 @@ public final class PlayerBindingFeature {
         }
     }
 
-    private static boolean isHoldingLead(ServerPlayerEntity player) {
-        return player.getMainHandStack().isOf(Items.LEAD) || player.getOffHandStack().isOf(Items.LEAD);
+    private static boolean isHoldingLead(ServerPlayer player) {
+        return player.getMainHandItem().is(Items.LEAD) || player.getOffhandItem().is(Items.LEAD);
     }
 
-    private static void enforceDistance(ServerPlayerEntity holder, ServerPlayerEntity target, double length) {
-        Vec3d holderAnchor = holder.getPos().add(0.0D, holder.getStandingEyeHeight() * 0.75D, 0.0D);
-        Vec3d targetAnchor = target.getPos().add(0.0D, target.getStandingEyeHeight() * 0.65D, 0.0D);
-        Vec3d offset = targetAnchor.subtract(holderAnchor);
+    private static void enforceDistance(ServerPlayer holder, ServerPlayer target, double length) {
+        Vec3 holderAnchor = holder.position().add(0.0D, holder.getEyeHeight() * 0.75D, 0.0D);
+        Vec3 targetAnchor = target.position().add(0.0D, target.getEyeHeight() * 0.65D, 0.0D);
+        Vec3 offset = targetAnchor.subtract(holderAnchor);
         double distance = offset.length();
         if (distance <= length + SOFT_PULL_MARGIN || distance < 1.0E-4D) {
             return;
         }
 
-        Vec3d directionToHolder = offset.normalize().negate();
+        Vec3 directionToHolder = offset.normalize().reverse();
         double excess = distance - length;
-        Vec3d velocity = target.getVelocity().add(directionToHolder.multiply(Math.min(MAX_PULL_SPEED, excess * 0.22D)));
-        target.setVelocity(velocity.x, Math.max(velocity.y, -0.35D), velocity.z);
-        target.velocityModified = true;
+        Vec3 velocity = target.getDeltaMovement().add(directionToHolder.scale(Math.min(MAX_PULL_SPEED, excess * 0.22D)));
+        target.setDeltaMovement(velocity.x, Math.max(velocity.y, -0.35D), velocity.z);
+        target.hurtMarked = true;
         target.fallDistance = 0.0F;
 
         if (excess > HARD_CLAMP_MARGIN) {
-            Vec3d clamped = holderAnchor.add(offset.normalize().multiply(length))
-                    .subtract(0.0D, target.getStandingEyeHeight() * 0.65D, 0.0D);
-            target.requestTeleport(clamped.x, clamped.y, clamped.z);
+            Vec3 clamped = holderAnchor.add(offset.normalize().scale(length))
+                    .subtract(0.0D, target.getEyeHeight() * 0.65D, 0.0D);
+            target.teleportTo(clamped.x, clamped.y, clamped.z);
         }
     }
 
-    private static void cleanupForDisconnect(ServerPlayerEntity player) {
+    private static void cleanupForDisconnect(ServerPlayer player) {
         MinecraftServer server = player.getServer();
         if (server == null) {
             return;
         }
-        removeBinding(server, player.getUuid());
+        removeBinding(server, player.getUUID());
         for (BindingState state : BINDINGS_BY_TARGET.values()) {
-            if (state.holderUuid.equals(player.getUuid())) {
+            if (state.holderUuid.equals(player.getUUID())) {
                 removeBinding(server, state.targetUuid);
             }
         }
@@ -196,14 +193,14 @@ public final class PlayerBindingFeature {
         }
     }
 
-    private static void syncAllTo(ServerPlayerEntity receiver) {
+    private static void syncAllTo(ServerPlayer receiver) {
         MinecraftServer server = receiver.getServer();
         if (server == null) {
             return;
         }
         for (BindingState state : BINDINGS_BY_TARGET.values()) {
-            ServerPlayerEntity holder = server.getPlayerManager().getPlayer(state.holderUuid);
-            ServerPlayerEntity target = server.getPlayerManager().getPlayer(state.targetUuid);
+            ServerPlayer holder = server.getPlayerList().getPlayer(state.holderUuid);
+            ServerPlayer target = server.getPlayerList().getPlayer(state.targetUuid);
             if (holder != null && target != null) {
                 ServerPlayNetworking.send(receiver, new BindingPackets.StateS2C(
                         state.holderUuid,
@@ -216,7 +213,7 @@ public final class PlayerBindingFeature {
         }
     }
 
-    private static void syncToAll(MinecraftServer server, ServerPlayerEntity holder, ServerPlayerEntity target, BindingState state, boolean active) {
+    private static void syncToAll(MinecraftServer server, ServerPlayer holder, ServerPlayer target, BindingState state, boolean active) {
         if (server == null) {
             return;
         }
@@ -227,7 +224,7 @@ public final class PlayerBindingFeature {
                 target.getId(),
                 state.length,
                 active);
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             ServerPlayNetworking.send(player, packet);
         }
     }
@@ -236,8 +233,8 @@ public final class PlayerBindingFeature {
         if (server == null) {
             return;
         }
-        ServerPlayerEntity holder = server.getPlayerManager().getPlayer(state.holderUuid);
-        ServerPlayerEntity target = server.getPlayerManager().getPlayer(state.targetUuid);
+        ServerPlayer holder = server.getPlayerList().getPlayer(state.holderUuid);
+        ServerPlayer target = server.getPlayerList().getPlayer(state.targetUuid);
         int holderId = holder != null ? holder.getId() : -1;
         int targetId = target != null ? target.getId() : -1;
         BindingPackets.StateS2C packet = new BindingPackets.StateS2C(
@@ -247,7 +244,7 @@ public final class PlayerBindingFeature {
                 targetId,
                 state.length,
                 false);
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             ServerPlayNetworking.send(player, packet);
         }
     }

@@ -9,17 +9,16 @@ import com.kuilunfuzhe.monvhua.features.activity.emotion.EmotionPickerClient;
 import com.kuilunfuzhe.monvhua.features.activity.emotion.FoodAnimation;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.screen.ingame.AbstractSignEditScreen;
-import net.minecraft.client.gui.screen.ingame.BookEditScreen;
-import net.minecraft.client.gui.screen.ingame.BookSigningScreen;
-import net.minecraft.client.gui.screen.ingame.CreativeInventoryScreen;
-import net.minecraft.client.gui.screen.ingame.InventoryScreen;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.Util;
-
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen;
+import net.minecraft.client.gui.screens.inventory.BookEditScreen;
+import net.minecraft.client.gui.screens.inventory.BookSignScreen;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.world.entity.player.Player;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -72,9 +71,9 @@ public final class UiActivityClient {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(UiActivityClient::clear));
     }
 
-    public static void tick(MinecraftClient client) {
-        if (client.player == null || client.world == null) {
-            if (client.world == null) {
+    public static void tick(Minecraft client) {
+        if (client.player == null || client.level == null) {
+            if (client.level == null) {
                 // Defer GPU destruction until the world render batches are gone.
                 UiActivityBubbleTextureRenderer.clear();
             }
@@ -89,7 +88,7 @@ public final class UiActivityClient {
                     client, UiActivityBubbleAvatarCatalog.textureId(avatarId));
         }
 
-        UiActivityPackets.Activity current = activityFor(client.currentScreen);
+        UiActivityPackets.Activity current = activityFor(client.screen);
         int currentContentId = switch (current) {
             case CHAT -> selectedContentId;
             case WRITING -> MAGIC_DIARY_CONTENT_ID;
@@ -106,7 +105,7 @@ public final class UiActivityClient {
             }
         }
 
-        long worldTime = client.world.getTime();
+        long worldTime = client.level.getGameTime();
         updateSleepStates(client, worldTime);
         var iterator = REMOTE_STATES.entrySet().iterator();
         while (iterator.hasNext()) {
@@ -180,13 +179,13 @@ public final class UiActivityClient {
     private static UiActivityPackets.Activity activityFor(Screen screen) {
         if (screen instanceof AbstractSignEditScreen
                 || screen instanceof BookEditScreen
-                || screen instanceof BookSigningScreen) {
+                || screen instanceof BookSignScreen) {
             return UiActivityPackets.Activity.WRITING;
         }
         if (screen instanceof ChatScreen) {
             return UiActivityPackets.Activity.CHAT;
         }
-        if (screen instanceof InventoryScreen || screen instanceof CreativeInventoryScreen) {
+        if (screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen) {
             return UiActivityPackets.Activity.INVENTORY;
         }
         return UiActivityPackets.Activity.NONE;
@@ -215,7 +214,7 @@ public final class UiActivityClient {
                 packet.activity(),
                 shownAt,
                 packet.effectStartedAtGameTime(),
-                Util.getMeasuringTimeMs(),
+                Util.getMillis(),
                 NOT_HIDING,
                 NOT_HIDING,
                 packet.contentId()
@@ -228,7 +227,7 @@ public final class UiActivityClient {
         } else {
             AVATARS.put(packet.playerUuid(), packet.avatarId());
             UiActivityBubbleRenderer.prepareAvatarTexture(
-                    MinecraftClient.getInstance(), UiActivityBubbleAvatarCatalog.textureId(packet.avatarId()));
+                    Minecraft.getInstance(), UiActivityBubbleAvatarCatalog.textureId(packet.avatarId()));
         }
     }
 
@@ -251,9 +250,9 @@ public final class UiActivityClient {
     }
 
     /** Tracks sleeping poses locally because they are entity state, not UI activity packets. */
-    private static void updateSleepStates(MinecraftClient client, long worldTime) {
-        for (PlayerEntity player : client.world.getPlayers()) {
-            UUID uuid = player.getUuid();
+    private static void updateSleepStates(Minecraft client, long worldTime) {
+        for (Player player : client.level.players()) {
+            UUID uuid = player.getUUID();
             SleepState current = SLEEP_STATES.get(uuid);
             if (player.isSleeping()) {
                 if (current == null) {
@@ -261,7 +260,7 @@ public final class UiActivityClient {
                             UiActivityPackets.Activity.TRANSIENT,
                             worldTime,
                             worldTime,
-                            Util.getMeasuringTimeMs(),
+                            Util.getMillis(),
                             NOT_HIDING,
                             NOT_HIDING,
                             11

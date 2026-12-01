@@ -3,24 +3,23 @@ package com.kuilunfuzhe.monvhua.features.physics_preview;
 import com.kuilunfuzhe.monvhua.features.forensics.*;
 import com.kuilunfuzhe.monvhua.features.forensics.physics.*;
 import net.fabricmc.fabric.api.client.gametest.v1.context.*;
-import net.minecraft.entity.decoration.DisplayEntity.ItemDisplayEntity;
-
+import net.minecraft.world.entity.Display.ItemDisplay;
 import java.util.UUID;
 import static com.kuilunfuzhe.monvhua.features.physics_preview.PhysicsPreviewChecks.require;
 
 final class CorpseHistoryGameChecks {
     static void run(ClientGameTestContext context,TestSingleplayerContext world){
         world.getServer().runOnServer(s->{
-            for(var d:s.getOverworld().getEntitiesByClass(ItemDisplayEntity.class,new net.minecraft.util.math.Box(-12,78,-12,12,90,12),x->Forensics.hasBinding(x.getItemStack())))d.discard();
+            for(var d:s.overworld().getEntitiesOfClass(ItemDisplay.class,new net.minecraft.world.phys.AABB(-12,78,-12,12,90,12),x->Forensics.hasBinding(x.getItemStack())))d.discard();
         });
         world.getServer().runCommand("gamemode creative @a");
         world.getServer().runCommand("tp @a 0.5 80 5.5 180 10");context.waitTicks(4);
-        context.runOnClient(c->c.getNetworkHandler().sendChatCommand("mvcorpse physics test-motion front"));
+        context.runOnClient(c->c.getConnection().sendCommand("mvcorpse physics test-motion front"));
         context.waitFor(c->CorpseHistoryController.entries().stream().anyMatch(e->e.active&&e.last()>=12),80);
         UUID[] id={null};
         world.getServer().runOnServer(s->{
             var e=CorpseHistoryController.entries().stream().filter(x->x.active).findFirst().orElseThrow();id[0]=e.id;
-            var p=s.getPlayerManager().getPlayerList().getFirst();p.setStackInHand(net.minecraft.util.Hand.MAIN_HAND,new net.minecraft.item.ItemStack(CorpseHistoryController.History_Cortol_ITEM));
+            var p=s.getPlayerList().getPlayers().getFirst();p.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,new net.minecraft.world.item.ItemStack(CorpseHistoryController.History_Cortol_ITEM));
             aim(p,e);
         });
         context.waitTicks(2);
@@ -31,17 +30,17 @@ final class CorpseHistoryGameChecks {
         CorpseProfileGameChecks.whileFrozen(context,world);
         context.waitTicks(250);
         context.runOnClient(c->{var e=entry(id);require(e.valid&&e.active&&e.last()==frozen[0],"Frozen session timed out or advanced");});
-        world.getServer().runOnServer(s->{var p=s.getPlayerManager().getPlayerList().getFirst();aim(p,entry(id));});context.waitTicks(2);
-        context.runOnClient(c->c.options.sneakKey.setPressed(true));context.waitTicks(2);
+        world.getServer().runOnServer(s->{var p=s.getPlayerList().getPlayers().getFirst();aim(p,entry(id));});context.waitTicks(2);
+        context.runOnClient(c->c.options.keyShift.setDown(true));context.waitTicks(2);
         context.runOnClient(c->require(CorpseControllerClient.use(),"Sneak use was not handled"));
-        context.waitFor(c->c.currentScreen instanceof CorpseTimelineScreen,60);
-        context.runOnClient(c->c.options.sneakKey.setPressed(false));
+        context.waitFor(c->c.screen instanceof CorpseTimelineScreen,60);
+        context.runOnClient(c->c.options.keyShift.setDown(false));
         context.waitTicks(3);
         context.runOnClient(c->{
-            require(!c.currentScreen.shouldPause(),"Timeline pauses world");
+            require(!c.screen.isPauseScreen(),"Timeline pauses world");
             require(entry(id).session.historyHz()==12,"Wrong history sampling rate");
             require(entry(id).steps().stream().allMatch(step->step%5==0||step==entry(id).last()),"Off-grid history sample");
-            var screen=c.currentScreen;screen.mouseClicked(screen.width/2.0,screen.height-70,0);
+            var screen=c.screen;screen.mouseClicked(screen.width/2.0,screen.height-70,0);
             require(entry(id).selectedFrame>entry(id).first(),"Timeline click did not select middle frame");
             screen.mouseDragged(screen.width-16,screen.height-70,0,1,0);screen.mouseReleased(screen.width-16,screen.height-70,0);
             require(entry(id).selectedFrame==entry(id).last(),"Timeline drag did not reach last frame");
@@ -51,9 +50,9 @@ final class CorpseHistoryGameChecks {
             screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_HOME,0,0);
         });
         context.takeScreenshot("physics-history-transparent-first-frame");
-        context.runOnClient(c->c.currentScreen.close());context.waitTicks(3);
+        context.runOnClient(c->c.screen.onClose());context.waitTicks(3);
         context.runOnClient(c->{var e=entry(id);require(e.manual&&!e.timeline&&e.last()==frozen[0],"Closing timeline cleared manual freeze");e.selectedFrame=-1;});
-        world.getServer().runOnServer(s->{var p=s.getPlayerManager().getPlayerList().getFirst();aim(p,entry(id));CorpseHistoryController.operate(p,id[0],false);});
+        world.getServer().runOnServer(s->{var p=s.getPlayerList().getPlayers().getFirst();aim(p,entry(id));CorpseHistoryController.operate(p,id[0],false);});
         context.waitFor(c->!entry(id).active,260);
         context.runOnClient(c->{
             var samples=LiveCorpseRenderer.diagnosticSamples(id[0]);require(samples.size()>20,"Missing live render trace");
@@ -65,21 +64,21 @@ final class CorpseHistoryGameChecks {
             }
             try{java.nio.file.Files.writeString(PhysicsPreviewClient.instance.directory().getParent().resolve("physics-playback-trace.csv"),csv.toString());}catch(java.io.IOException e){throw new AssertionError(e);}
         });
-        net.minecraft.nbt.NbtCompound[] saved={null};
+        net.minecraft.nbt.CompoundTag[] saved={null};
         world.getServer().runOnServer(s->{
-            var e=entry(id);var d=(ItemDisplayEntity)s.getOverworld().getEntity(e.id);saved[0]=CorpsePoseRecord.data(d.getItemStack());
+            var e=entry(id);var d=(ItemDisplay)s.overworld().getEntity(e.id);saved[0]=CorpsePoseRecord.data(d.getItemStack());
             require(saved[0].contains(CorpsePoseRecord.KEY),"Resumed corpse did not settle");
-            var diagnostics=ForensicStore.get(s).corpse(Forensics.binding(d.getItemStack()).getString("id","")).getCompoundOrEmpty("pose_generation_diagnostics");
-            require(diagnostics.getString("profile_hash","").equals(CorpsePhysicsProfiles.F5.hash()),"Running request changed profile during reload");
-            var p=s.getPlayerManager().getPlayerList().getFirst();aim(p,e);CorpseHistoryController.operate(p,e.id,true);
-            s.getCommandManager().executeWithPrefix(p.getCommandSource(),"mvcorpse physics history duration selected 60");
+            var diagnostics=ForensicStore.get(s).corpse(Forensics.binding(d.getItemStack()).getStringOr("id","")).getCompoundOrEmpty("pose_generation_diagnostics");
+            require(diagnostics.getStringOr("profile_hash","").equals(CorpsePhysicsProfiles.F5.hash()),"Running request changed profile during reload");
+            var p=s.getPlayerList().getPlayers().getFirst();aim(p,e);CorpseHistoryController.operate(p,e.id,true);
+            s.getCommands().performPrefixedCommand(p.createCommandSourceStack(),"mvcorpse physics history duration selected 60");
             require(e.seconds==60,"History duration command failed");
         });
-        context.runOnClient(c->{c.setScreen(new CorpseTimelineScreen(entry(id),c.getServer(),c.player.getUuid()));c.currentScreen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_HOME,0,0);});
+        context.runOnClient(c->{c.setScreen(new CorpseTimelineScreen(entry(id),c.getSingleplayerServer(),c.player.getUUID()));c.screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_HOME,0,0);});
         context.waitTicks(3);context.takeScreenshot("physics-history-settled-rewind");
-        context.runOnClient(c->c.currentScreen.close());context.waitTicks(3);
+        context.runOnClient(c->c.screen.onClose());context.waitTicks(3);
         world.getServer().runOnServer(s->{
-            var d=(ItemDisplayEntity)s.getOverworld().getEntity(id[0]);require(saved[0].equals(CorpsePoseRecord.data(d.getItemStack())),"History mutated static corpse");
+            var d=(ItemDisplay)s.overworld().getEntity(id[0]);require(saved[0].equals(CorpsePoseRecord.data(d.getItemStack())),"History mutated static corpse");
             d.discard();
         });
         context.waitTicks(2);require(CorpseHistoryController.get(id[0])==null,"Deleted corpse retained history");
@@ -87,11 +86,11 @@ final class CorpseHistoryGameChecks {
         catch(java.io.IOException e){throw new AssertionError(e);}
     }
     private static CorpseHistoryController.Entry entry(UUID[] id){var e=CorpseHistoryController.get(id[0]);if(e==null)throw new AssertionError("Missing history "+id[0]);return e;}
-    private static void aim(net.minecraft.server.network.ServerPlayerEntity player,CorpseHistoryController.Entry e){
+    private static void aim(net.minecraft.server.level.ServerPlayer player,CorpseHistoryController.Entry e){
         var frames=e.session.frames();var p=frames.getLast().poses().get("torso");
         var target=e.view.origin().add(p.x(),p.y(),p.z());
         // Keep the eye within the normal reach even when the corpse falls away from its origin.
-        player.requestTeleport(target.x,80,target.z+2);
-        player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES,target);
+        player.teleportTo(target.x,80,target.z+2);
+        player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,target);
     }
 }

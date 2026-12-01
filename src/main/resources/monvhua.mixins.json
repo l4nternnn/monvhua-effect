@@ -21,7 +21,6 @@
         "forensics.BloodFurnaceMixin",
         "forensics.BloodCrafterMixin",
 		"ExampleMixin",
-		"DayNightServerWorldMixin",
 		"EntityGravityMixin",
 		"FallDamageMixin",
 		"InvertedBlockShapeMixin",

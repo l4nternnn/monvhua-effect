@@ -1,11 +1,11 @@
 package com.kuilunfuzhe.monvhua.features.hold_hands;
 
 import com.kuilunfuzhe.monvhua.mixin.PlayerEntityRenderStateAccessor;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.util.SkinTextures;
-import net.minecraft.client.util.math.MatrixStack;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.entity.state.PlayerRenderState;
+import net.minecraft.client.resources.PlayerSkin;
 
 public final class HoldHandsSkeletalArmRenderer {
     private static boolean hiddenArm;
@@ -16,7 +16,7 @@ public final class HoldHandsSkeletalArmRenderer {
     private HoldHandsSkeletalArmRenderer() {
     }
 
-    public static void hideVanillaArm(PlayerEntityRenderState state, PlayerEntityModel model) {
+    public static void hideVanillaArm(PlayerRenderState state, PlayerModel model) {
         if (hiddenArm || state == null || model == null || !HoldHandsClientState.isHoldingHands(state.id)) {
             return;
         }
@@ -36,8 +36,8 @@ public final class HoldHandsSkeletalArmRenderer {
         }
     }
 
-    public static void renderHeldArmAndRestore(PlayerEntityRenderState state, PlayerEntityModel model,
-                                               MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light) {
+    public static void renderHeldArmAndRestore(PlayerRenderState state, PlayerModel model,
+                                               PoseStack matrices, MultiBufferSource vertexConsumers, int light) {
         try {
             renderHeldArm(state, matrices, vertexConsumers, light);
         } finally {
@@ -45,7 +45,7 @@ public final class HoldHandsSkeletalArmRenderer {
         }
     }
 
-    public static void restoreVanillaArm(PlayerEntityModel model) {
+    public static void restoreVanillaArm(PlayerModel model) {
         if (!hiddenArm || model == null) {
             return;
         }
@@ -61,20 +61,20 @@ public final class HoldHandsSkeletalArmRenderer {
         hiddenSide = null;
     }
 
-    public static boolean renderHeldArm(PlayerEntityRenderState state, MatrixStack matrices,
-                                        VertexConsumerProvider vertexConsumers, int light) {
+    public static boolean renderHeldArm(PlayerRenderState state, PoseStack matrices,
+                                        MultiBufferSource vertexConsumers, int light) {
         if (state == null || !HoldHandsClientState.isHoldingHands(state.id)) {
             return false;
         }
 
-        SkinTextures skinTextures = ((PlayerEntityRenderStateAccessor) state).getSkinTextures();
+        PlayerSkin skinTextures = ((PlayerEntityRenderStateAccessor) state).getSkinTextures();
         if (skinTextures == null) {
             return false;
         }
 
         HoldHandsSkeletalPose.HandSide side = HoldHandsClientState.getHandSide(state.id);
         return HoldHandsRigidArmSegmentRenderer.render(state, matrices, vertexConsumers, skinTextures.texture(), light,
-                skinTextures.model() == SkinTextures.Model.SLIM, side);
+                skinTextures.model() == PlayerSkin.Model.SLIM, side);
     }
 
 }

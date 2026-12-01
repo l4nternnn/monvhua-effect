@@ -1,14 +1,14 @@
 package com.kuilunfuzhe.monvhua.features.forensics;
 
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtList;
 import java.util.*;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.world.item.ItemStack;
 
 /** Deep snapshots detect in-place count/component changes made by vanilla containers or other mods. */
 public final class CorpseInventoryCache {
-    private record Snapshot(List<ItemStack> items, NbtList encoded) {}
+    private record Snapshot(List<ItemStack> items, ListTag encoded) {}
     private static final Map<UUID, Snapshot> entries = new HashMap<>();
-    public static boolean unchanged(UUID id, List<ItemStack> inventory, NbtList persisted) {
+    public static boolean unchanged(UUID id, List<ItemStack> inventory, ListTag persisted) {
         var previous = entries.get(id);
         if (previous == null || !previous.encoded.equals(persisted) || previous.items.size() != inventory.size()) return false;
         for (int i=0; i<inventory.size(); i++) {
@@ -20,7 +20,7 @@ public final class CorpseInventoryCache {
         }
         return true;
     }
-    public static void remember(UUID id, List<ItemStack> inventory, NbtList encoded) {
+    public static void remember(UUID id, List<ItemStack> inventory, ListTag encoded) {
         entries.put(id, new Snapshot(inventory.stream().map(ItemStack::copy).toList(), encoded.copy()));
     }
     public static void forget(UUID id) { entries.remove(id); }

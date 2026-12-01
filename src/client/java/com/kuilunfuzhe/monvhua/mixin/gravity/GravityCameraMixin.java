@@ -2,12 +2,12 @@ package com.kuilunfuzhe.monvhua.mixin.gravity;
 
 import com.kuilunfuzhe.monvhua.features.gravity.GravityMagic;
 import com.kuilunfuzhe.monvhua.features.gravity.SurfaceGravityClientEngine;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.Camera;
-import net.minecraft.entity.Entity;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.BlockView;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.spongepowered.asm.mixin.Final;
@@ -20,19 +20,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(Camera.class)
 public abstract class GravityCameraMixin {
     @Shadow
-    protected abstract void setPos(double x, double y, double z);
+    protected abstract void setPosition(double x, double y, double z);
 
     @Shadow
-    protected abstract float clipToSpace(float desiredCameraDistance);
+    protected abstract float getMaxZoom(float desiredCameraDistance);
 
     @Shadow
-    private Vec3d pos;
+    private Vec3 position;
 
     @Shadow
-    private float lastCameraY;
+    private float eyeHeightOld;
 
     @Shadow
-    private float cameraY;
+    private float eyeHeight;
 
     @Shadow
     @Final
@@ -40,34 +40,34 @@ public abstract class GravityCameraMixin {
 
     @Shadow
     @Final
-    private Vector3f horizontalPlane;
+    private Vector3f forwards;
 
     @Shadow
     @Final
-    private Vector3f verticalPlane;
+    private Vector3f up;
 
     @Shadow
     @Final
-    private Vector3f diagonalPlane;
+    private Vector3f left;
 
-    @Inject(method = "update", at = @At("RETURN"))
-    private void monvhua$rollCameraInInvertedArea(BlockView area, Entity focusedEntity, boolean thirdPerson, boolean inverseView, float tickProgress, CallbackInfo ci) {
-        MinecraftClient client = MinecraftClient.getInstance();
+    @Inject(method = "setup", at = @At("RETURN"))
+    private void monvhua$rollCameraInInvertedArea(BlockGetter area, Entity focusedEntity, boolean thirdPerson, boolean inverseView, float tickProgress, CallbackInfo ci) {
+        Minecraft client = Minecraft.getInstance();
         if (client.player != null && focusedEntity == client.player && SurfaceGravityClientEngine.isActive(focusedEntity)) {
-            SurfaceGravityClientEngine.applyCamera(focusedEntity, this.rotation, this.horizontalPlane, this.verticalPlane, this.diagonalPlane, inverseView);
-            Vec3d surfaceEye = SurfaceGravityClientEngine.eyePos(focusedEntity, tickProgress);
+            SurfaceGravityClientEngine.applyCamera(focusedEntity, this.rotation, this.forwards, this.up, this.left, inverseView);
+            Vec3 surfaceEye = SurfaceGravityClientEngine.eyePos(focusedEntity, tickProgress);
             if (!thirdPerson) {
-                this.setPos(surfaceEye.x, surfaceEye.y, surfaceEye.z);
+                this.setPosition(surfaceEye.x, surfaceEye.y, surfaceEye.z);
                 return;
             }
 
-            this.setPos(surfaceEye.x, surfaceEye.y, surfaceEye.z);
-            float cameraDistance = this.clipToSpace(4.0F);
-            Vec3d cameraBack = SurfaceGravityClientEngine.look(focusedEntity).multiply(-cameraDistance);
+            this.setPosition(surfaceEye.x, surfaceEye.y, surfaceEye.z);
+            float cameraDistance = this.getMaxZoom(4.0F);
+            Vec3 cameraBack = SurfaceGravityClientEngine.look(focusedEntity).scale(-cameraDistance);
             if (inverseView) {
-                cameraBack = cameraBack.multiply(-1.0D);
+                cameraBack = cameraBack.scale(-1.0D);
             }
-            this.setPos(surfaceEye.x + cameraBack.x, surfaceEye.y + cameraBack.y, surfaceEye.z + cameraBack.z);
+            this.setPosition(surfaceEye.x + cameraBack.x, surfaceEye.y + cameraBack.y, surfaceEye.z + cameraBack.z);
             return;
         }
 
@@ -76,18 +76,18 @@ public abstract class GravityCameraMixin {
         }
 
         this.rotation.rotateZ((float) Math.PI);
-        this.verticalPlane.negate();
-        this.diagonalPlane.negate();
+        this.up.negate();
+        this.left.negate();
 
-        Vec3d lerpedPos = focusedEntity.getLerpedPos(tickProgress);
-        double invertedEyeY = lerpedPos.y + focusedEntity.getHeight() - focusedEntity.getEyeHeight(focusedEntity.getPose());
+        Vec3 lerpedPos = focusedEntity.getPosition(tickProgress);
+        double invertedEyeY = lerpedPos.y + focusedEntity.getBbHeight() - focusedEntity.getEyeHeight(focusedEntity.getPose());
         if (!thirdPerson) {
-            this.setPos(lerpedPos.x, invertedEyeY, lerpedPos.z);
+            this.setPosition(lerpedPos.x, invertedEyeY, lerpedPos.z);
             return;
         }
 
-        double vanillaEyeY = MathHelper.lerp(tickProgress, this.lastCameraY, this.cameraY) + lerpedPos.y;
+        double vanillaEyeY = Mth.lerp(tickProgress, this.eyeHeightOld, this.eyeHeight) + lerpedPos.y;
         double deltaY = invertedEyeY - vanillaEyeY;
-        this.setPos(this.pos.x, this.pos.y + deltaY, this.pos.z);
+        this.setPosition(this.position.x, this.position.y + deltaY, this.position.z);
     }
 }

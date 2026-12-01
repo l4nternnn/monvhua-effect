@@ -1,13 +1,12 @@
 package com.kuilunfuzhe.monvhua.features.gravity;
 
-import net.minecraft.util.math.DirectionTransformation;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.util.shape.VoxelShapes;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.BlockView;
-
+import com.mojang.math.OctahedralGroup;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 public final class InvertedBlockShapeTransform {
     private static final Map<VoxelShape, VoxelShape> MIRRORED_SHAPES = new ConcurrentHashMap<>();
@@ -15,14 +14,14 @@ public final class InvertedBlockShapeTransform {
     private InvertedBlockShapeTransform() {
     }
 
-    public static boolean shouldMirror(BlockView world, BlockPos pos) {
+    public static boolean shouldMirror(BlockGetter world, BlockPos pos) {
         return InvertedBlockContext.shouldMirror(world, pos);
     }
 
     public static VoxelShape mirror(VoxelShape shape) {
-        if (shape == null || shape.isEmpty() || shape == VoxelShapes.fullCube()) {
+        if (shape == null || shape.isEmpty() || shape == Shapes.block()) {
             return shape;
         }
-        return MIRRORED_SHAPES.computeIfAbsent(shape, key -> VoxelShapes.transform(key, DirectionTransformation.INVERT_Y).simplify());
+        return MIRRORED_SHAPES.computeIfAbsent(shape, key -> Shapes.rotate(key, OctahedralGroup.INVERT_Y).optimize());
     }
 }

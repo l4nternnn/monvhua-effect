@@ -4,11 +4,10 @@ import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.kuilunfuzhe.monvhua.features.dissolve.DissolveFeature;
 import com.kuilunfuzhe.monvhua.features.dissolve.DissolveProfile;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
-
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 import java.util.UUID;
 
 public final class DissolvePackets {
@@ -28,9 +27,9 @@ public final class DissolvePackets {
     }
 
     public record StartS2C(UUID targetUuid, int entityId, int elapsedTicks, long seed,
-                           DissolveProfile profile) implements CustomPayload {
-        public static final Id<StartS2C> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "dissolve_start"));
-        public static final PacketCodec<RegistryByteBuf, StartS2C> CODEC = PacketCodec.of(StartS2C::write, StartS2C::new);
+                           DissolveProfile profile) implements CustomPacketPayload {
+        public static final Type<StartS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dissolve_start"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, StartS2C> CODEC = StreamCodec.ofMember(StartS2C::write, StartS2C::new);
         private static boolean registered;
 
         public StartS2C {
@@ -38,12 +37,12 @@ public final class DissolvePackets {
             elapsedTicks = Math.max(0, elapsedTicks);
         }
 
-        private StartS2C(RegistryByteBuf buf) {
-            this(buf.readUuid(), buf.readVarInt(), buf.readVarInt(), buf.readLong(), DissolveProfile.read(buf));
+        private StartS2C(RegistryFriendlyByteBuf buf) {
+            this(buf.readUUID(), buf.readVarInt(), buf.readVarInt(), buf.readLong(), DissolveProfile.read(buf));
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeUuid(targetUuid);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUUID(targetUuid);
             buf.writeVarInt(entityId);
             buf.writeVarInt(elapsedTicks);
             buf.writeLong(seed);
@@ -51,7 +50,7 @@ public final class DissolvePackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -63,26 +62,26 @@ public final class DissolvePackets {
         }
     }
 
-    public record StopS2C(UUID targetUuid, int reasonId) implements CustomPayload {
-        public static final Id<StopS2C> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "dissolve_stop"));
-        public static final PacketCodec<RegistryByteBuf, StopS2C> CODEC = PacketCodec.of(StopS2C::write, StopS2C::new);
+    public record StopS2C(UUID targetUuid, int reasonId) implements CustomPacketPayload {
+        public static final Type<StopS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dissolve_stop"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, StopS2C> CODEC = StreamCodec.ofMember(StopS2C::write, StopS2C::new);
         private static boolean registered;
 
         public StopS2C(UUID targetUuid, DissolveFeature.StopReason reason) {
             this(targetUuid, (reason == null ? DissolveFeature.StopReason.CANCELLED : reason).id());
         }
 
-        private StopS2C(RegistryByteBuf buf) {
-            this(buf.readUuid(), buf.readVarInt());
+        private StopS2C(RegistryFriendlyByteBuf buf) {
+            this(buf.readUUID(), buf.readVarInt());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeUuid(targetUuid);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUUID(targetUuid);
             buf.writeVarInt(reasonId);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -94,22 +93,22 @@ public final class DissolvePackets {
         }
     }
 
-    public record FinishS2C(UUID targetUuid, int entityId) implements CustomPayload {
-        public static final Id<FinishS2C> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "dissolve_finish"));
-        public static final PacketCodec<RegistryByteBuf, FinishS2C> CODEC = PacketCodec.of(FinishS2C::write, FinishS2C::new);
+    public record FinishS2C(UUID targetUuid, int entityId) implements CustomPacketPayload {
+        public static final Type<FinishS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dissolve_finish"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, FinishS2C> CODEC = StreamCodec.ofMember(FinishS2C::write, FinishS2C::new);
         private static boolean registered;
 
-        private FinishS2C(RegistryByteBuf buf) {
-            this(buf.readUuid(), buf.readVarInt());
+        private FinishS2C(RegistryFriendlyByteBuf buf) {
+            this(buf.readUUID(), buf.readVarInt());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeUuid(targetUuid);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUUID(targetUuid);
             buf.writeVarInt(entityId);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -121,21 +120,21 @@ public final class DissolvePackets {
         }
     }
 
-    public record ConfigS2C(String json) implements CustomPayload {
-        public static final Id<ConfigS2C> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "dissolve_config"));
-        public static final PacketCodec<RegistryByteBuf, ConfigS2C> CODEC = PacketCodec.of(ConfigS2C::write, ConfigS2C::new);
+    public record ConfigS2C(String json) implements CustomPacketPayload {
+        public static final Type<ConfigS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "dissolve_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ConfigS2C> CODEC = StreamCodec.ofMember(ConfigS2C::write, ConfigS2C::new);
         private static boolean registered;
 
-        private ConfigS2C(RegistryByteBuf buf) {
-            this(buf.readString());
+        private ConfigS2C(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(json);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(json);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -147,13 +146,13 @@ public final class DissolvePackets {
         }
     }
 
-    public record RequestConfigC2S() implements CustomPayload {
-        public static final Id<RequestConfigC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "request_dissolve_config"));
-        public static final PacketCodec<RegistryByteBuf, RequestConfigC2S> CODEC = PacketCodec.unit(new RequestConfigC2S());
+    public record RequestConfigC2S() implements CustomPacketPayload {
+        public static final Type<RequestConfigC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "request_dissolve_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RequestConfigC2S> CODEC = StreamCodec.unit(new RequestConfigC2S());
         private static boolean registered;
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -165,21 +164,21 @@ public final class DissolvePackets {
         }
     }
 
-    public record UpdateConfigC2S(String json) implements CustomPayload {
-        public static final Id<UpdateConfigC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "update_dissolve_config"));
-        public static final PacketCodec<RegistryByteBuf, UpdateConfigC2S> CODEC = PacketCodec.of(UpdateConfigC2S::write, UpdateConfigC2S::new);
+    public record UpdateConfigC2S(String json) implements CustomPacketPayload {
+        public static final Type<UpdateConfigC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "update_dissolve_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, UpdateConfigC2S> CODEC = StreamCodec.ofMember(UpdateConfigC2S::write, UpdateConfigC2S::new);
         private static boolean registered;
 
-        private UpdateConfigC2S(RegistryByteBuf buf) {
-            this(buf.readString());
+        private UpdateConfigC2S(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(json);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(json);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 

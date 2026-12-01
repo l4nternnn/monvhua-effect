@@ -1,13 +1,12 @@
 package com.kuilunfuzhe.monvhua.features.paint;
 
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtList;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
-
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.util.Mth;
 
 public final class ModelPaintData {
     public static final String MODEL_PAINT_KEY = "model_paint_faces";
@@ -18,19 +17,19 @@ public final class ModelPaintData {
     private ModelPaintData() {
     }
 
-    public static List<ModelFace> readFaces(NbtCompound root, boolean slim) {
+    public static List<ModelFace> readFaces(CompoundTag root, boolean slim) {
         if (root == null) {
             return List.of();
         }
-        NbtList list = root.getListOrEmpty(MODEL_PAINT_KEY);
+        ListTag list = root.getListOrEmpty(MODEL_PAINT_KEY);
         List<ModelFace> faces = new ArrayList<>(list.size());
         for (int i = 0; i < list.size(); i++) {
-            NbtCompound entry = list.getCompound(i).orElse(null);
+            CompoundTag entry = list.getCompound(i).orElse(null);
             if (entry == null) {
                 continue;
             }
-            String surface = entry.getString("surface", "");
-            Direction face = Direction.byIndex(entry.getInt("face", Direction.SOUTH.getIndex()));
+            String surface = entry.getStringOr("surface", "");
+            Direction face = Direction.from3DDataValue(entry.getIntOr("face", Direction.SOUTH.get3DDataValue()));
             FaceSize size = size(surface, face, slim);
             int[] pixels = sanitizePixels(entry.getIntArray("pixels").orElse(new int[0]), size.width(), size.height());
             if (!surface.isEmpty() && hasPixels(pixels)) {
@@ -40,16 +39,16 @@ public final class ModelPaintData {
         return faces;
     }
 
-    public static boolean paint(NbtCompound root, String surface, Direction face, int x, int y, int radius, int color, boolean clearFace, boolean slim) {
+    public static boolean paint(CompoundTag root, String surface, Direction face, int x, int y, int radius, int color, boolean clearFace, boolean slim) {
         return paintLimited(root, surface, face, x, y, radius, color, clearFace, slim, Integer.MAX_VALUE).changed();
     }
 
-    public static int[] copyFacePixels(NbtCompound root, String surface, Direction face, boolean slim) {
+    public static int[] copyFacePixels(CompoundTag root, String surface, Direction face, boolean slim) {
         if (surface == null || surface.isEmpty()) {
             return new int[0];
         }
         FaceSize size = size(surface, face, slim);
-        NbtList list = root == null ? new NbtList() : root.getListOrEmpty(MODEL_PAINT_KEY);
+        ListTag list = root == null ? new ListTag() : root.getListOrEmpty(MODEL_PAINT_KEY);
         int index = findFace(list, surface, face);
         if (index < 0) {
             return new int[size.pixelCount()];
@@ -59,13 +58,13 @@ public final class ModelPaintData {
                 .orElse(new int[0]), size.width(), size.height());
     }
 
-    public static boolean setFacePixels(NbtCompound root, String surface, Direction face, int[] pixels, boolean slim) {
+    public static boolean setFacePixels(CompoundTag root, String surface, Direction face, int[] pixels, boolean slim) {
         if (root == null || surface == null || surface.isEmpty()) {
             return false;
         }
         FaceSize size = size(surface, face, slim);
         int[] sanitized = sanitizePixels(pixels == null ? new int[0] : pixels, size.width(), size.height());
-        NbtList list = root.getListOrEmpty(MODEL_PAINT_KEY);
+        ListTag list = root.getListOrEmpty(MODEL_PAINT_KEY);
         int index = findFace(list, surface, face);
         if (!hasPixels(sanitized)) {
             if (index < 0) {
@@ -75,7 +74,7 @@ public final class ModelPaintData {
             writeList(root, list);
             return true;
         }
-        NbtCompound entry = createFace(surface, face, size, sanitized);
+        CompoundTag entry = createFace(surface, face, size, sanitized);
         if (index >= 0) {
             list.set(index, entry);
         } else {
@@ -85,13 +84,13 @@ public final class ModelPaintData {
         return true;
     }
 
-    public static PaintResult paintLimited(NbtCompound root, String surface, Direction face, int x, int y,
+    public static PaintResult paintLimited(CompoundTag root, String surface, Direction face, int x, int y,
                                            int radius, int color, boolean clearFace, boolean slim, int budget) {
         if (surface == null || surface.isEmpty()) {
             return PaintResult.NONE;
         }
         FaceSize size = size(surface, face, slim);
-        NbtList list = root.getListOrEmpty(MODEL_PAINT_KEY);
+        ListTag list = root.getListOrEmpty(MODEL_PAINT_KEY);
         int index = findFace(list, surface, face);
         if (clearFace) {
             if (index < 0) {
@@ -109,7 +108,7 @@ public final class ModelPaintData {
                 ? sanitizePixels(list.getCompound(index).flatMap(entry -> entry.getIntArray("pixels")).orElse(new int[0]), size.width(), size.height())
                 : new int[size.pixelCount()];
         int normalizedColor = color;
-        radius = MathHelper.clamp(radius, PaintOverlayFeature.MIN_RADIUS, PaintOverlayFeature.MAX_MANUAL_RADIUS);
+        radius = Mth.clamp(radius, PaintOverlayFeature.MIN_RADIUS, PaintOverlayFeature.MAX_MANUAL_RADIUS);
         int radiusSquared = radius * radius;
         boolean changed = false;
         int changedPixels = 0;
@@ -146,32 +145,32 @@ public final class ModelPaintData {
         return new PaintResult(true, changedPixels);
     }
 
-    private static int findFace(NbtList list, String surface, Direction face) {
+    private static int findFace(ListTag list, String surface, Direction face) {
         for (int i = 0; i < list.size(); i++) {
-            NbtCompound entry = list.getCompound(i).orElse(null);
+            CompoundTag entry = list.getCompound(i).orElse(null);
             if (entry == null) {
                 continue;
             }
-            if (surface.equals(entry.getString("surface", "")) && entry.getInt("face", -1) == face.getIndex()) {
+            if (surface.equals(entry.getStringOr("surface", "")) && entry.getIntOr("face", -1) == face.get3DDataValue()) {
                 return i;
             }
         }
         return -1;
     }
 
-    private static NbtCompound createFace(String surface, Direction face, FaceSize size, int[] pixels) {
-        NbtCompound entry = new NbtCompound();
+    private static CompoundTag createFace(String surface, Direction face, FaceSize size, int[] pixels) {
+        CompoundTag entry = new CompoundTag();
         entry.putString("surface", surface);
-        entry.putInt("face", face.getIndex());
+        entry.putInt("face", face.get3DDataValue());
         entry.putInt("width", size.width());
         entry.putInt("height", size.height());
         entry.putIntArray("pixels", sanitizePixels(pixels, size.width(), size.height()));
         return entry;
     }
 
-    private static void writeList(NbtCompound root, NbtList list) {
+    private static void writeList(CompoundTag root, ListTag list) {
         for (int i = list.size() - 1; i >= 0; i--) {
-            NbtCompound entry = list.getCompound(i).orElse(null);
+            CompoundTag entry = list.getCompound(i).orElse(null);
             if (entry == null || !hasPixels(entry.getIntArray("pixels").orElse(new int[0]))) {
                 list.remove(i);
             }
@@ -191,9 +190,9 @@ public final class ModelPaintData {
         }
         if (source.length == FACE_PIXELS && (width != SIZE || height != SIZE)) {
             for (int y = 0; y < height; y++) {
-                int sourceY = MathHelper.clamp((int) (y * (double) SIZE / height), 0, SIZE - 1);
+                int sourceY = Mth.clamp((int) (y * (double) SIZE / height), 0, SIZE - 1);
                 for (int x = 0; x < width; x++) {
-                    int sourceX = MathHelper.clamp((int) (x * (double) SIZE / width), 0, SIZE - 1);
+                    int sourceX = Mth.clamp((int) (x * (double) SIZE / width), 0, SIZE - 1);
                     pixels[y * width + x] = source[sourceY * SIZE + sourceX];
                 }
             }

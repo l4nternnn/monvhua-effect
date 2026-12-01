@@ -1,17 +1,17 @@
 package com.kuilunfuzhe.monvhua.network.imitate;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
-public record RequestImitateConfigC2SPacket() implements CustomPayload {
-    public static final Id<RequestImitateConfigC2SPacket> ID = new Id<>(Identifier.of("monvhua", "request_imitate_config"));
-    public static final PacketCodec<RegistryByteBuf, RequestImitateConfigC2SPacket> CODEC = PacketCodec.unit(new RequestImitateConfigC2SPacket());
+public record RequestImitateConfigC2SPacket() implements CustomPacketPayload {
+    public static final Type<RequestImitateConfigC2SPacket> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "request_imitate_config"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, RequestImitateConfigC2SPacket> CODEC = StreamCodec.unit(new RequestImitateConfigC2SPacket());
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 

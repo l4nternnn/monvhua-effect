@@ -1,17 +1,16 @@
 package com.kuilunfuzhe.monvhua.features.gravity;
 
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexRendering;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.ShapeRenderer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -21,22 +20,22 @@ public final class GravityAreaBoundaryRenderer {
     }
 
     public static void render(WorldRenderContext context) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        PlayerEntity player = client.player;
-        if (client.world == null || player == null || !GravityDebugClient.isHoldingDebugStick(client)) {
+        Minecraft client = Minecraft.getInstance();
+        Player player = client.player;
+        if (client.level == null || player == null || !GravityDebugClient.isHoldingDebugStick(client)) {
             return;
         }
 
-        MatrixStack matrices = context.matrixStack();
-        Vec3d camera = context.camera().getPos();
-        VertexConsumer lineVertices = context.consumers().getBuffer(RenderLayer.getLines());
-        VertexConsumer faceVertices = context.consumers().getBuffer(RenderLayer.getDebugQuads());
-        long time = client.world.getTime();
+        PoseStack matrices = context.matrixStack();
+        Vec3 camera = context.camera().getPosition();
+        VertexConsumer lineVertices = context.consumers().getBuffer(RenderType.lines());
+        VertexConsumer faceVertices = context.consumers().getBuffer(RenderType.debugQuads());
+        long time = client.level.getGameTime();
         float pulse = 0.14F + 0.12F * (float) (Math.sin(time * 0.22D) + 1.0D);
         float linePhase = (time % 40L) / 40.0F;
         float existingLineAlpha = flashingAlpha(linePhase);
 
-        List<GravityMagic.AreaGravityView> views = GravityMagic.getClientAreaGravityViews(client.world.getRegistryKey());
+        List<GravityMagic.AreaGravityView> views = GravityMagic.getClientAreaGravityViews(client.level.dimension());
         if (!views.isEmpty()) {
             Set<BlockPos> existingBlocks = new HashSet<>();
             for (GravityMagic.AreaGravityView view : views) {
@@ -60,7 +59,7 @@ public final class GravityAreaBoundaryRenderer {
         }
     }
 
-    private static void renderBlockSet(MatrixStack matrices, VertexConsumer lineVertices, VertexConsumer faceVertices, Vec3d camera,
+    private static void renderBlockSet(PoseStack matrices, VertexConsumer lineVertices, VertexConsumer faceVertices, Vec3 camera,
                                        Set<BlockPos> blocks, Coverage coverage,
                                        float faceAlpha, float faceRed, float faceGreen, float faceBlue,
                                        float lineAlpha, float lineRed, float lineGreen, float lineBlue) {
@@ -75,10 +74,10 @@ public final class GravityAreaBoundaryRenderer {
             float maxY = minY + 1.0F;
             float maxZ = minZ + 1.0F;
             for (Direction direction : Direction.values()) {
-                if (coverage.contains(pos.offset(direction))) {
+                if (coverage.contains(pos.relative(direction))) {
                     continue;
                 }
-                VertexRendering.drawSide(matrices, faceVertices, direction, minX, minY, minZ, maxX, maxY, maxZ, faceRed, faceGreen, faceBlue, faceAlpha);
+                ShapeRenderer.renderFace(matrices, faceVertices, direction, minX, minY, minZ, maxX, maxY, maxZ, faceRed, faceGreen, faceBlue, faceAlpha);
                 if (lineAlpha > 0.0F) {
                     drawFaceOuterEdges(matrices, lineVertices, pos, direction, coverage,
                             minX, minY, minZ, maxX, maxY, maxZ, lineRed, lineGreen, lineBlue, lineAlpha);
@@ -89,7 +88,7 @@ public final class GravityAreaBoundaryRenderer {
 
     private static boolean isBoundary(BlockPos pos, Coverage coverage) {
         for (Direction direction : Direction.values()) {
-            if (!coverage.contains(pos.offset(direction))) {
+            if (!coverage.contains(pos.relative(direction))) {
                 return true;
             }
         }
@@ -108,7 +107,7 @@ public final class GravityAreaBoundaryRenderer {
         return false;
     }
 
-    private static void drawFaceOuterEdges(MatrixStack matrices, VertexConsumer vertices,
+    private static void drawFaceOuterEdges(PoseStack matrices, VertexConsumer vertices,
                                            BlockPos pos, Direction face, Coverage coverage,
                                            float minX, float minY, float minZ, float maxX, float maxY, float maxZ,
                                            float red, float green, float blue, float alpha) {
@@ -116,16 +115,16 @@ public final class GravityAreaBoundaryRenderer {
             if (side.getAxis() == face.getAxis()) {
                 continue;
             }
-            BlockPos sideNeighbor = pos.offset(side);
+            BlockPos sideNeighbor = pos.relative(side);
             if (coverage.contains(sideNeighbor)
-                    && !coverage.contains(sideNeighbor.offset(face))) {
+                    && !coverage.contains(sideNeighbor.relative(face))) {
                 continue;
             }
             drawEdge(matrices, vertices, face, side, minX, minY, minZ, maxX, maxY, maxZ, red, green, blue, alpha);
         }
     }
 
-    private static void drawEdge(MatrixStack matrices, VertexConsumer vertices, Direction face, Direction side,
+    private static void drawEdge(PoseStack matrices, VertexConsumer vertices, Direction face, Direction side,
                                  float minX, float minY, float minZ, float maxX, float maxY, float maxZ,
                                  float red, float green, float blue, float alpha) {
         float[] a = edgePoint(face, side, minX, minY, minZ, maxX, maxY, maxZ, false);
@@ -139,9 +138,9 @@ public final class GravityAreaBoundaryRenderer {
             normalY /= length;
             normalZ /= length;
         }
-        Matrix4f matrix = matrices.peek().getPositionMatrix();
-        vertices.vertex(matrix, a[0], a[1], a[2]).color(red, green, blue, alpha).normal(normalX, normalY, normalZ);
-        vertices.vertex(matrix, b[0], b[1], b[2]).color(red, green, blue, alpha).normal(normalX, normalY, normalZ);
+        Matrix4f matrix = matrices.last().pose();
+        vertices.addVertex(matrix, a[0], a[1], a[2]).setColor(red, green, blue, alpha).setNormal(normalX, normalY, normalZ);
+        vertices.addVertex(matrix, b[0], b[1], b[2]).setColor(red, green, blue, alpha).setNormal(normalX, normalY, normalZ);
     }
 
     private static float[] edgePoint(Direction face, Direction side,
@@ -160,9 +159,9 @@ public final class GravityAreaBoundaryRenderer {
             return maxAlongEdge ? max : min;
         }
         if (axis == face.getAxis()) {
-            return face.getDirection() == Direction.AxisDirection.POSITIVE ? max : min;
+            return face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? max : min;
         }
-        return side.getDirection() == Direction.AxisDirection.POSITIVE ? max : min;
+        return side.getAxisDirection() == Direction.AxisDirection.POSITIVE ? max : min;
     }
 
     private static Direction.Axis remainingAxis(Direction.Axis first, Direction.Axis second) {

@@ -9,19 +9,18 @@ import com.mojang.brigadier.context.CommandContext;
 import com.kuilunfuzhe.monvhua.features.evil_eyes.Evil_Eyes;
 import com.kuilunfuzhe.monvhua.features.evil_eyes.server.CameraWatchManager;
 import com.kuilunfuzhe.monvhua.util.RaycastHelper;
-import net.minecraft.command.CommandRegistryAccess;
-import net.minecraft.command.CommandSource;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.server.command.CommandManager;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.hit.EntityHitResult;
-import net.minecraft.util.math.Vec3d;
-
 import java.util.Collection;
 import java.util.List;
+import net.minecraft.commands.CommandBuildContext;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * /watch 命令，用于观看准星指向的实体或按名称查找实体进行观看。
@@ -31,44 +30,44 @@ public class WatchCommand {
     /**
      * 注册 /watch 命令及其子命令（angle 等）。
      */
-    public static void register(CommandDispatcher<ServerCommandSource> dispatcher,
-                                CommandRegistryAccess registryAccess,
-                                CommandManager.RegistrationEnvironment environment) {
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher,
+                                CommandBuildContext registryAccess,
+                                Commands.CommandSelection environment) {
         dispatcher.register(watchRoot("watch_观看"));
     }
 
-    private static LiteralArgumentBuilder<ServerCommandSource> watchRoot(String name) {
-        return CommandManager.literal(name)
-                .then(CommandManager.argument("target", StringArgumentType.string())
-                        .suggests((context, builder) -> CommandSource.suggestMatching(getAllEntityNames(context.getSource()), builder))
+    private static LiteralArgumentBuilder<CommandSourceStack> watchRoot(String name) {
+        return Commands.literal(name)
+                .then(Commands.argument("target", StringArgumentType.string())
+                        .suggests((context, builder) -> SharedSuggestionProvider.suggest(getAllEntityNames(context.getSource()), builder))
                         .executes(WatchCommand::executeWatchByName))
                 .executes(WatchCommand::executeWatchLooking)
                 .then(angleCommand("angle_角度"));
     }
 
-    private static LiteralArgumentBuilder<ServerCommandSource> angleCommand(String name) {
-        return CommandManager.literal(name)
-                .then(CommandManager.argument("yaw", FloatArgumentType.floatArg())
-                        .then(CommandManager.argument("pitch", FloatArgumentType.floatArg())
-                                .then(CommandManager.argument("distance", DoubleArgumentType.doubleArg(0.5, 10.0))
+    private static LiteralArgumentBuilder<CommandSourceStack> angleCommand(String name) {
+        return Commands.literal(name)
+                .then(Commands.argument("yaw", FloatArgumentType.floatArg())
+                        .then(Commands.argument("pitch", FloatArgumentType.floatArg())
+                                .then(Commands.argument("distance", DoubleArgumentType.doubleArg(0.5, 10.0))
                                         .executes(ctx -> {
-                                            ServerPlayerEntity player = ctx.getSource().getPlayer();
+                                            ServerPlayer player = ctx.getSource().getPlayer();
                                             float yaw = FloatArgumentType.getFloat(ctx, "yaw");
                                             float pitch = FloatArgumentType.getFloat(ctx, "pitch");
                                             double distance = DoubleArgumentType.getDouble(ctx, "distance");
                                             CameraWatchManager.setOffset(player, yaw, pitch, distance);
-                                            player.sendMessage(Text.literal(String.format("§a相机偏移已设置: yaw=%.1f° pitch=%.1f° distance=%.1f", yaw, pitch, distance)), false);
+                                            player.displayClientMessage(Component.literal(String.format("§a相机偏移已设置: yaw=%.1f° pitch=%.1f° distance=%.1f", yaw, pitch, distance)), false);
                                             return 1;
                                         }))
                                 .then(resetAngleCommand("reset_重置"))));
     }
 
-    private static LiteralArgumentBuilder<ServerCommandSource> resetAngleCommand(String name) {
-        return CommandManager.literal(name)
+    private static LiteralArgumentBuilder<CommandSourceStack> resetAngleCommand(String name) {
+        return Commands.literal(name)
                 .executes(ctx -> {
-                    ServerPlayerEntity player = ctx.getSource().getPlayer();
+                    ServerPlayer player = ctx.getSource().getPlayer();
                     CameraWatchManager.resetOffset(player);
-                    player.sendMessage(Text.literal("§a相机偏移已重置为默认值"), false);
+                    player.displayClientMessage(Component.literal("§a相机偏移已重置为默认值"), false);
                     return 1;
                 });
     }
@@ -77,46 +76,46 @@ public class WatchCommand {
      * 无参数执行：观看准星指向的实体。
      * 如果当前正在观看则停止，否则通过射线检测获取目标实体并开始观看。
      */
-    private static int executeWatchLooking(CommandContext<ServerCommandSource> ctx) {
-        ServerPlayerEntity viewer = ctx.getSource().getPlayer();
+    private static int executeWatchLooking(CommandContext<CommandSourceStack> ctx) {
+        ServerPlayer viewer = ctx.getSource().getPlayer();
         if (viewer == null) return 0;
 
         // 如果正在观看，则停止
         if (CameraWatchManager.isWatching(viewer)) {
             CameraWatchManager.stopWatching(viewer, viewer.getServer());
-            viewer.sendMessage(Text.literal("§a已停止观看"), false);
+            viewer.displayClientMessage(Component.literal("§a已停止观看"), false);
             return 1;
         }
 
         // 检查配置限制
         if (Evil_Eyes.configManager == null) {
-            viewer.sendMessage(Text.literal("§c配置未初始化"), false);
+            viewer.displayClientMessage(Component.literal("§c配置未初始化"), false);
             return 0;
         }
 
         // 否则尝试观看准星指向的实体
         Entity target = RaycastHelper.getTargetEntity(viewer, 50.0);
         if (target == null) {
-            viewer.sendMessage(Text.literal("§c未对准任何实体"), false);
+            viewer.displayClientMessage(Component.literal("§c未对准任何实体"), false);
             return 0;
         }
         int watchStage = Evil_Eyes.getPlayerStage(viewer, Evil_Eyes.configManager);
-        Evil_Eyes.startWatchSession(viewer, target.getUuid(), viewer.getWorld().getTime());
-        viewer.sendMessage(Text.literal("§a开始观看 " + target.getName().getString() + " (阶段" + watchStage + ")"), false);
+        Evil_Eyes.startWatchSession(viewer, target.getUUID(), viewer.level().getGameTime());
+        viewer.displayClientMessage(Component.literal("§a开始观看 " + target.getName().getString() + " (阶段" + watchStage + ")"), false);
         return 1;
     }
 
     /**
      * 按名称观看目标（玩家名或实体自定义名，不区分大小写）。
      */
-    private static int executeWatchByName(CommandContext<ServerCommandSource> ctx) {
-        ServerPlayerEntity viewer = ctx.getSource().getPlayer();
+    private static int executeWatchByName(CommandContext<CommandSourceStack> ctx) {
+        ServerPlayer viewer = ctx.getSource().getPlayer();
         if (viewer == null) return 0;
 
         String name = StringArgumentType.getString(ctx, "target");
         Entity target = findEntityByName(viewer, name);
         if (target == null) {
-            viewer.sendMessage(Text.literal("§c未找到名为 " + name + " 的实体"), false);
+            viewer.displayClientMessage(Component.literal("§c未找到名为 " + name + " 的实体"), false);
             return 0;
         }
 
@@ -127,13 +126,13 @@ public class WatchCommand {
 
         // 检查配置限制
         if (Evil_Eyes.configManager == null) {
-            viewer.sendMessage(Text.literal("§c配置未初始化"), false);
+            viewer.displayClientMessage(Component.literal("§c配置未初始化"), false);
             return 0;
         }
 
         int stage = Evil_Eyes.getPlayerStage(viewer, Evil_Eyes.configManager);
-        Evil_Eyes.startWatchSession(viewer, target.getUuid(), viewer.getWorld().getTime());
-        viewer.sendMessage(Text.literal("§a开始观看 " + target.getName().getString() + " (阶段" + stage + ")"), false);
+        Evil_Eyes.startWatchSession(viewer, target.getUUID(), viewer.level().getGameTime());
+        viewer.displayClientMessage(Component.literal("§a开始观看 " + target.getName().getString() + " (阶段" + stage + ")"), false);
         return 1;
     }
 
@@ -142,10 +141,10 @@ public class WatchCommand {
      * @param maxDistance 最大检测距离
      * @return 命中的实体，未命中则返回 null
      */
-    private static Entity getTargetEntity(ServerPlayerEntity player, double maxDistance) {
-        Vec3d start = player.getEyePos();
-        Vec3d direction = player.getRotationVec(1.0f);
-        Vec3d end = start.add(direction.multiply(maxDistance));
+    private static Entity getTargetEntity(ServerPlayer player, double maxDistance) {
+        Vec3 start = player.getEyePosition();
+        Vec3 direction = player.getViewVector(1.0f);
+        Vec3 end = start.add(direction.scale(maxDistance));
 
         // 先检测实体
         EntityHitResult entityHit = raycastEntity(player, start, end, maxDistance);
@@ -160,18 +159,18 @@ public class WatchCommand {
      * @param maxDistance 最大检测距离（平方距离用于粗略过滤）
      * @return 最近的实体命中结果，未命中则返回 null
      */
-    private static EntityHitResult raycastEntity(ServerPlayerEntity player, Vec3d start, Vec3d end, double maxDistance) {
+    private static EntityHitResult raycastEntity(ServerPlayer player, Vec3 start, Vec3 end, double maxDistance) {
         // 简单遍历附近实体（性能可接受，因为调用频率低）
         double closest = maxDistance;
         EntityHitResult closestHit = null;
-        for (Entity entity : player.getWorld().iterateEntities()) {
+        for (Entity entity : player.level().getAllEntities()) {
             if (entity == player) continue;
             if (!entity.isAlive()) continue;
             // 粗略距离过滤
-            double distToStart = entity.squaredDistanceTo(start);
+            double distToStart = entity.distanceToSqr(start);
             if (distToStart > maxDistance * maxDistance) continue;
             // 更精确的射线相交检测（使用实体的边界框）
-            var hit = entity.getBoundingBox().raycast(start, end);
+            var hit = entity.getBoundingBox().clip(start, end);
             if (hit.isPresent()) {
                 double dist = start.distanceTo(hit.get());
                 if (dist < closest) {
@@ -188,19 +187,19 @@ public class WatchCommand {
      * @param name 目标名称
      * @return 匹配的实体，未找到则返回 null
      */
-    private static Entity findEntityByName(ServerPlayerEntity player, String name) {
-        for (Entity e : player.getWorld().iterateEntities()) {
+    private static Entity findEntityByName(ServerPlayer player, String name) {
+        for (Entity e : player.level().getAllEntities()) {
             if (e.hasCustomName() && e.getCustomName().getString().equalsIgnoreCase(name)) {
                 return e;
             }
-            if (e instanceof PlayerEntity && e.getName().getString().equalsIgnoreCase(name)) {
+            if (e instanceof Player && e.getName().getString().equalsIgnoreCase(name)) {
                 return e;
             }
         }
         return null;
     }
 
-    private static Collection<String> getAllEntityNames(ServerCommandSource source) {
+    private static Collection<String> getAllEntityNames(CommandSourceStack source) {
         // 简化实现，返回空集合，不影响使用（建议功能可后续完善）
         return List.of();
     }

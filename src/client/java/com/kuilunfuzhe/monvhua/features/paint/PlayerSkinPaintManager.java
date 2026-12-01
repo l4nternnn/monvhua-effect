@@ -3,28 +3,8 @@ package com.kuilunfuzhe.monvhua.features.paint;
 import com.kuilunfuzhe.monvhua.features.carryentity.CarryAttachedRenderMath;
 import com.kuilunfuzhe.monvhua.features.carryentity.CarryPoseClientState;
 import com.kuilunfuzhe.monvhua.mixin.PlayerEntityRendererInvoker;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.model.ModelPart;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.client.render.entity.EntityRenderer;
-import net.minecraft.client.render.entity.PlayerEntityRenderer;
-import net.minecraft.client.render.entity.model.EntityModelLayer;
-import net.minecraft.client.render.entity.model.EntityModelLayers;
-import net.minecraft.client.render.entity.model.LoadedEntityModels;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.client.util.DefaultSkinHelper;
-import net.minecraft.client.util.SkinTextures;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityPose;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.vertex.PoseStack;
 import org.joml.Matrix4d;
 import org.joml.Vector3d;
 import org.joml.Vector4d;
@@ -36,14 +16,34 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.model.geom.EntityModelSet;
+import net.minecraft.client.model.geom.ModelLayerLocation;
+import net.minecraft.client.model.geom.ModelLayers;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.player.PlayerRenderer;
+import net.minecraft.client.renderer.entity.state.PlayerRenderState;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.resources.DefaultPlayerSkin;
+import net.minecraft.client.resources.PlayerSkin;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 
 public final class PlayerSkinPaintManager {
     private static final double MAX_RAYCAST_DISTANCE = 6.0D;
     private static final double TRIANGLE_EPSILON = 1.0E-7D;
     private static final Map<UUID, PlayerPaintState> PAINT_STATES = new HashMap<>();
-    private static LoadedEntityModels cachedEntityModels;
-    private static PlayerEntityModel cachedDefaultModel;
-    private static PlayerEntityModel cachedSlimModel;
+    private static EntityModelSet cachedEntityModels;
+    private static PlayerModel cachedDefaultModel;
+    private static PlayerModel cachedSlimModel;
 
     private static final SurfaceDef[] PLAYER_SURFACES = new SurfaceDef[]{
             def("head", Part.HEAD, cuboid(-4, -8, -4, 8, 8, 8)),
@@ -65,7 +65,7 @@ public final class PlayerSkinPaintManager {
     // ─── Public API ────────────────────────────────────────────────────────
 
     /** Returns the painted texture ID for a player, or null if unpainted. */
-    public static Identifier getPaintedTexture(UUID playerUuid) {
+    public static ResourceLocation getPaintedTexture(UUID playerUuid) {
         PlayerPaintState state = PAINT_STATES.get(playerUuid);
         return state != null && state.hasModifications() ? state.paintedTextureId : null;
     }
@@ -79,16 +79,16 @@ public final class PlayerSkinPaintManager {
         return state != null && state.hasModifications();
     }
 
-    public static List<Integer> tickWaterClear(MinecraftClient client) {
+    public static List<Integer> tickWaterClear(Minecraft client) {
         List<Integer> cleared = new ArrayList<>();
-        if (client == null || client.world == null || PAINT_STATES.isEmpty()) {
+        if (client == null || client.level == null || PAINT_STATES.isEmpty()) {
             return cleared;
         }
-        for (AbstractClientPlayerEntity player : client.world.getPlayers()) {
-            if (!isPlayerPainted(player.getUuid())) {
+        for (AbstractClientPlayer player : client.level.players()) {
+            if (!isPlayerPainted(player.getUUID())) {
                 continue;
             }
-            if (player.isTouchingWater() || player.isSubmergedInWater()) {
+            if (player.isInWater() || player.isUnderWater()) {
                 resetTexture(player);
                 cleared.add(player.getId());
             }
@@ -98,23 +98,23 @@ public final class PlayerSkinPaintManager {
 
     // ─── Raycasting ────────────────────────────────────────────────────────
 
-    public static PlayerPaintHit raycastPlayer(MinecraftClient client) {
-        if (client.world == null || client.player == null) return null;
-        Vec3d eye = client.player.getEyePos();
-        Vec3d end = eye.add(client.player.getRotationVec(1.0F).multiply(MAX_RAYCAST_DISTANCE));
+    public static PlayerPaintHit raycastPlayer(Minecraft client) {
+        if (client.level == null || client.player == null) return null;
+        Vec3 eye = client.player.getEyePosition();
+        Vec3 end = eye.add(client.player.getViewVector(1.0F).scale(MAX_RAYCAST_DISTANCE));
         return raycastPlayer(client, eye, end);
     }
 
-    public static PlayerPaintHit raycastPlayer(MinecraftClient client, Vec3d eye, Vec3d end) {
-        if (client.world == null || client.player == null) return null;
+    public static PlayerPaintHit raycastPlayer(Minecraft client, Vec3 eye, Vec3 end) {
+        if (client.level == null || client.player == null) return null;
         double maxDistance = Math.max(MAX_RAYCAST_DISTANCE, eye.distanceTo(end));
 
         PlayerPaintHit best = null;
         double bestDistance = maxDistance;
 
-        for (Entity entity : client.world.getEntities()) {
-            if (!(entity instanceof PlayerEntity targetPlayer) || entity == client.player) continue;
-            if (entity.getPos().squaredDistanceTo(eye) > maxDistance * maxDistance + 4.0D) continue;
+        for (Entity entity : client.level.entitiesForRendering()) {
+            if (!(entity instanceof Player targetPlayer) || entity == client.player) continue;
+            if (entity.position().distanceToSqr(eye) > maxDistance * maxDistance + 4.0D) continue;
 
             PlayerPaintHit hit = raycastSinglePlayer(client, targetPlayer, eye, end);
             if (hit != null && hit.distance() < bestDistance) {
@@ -125,10 +125,10 @@ public final class PlayerSkinPaintManager {
         return best;
     }
 
-    public static PlayerPaintHit approximateHit(PlayerEntity player, Vec3d hitPos, Vec3d eyePos) {
+    public static PlayerPaintHit approximateHit(Player player, Vec3 hitPos, Vec3 eyePos) {
         if (player == null || hitPos == null || eyePos == null) return null;
-        double localY = MathHelper.clamp((hitPos.y - player.getY()) / Math.max(0.1D, player.getScale()), 0.0D, 1.8D);
-        double yaw = Math.toRadians(-player.bodyYaw + 180.0D);
+        double localY = Mth.clamp((hitPos.y - player.getY()) / Math.max(0.1D, player.getScale()), 0.0D, 1.8D);
+        double yaw = Math.toRadians(-player.yBodyRot + 180.0D);
         double dx = hitPos.x - player.getX();
         double dz = hitPos.z - player.getZ();
         double localX = dx * Math.cos(yaw) - dz * Math.sin(yaw);
@@ -142,16 +142,16 @@ public final class PlayerSkinPaintManager {
             surface = "head";
             width = 8;
             height = 8;
-            x = MathHelper.clamp((int) Math.floor((localX + 0.25D) / 0.5D * width), 0, width - 1);
-            y = MathHelper.clamp((int) Math.floor((1.8D - localY) / 0.4D * height), 0, height - 1);
+            x = Mth.clamp((int) Math.floor((localX + 0.25D) / 0.5D * width), 0, width - 1);
+            y = Mth.clamp((int) Math.floor((1.8D - localY) / 0.4D * height), 0, height - 1);
         } else if (localY >= 0.7D) {
             surface = localY >= 1.05D ? "body_upper" : "body_lower";
             width = 8;
             height = 6;
             double segmentTop = localY >= 1.05D ? 1.4D : 1.05D;
             double segmentBottom = localY >= 1.05D ? 1.05D : 0.7D;
-            x = MathHelper.clamp((int) Math.floor((localX + 0.25D) / 0.5D * width), 0, width - 1);
-            y = MathHelper.clamp((int) Math.floor((segmentTop - localY) / Math.max(0.0001D, segmentTop - segmentBottom) * height), 0, height - 1);
+            x = Mth.clamp((int) Math.floor((localX + 0.25D) / 0.5D * width), 0, width - 1);
+            y = Mth.clamp((int) Math.floor((segmentTop - localY) / Math.max(0.0001D, segmentTop - segmentBottom) * height), 0, height - 1);
         } else {
             boolean left = localX > 0.0D;
             surface = localY >= 0.35D
@@ -162,15 +162,15 @@ public final class PlayerSkinPaintManager {
             double centerX = left ? 0.125D : -0.125D;
             double segmentTop = localY >= 0.35D ? 0.7D : 0.35D;
             double segmentBottom = localY >= 0.35D ? 0.35D : 0.0D;
-            x = MathHelper.clamp((int) Math.floor((localX - centerX + 0.125D) / 0.25D * width), 0, width - 1);
-            y = MathHelper.clamp((int) Math.floor((segmentTop - localY) / Math.max(0.0001D, segmentTop - segmentBottom) * height), 0, height - 1);
+            x = Mth.clamp((int) Math.floor((localX - centerX + 0.125D) / 0.25D * width), 0, width - 1);
+            y = Mth.clamp((int) Math.floor((segmentTop - localY) / Math.max(0.0001D, segmentTop - segmentBottom) * height), 0, height - 1);
         }
         return new PlayerPaintHit(player.getId(), surface, Direction.NORTH, x, y, eyePos.distanceTo(hitPos));
     }
 
-    private static PlayerPaintHit raycastSinglePlayer(MinecraftClient client, PlayerEntity player, Vec3d eye, Vec3d end) {
+    private static PlayerPaintHit raycastSinglePlayer(Minecraft client, Player player, Vec3 eye, Vec3 end) {
         boolean slim = isSlimPlayer(player);
-        PlayerEntityModel model = createPlayerModel(client, slim);
+        PlayerModel model = createPlayerModel(client, slim);
         if (model == null) return null;
 
         PlayerPose pose = applyPlayerPose(client, model, player);
@@ -218,7 +218,7 @@ public final class PlayerSkinPaintManager {
      * Paint a circular brush stroke on the player's skin at the given surface face pixel.
      * All painting is client-side (modifies the runtime skin texture only).
      */
-    public static boolean paintAt(PlayerEntity player, String surface, Direction face, int x, int y,
+    public static boolean paintAt(Player player, String surface, Direction face, int x, int y,
                                    int color, int radius, boolean clear) {
         if (player == null) return false;
         PlayerPaintState state = getOrCreateState(player);
@@ -269,13 +269,13 @@ public final class PlayerSkinPaintManager {
         return changed;
     }
 
-    public static int[] copyFacePixels(PlayerEntity player, String surface, Direction face) {
+    public static int[] copyFacePixels(Player player, String surface, Direction face) {
         if (player == null) {
             return new int[0];
         }
         ModelPaintData.FaceSize size = ModelPaintData.size(surface, face, isSlimPlayer(player));
         int[] pixels = new int[Math.max(1, size.width() * size.height())];
-        PlayerPaintState state = PAINT_STATES.get(player.getUuid());
+        PlayerPaintState state = PAINT_STATES.get(player.getUUID());
         if (state == null) {
             return pixels;
         }
@@ -287,7 +287,7 @@ public final class PlayerSkinPaintManager {
         return pixels;
     }
 
-    public static boolean setFacePixels(PlayerEntity player, String surface, Direction face, int[] pixels) {
+    public static boolean setFacePixels(Player player, String surface, Direction face, int[] pixels) {
         if (player == null) {
             return false;
         }
@@ -312,9 +312,9 @@ public final class PlayerSkinPaintManager {
     }
 
     /** Restore the player's original skin texture, removing all paint. */
-    public static void resetTexture(PlayerEntity player) {
+    public static void resetTexture(Player player) {
         if (player == null) return;
-        PlayerPaintState state = PAINT_STATES.remove(player.getUuid());
+        PlayerPaintState state = PAINT_STATES.remove(player.getUUID());
         if (state != null) {
             state.destroy();
         }
@@ -322,18 +322,18 @@ public final class PlayerSkinPaintManager {
 
     // ─── State management ──────────────────────────────────────────────────
 
-    private static PlayerPaintState getOrCreateState(PlayerEntity player) {
-        return PAINT_STATES.computeIfAbsent(player.getUuid(), uuid -> new PlayerPaintState(player));
+    private static PlayerPaintState getOrCreateState(Player player) {
+        return PAINT_STATES.computeIfAbsent(player.getUUID(), uuid -> new PlayerPaintState(player));
     }
 
-    private static boolean isSlimPlayer(PlayerEntity player) {
-        if (!(player instanceof AbstractClientPlayerEntity clientPlayer)) return false;
-        SkinTextures textures = clientPlayer.getSkinTextures();
-        return textures != null && textures.model() == SkinTextures.Model.SLIM;
+    private static boolean isSlimPlayer(Player player) {
+        if (!(player instanceof AbstractClientPlayer clientPlayer)) return false;
+        PlayerSkin textures = clientPlayer.getSkin();
+        return textures != null && textures.model() == PlayerSkin.Model.SLIM;
     }
 
-    private static PlayerEntityModel createPlayerModel(MinecraftClient client, boolean slim) {
-        LoadedEntityModels loadedModels = client.getLoadedEntityModels();
+    private static PlayerModel createPlayerModel(Minecraft client, boolean slim) {
+        EntityModelSet loadedModels = client.getEntityModels();
         if (loadedModels == null) return null;
         if (loadedModels != cachedEntityModels) {
             cachedEntityModels = loadedModels;
@@ -342,8 +342,8 @@ public final class PlayerSkinPaintManager {
         }
         if (slim && cachedSlimModel != null) return cachedSlimModel;
         if (!slim && cachedDefaultModel != null) return cachedDefaultModel;
-        EntityModelLayer layer = slim ? EntityModelLayers.PLAYER_SLIM : EntityModelLayers.PLAYER;
-        PlayerEntityModel model = new PlayerEntityModel(loadedModels.getModelPart(layer), slim);
+        ModelLayerLocation layer = slim ? ModelLayers.PLAYER_SLIM : ModelLayers.PLAYER;
+        PlayerModel model = new PlayerModel(loadedModels.bakeLayer(layer), slim);
         if (slim) {
             cachedSlimModel = model;
         } else {
@@ -352,44 +352,44 @@ public final class PlayerSkinPaintManager {
         return model;
     }
 
-    private static PlayerPose applyPlayerPose(MinecraftClient client, PlayerEntityModel model, PlayerEntity player) {
-        for (ModelPart part : model.getRootPart().traverse()) {
-            part.resetTransform();
+    private static PlayerPose applyPlayerPose(Minecraft client, PlayerModel model, Player player) {
+        for (ModelPart part : model.root().getAllParts()) {
+            part.resetPose();
             part.visible = true;
-            part.hidden = false;
+            part.skipDraw = false;
         }
-        if (player instanceof AbstractClientPlayerEntity clientPlayer) {
+        if (player instanceof AbstractClientPlayer clientPlayer) {
             try {
                 EntityRenderer<?, ?> renderer = client.getEntityRenderDispatcher().getRenderer(clientPlayer);
-                if (renderer instanceof PlayerEntityRenderer playerRenderer) {
-                    PlayerEntityRenderState state = playerRenderer.createRenderState();
-                    float tickProgress = client.getRenderTickCounter().getTickProgress(true);
-                    playerRenderer.updateRenderState(clientPlayer, state, tickProgress);
-                    model.setAngles(state);
+                if (renderer instanceof PlayerRenderer playerRenderer) {
+                    PlayerRenderState state = playerRenderer.createRenderState();
+                    float tickProgress = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+                    playerRenderer.extractRenderState(clientPlayer, state, tickProgress);
+                    model.setupAnim(state);
                     return new PlayerPose(playerRenderer, state);
                 }
             } catch (Exception ignored) {
             }
         }
-        float bodyYaw = player.bodyYaw;
-        float headYaw = player.headYaw;
-        float pitch = player.getPitch();
-        float limbProgress = player.limbAnimator.getAnimationProgress();
-        float limbSpeed = player.limbAnimator.getSpeed();
+        float bodyYaw = player.yBodyRot;
+        float headYaw = player.yHeadRot;
+        float pitch = player.getXRot();
+        float limbProgress = player.walkAnimation.position();
+        float limbSpeed = player.walkAnimation.speed();
         float headYawDiff = headYaw - bodyYaw;
 
         float radPerDeg = 0.017453292F;
-        model.head.yaw = headYawDiff * radPerDeg;
-        model.head.pitch = pitch * radPerDeg;
+        model.head.yRot = headYawDiff * radPerDeg;
+        model.head.xRot = pitch * radPerDeg;
 
         if (limbSpeed > 0.01F) {
             float swing = limbProgress;
             float speed = Math.min(limbSpeed, 1.0F);
             float armSwing = (float) (Math.sin(swing * Math.PI * 2.0F) * speed * 0.5F);
-            model.leftArm.pitch = armSwing;
-            model.rightArm.pitch = -armSwing;
-            model.leftLeg.pitch = -armSwing;
-            model.rightLeg.pitch = armSwing;
+            model.leftArm.xRot = armSwing;
+            model.rightArm.xRot = -armSwing;
+            model.leftLeg.xRot = -armSwing;
+            model.rightLeg.xRot = armSwing;
         }
         return null;
     }
@@ -397,23 +397,23 @@ public final class PlayerSkinPaintManager {
     // ─── Matrix transforms ─────────────────────────────────────────────────
 
     private static Matrix4d playerModelToWorldMatrix(PlayerPose pose) {
-        PlayerEntityRenderer renderer = pose.renderer();
-        PlayerEntityRenderState state = pose.state();
-        MatrixStack matrices = new MatrixStack();
+        PlayerRenderer renderer = pose.renderer();
+        PlayerRenderState state = pose.state();
+        PoseStack matrices = new PoseStack();
 
-        Vec3d offset = renderer.getPositionOffset(state);
+        Vec3 offset = renderer.getRenderOffset(state);
         matrices.translate(state.x + offset.x, state.y + offset.y, state.z + offset.z);
-        if (state.isInPose(EntityPose.SLEEPING) && state.sleepingDirection != null) {
-            float eyeOffset = state.standingEyeHeight - 0.1F;
+        if (state.hasPose(Pose.SLEEPING) && state.bedOrientation != null) {
+            float eyeOffset = state.eyeHeight - 0.1F;
             matrices.translate(
-                    -state.sleepingDirection.getOffsetX() * eyeOffset,
+                    -state.bedOrientation.getStepX() * eyeOffset,
                     0.0F,
-                    -state.sleepingDirection.getOffsetZ() * eyeOffset);
+                    -state.bedOrientation.getStepZ() * eyeOffset);
         }
 
-        float baseScale = state.baseScale == 0.0F ? 1.0F : state.baseScale;
+        float baseScale = state.scale == 0.0F ? 1.0F : state.scale;
         matrices.scale(baseScale, baseScale, baseScale);
-        ((PlayerEntityRendererInvoker) renderer).monvhua$setupTransforms(state, matrices, state.bodyYaw, baseScale);
+        ((PlayerEntityRendererInvoker) renderer).monvhua$setupTransforms(state, matrices, state.bodyRot, baseScale);
         matrices.scale(-1.0F, -1.0F, 1.0F);
         ((PlayerEntityRendererInvoker) renderer).monvhua$scale(state, matrices);
         matrices.translate(0.0F, -1.501F, 0.0F);
@@ -422,35 +422,35 @@ public final class PlayerSkinPaintManager {
                     matrices, baseScale, CarryPoseClientState.isDragCarried(state.id));
         }
 
-        return new Matrix4d(matrices.peek().getPositionMatrix());
+        return new Matrix4d(matrices.last().pose());
     }
 
-    private static Matrix4d playerToWorldMatrix(PlayerEntity player, double scale) {
+    private static Matrix4d playerToWorldMatrix(Player player, double scale) {
         Matrix4d matrix = new Matrix4d().identity();
         matrix.translate(player.getX(), player.getY(), player.getZ());
-        matrix.rotateY((float) Math.toRadians(-player.bodyYaw + 180.0D));
+        matrix.rotateY((float) Math.toRadians(-player.yBodyRot + 180.0D));
         matrix.scale(-scale, -scale, scale);
         return matrix;
     }
 
-    private static Matrix4d surfaceMatrix(Matrix4d rootMatrix, PlayerEntityModel model, SurfaceDef surface) {
+    private static Matrix4d surfaceMatrix(Matrix4d rootMatrix, PlayerModel model, SurfaceDef surface) {
         ModelPart modelPart = modelPart(model, surface.part());
         if (modelPart == null) return null;
         Matrix4d matrix = new Matrix4d(rootMatrix);
-        applyModelPart(matrix, model.getRootPart());
+        applyModelPart(matrix, model.root());
         applyModelPart(matrix, modelPart);
         return matrix;
     }
 
     private static void applyModelPart(Matrix4d matrix, ModelPart part) {
-        matrix.translate(part.originX / 16.0D, part.originY / 16.0D, part.originZ / 16.0D)
-                .rotateZ(part.roll)
-                .rotateY(part.yaw)
-                .rotateX(part.pitch)
+        matrix.translate(part.x / 16.0D, part.y / 16.0D, part.z / 16.0D)
+                .rotateZ(part.zRot)
+                .rotateY(part.yRot)
+                .rotateX(part.xRot)
                 .scale(part.xScale, part.yScale, part.zScale);
     }
 
-    private static ModelPart modelPart(PlayerEntityModel model, Part part) {
+    private static ModelPart modelPart(PlayerModel model, Part part) {
         return switch (part) {
             case HEAD -> model.head;
             case BODY -> model.body;
@@ -461,7 +461,7 @@ public final class PlayerSkinPaintManager {
         };
     }
 
-    private static Vector3d transformPosition(Matrix4d matrix, Vec3d pos) {
+    private static Vector3d transformPosition(Matrix4d matrix, Vec3 pos) {
         return transformPosition(matrix, new Vector3d(pos.x, pos.y, pos.z));
     }
 
@@ -470,7 +470,7 @@ public final class PlayerSkinPaintManager {
         return new Vector3d(result.x, result.y, result.z);
     }
 
-    private static double squaredDistance(Vec3d a, Vector3d b) {
+    private static double squaredDistance(Vec3 a, Vector3d b) {
         double dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
         return dx * dx + dy * dy + dz * dz;
     }
@@ -511,7 +511,7 @@ public final class PlayerSkinPaintManager {
 
         double t = edge2.dot(qvec) * invDet;
         if (t < -TRIANGLE_EPSILON || t > 1.0D + TRIANGLE_EPSILON) return null;
-        double clampedT = MathHelper.clamp(t, 0.0D, 1.0D);
+        double clampedT = Mth.clamp(t, 0.0D, 1.0D);
         return new BoxHit(clampedT, new Vector3d(start).fma(clampedT, dir), face);
     }
 
@@ -574,16 +574,16 @@ public final class PlayerSkinPaintManager {
             default -> { u = 0.5D; v = 0.5D; }
         }
         return new int[]{
-                MathHelper.clamp((int) (u * width), 0, width - 1),
-                MathHelper.clamp((int) (v * height), 0, height - 1)
+                Mth.clamp((int) (u * width), 0, width - 1),
+                Mth.clamp((int) (v * height), 0, height - 1)
         };
     }
 
     // ─── Texture upload ────────────────────────────────────────────────────
 
-    private static void uploadPaintedTexture(PlayerPaintState state, PlayerEntity player) {
+    private static void uploadPaintedTexture(PlayerPaintState state, Player player) {
         if (state.paintedTexture == null) return;
-        NativeImage image = state.paintedTexture.getImage();
+        NativeImage image = state.paintedTexture.getPixels();
         if (image == null) return;
         int w = state.imageWidth;
         int h = state.imageHeight;
@@ -603,7 +603,7 @@ public final class PlayerSkinPaintManager {
 
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
-                image.setColorArgb(x, y, targetArgb[y * w + x]);
+                image.setPixel(x, y, targetArgb[y * w + x]);
             }
         }
         state.paintedTexture.upload();
@@ -653,7 +653,7 @@ public final class PlayerSkinPaintManager {
     private record BoxHit(double t, Vector3d point, Direction face) {
     }
 
-    private record PlayerPose(PlayerEntityRenderer renderer, PlayerEntityRenderState state) {
+    private record PlayerPose(PlayerRenderer renderer, PlayerRenderState state) {
     }
 
     private record PaintKey(String surface, Direction face) {
@@ -678,26 +678,26 @@ public final class PlayerSkinPaintManager {
     // ─── PlayerPaintState ──────────────────────────────────────────────────
 
     private static class PlayerPaintState {
-        private final Identifier originalTextureId;
+        private final ResourceLocation originalTextureId;
         private final int[] originalPixels;
         private final int imageWidth;
         private final int imageHeight;
         private final Map<PaintKey, PaintFaceData> paintFaces = new HashMap<>();
-        private NativeImageBackedTexture paintedTexture;
-        private Identifier paintedTextureId;
+        private DynamicTexture paintedTexture;
+        private ResourceLocation paintedTextureId;
         private boolean modified;
 
-        PlayerPaintState(PlayerEntity player) {
-            SkinTextures textures = player instanceof AbstractClientPlayerEntity cp
-                    ? cp.getSkinTextures() : null;
+        PlayerPaintState(Player player) {
+            PlayerSkin textures = player instanceof AbstractClientPlayer cp
+                    ? cp.getSkin() : null;
             this.originalTextureId = textures != null ? textures.texture() : null;
 
             NativeImage sourceImage = loadSkinImage(originalTextureId);
             if (sourceImage == null) {
-                sourceImage = loadSkinImage(DefaultSkinHelper.getSkinTextures(player.getUuid()).texture());
+                sourceImage = loadSkinImage(DefaultPlayerSkin.get(player.getUUID()).texture());
             }
             if (sourceImage == null) {
-                sourceImage = loadSkinImage(DefaultSkinHelper.getSteve().texture());
+                sourceImage = loadSkinImage(DefaultPlayerSkin.getDefaultSkin().texture());
             }
             if (sourceImage != null) {
                 int w = sourceImage.getWidth();
@@ -707,20 +707,20 @@ public final class PlayerSkinPaintManager {
                 this.originalPixels = new int[w * h];
                 for (int y = 0; y < h; y++) {
                     for (int x = 0; x < w; x++) {
-                        this.originalPixels[y * w + x] = sourceImage.getColorArgb(x, y);
+                        this.originalPixels[y * w + x] = sourceImage.getPixel(x, y);
                     }
                 }
                 NativeImage copyImage = new NativeImage(w, h, false);
                 for (int y = 0; y < h; y++) {
                     for (int x = 0; x < w; x++) {
-                        copyImage.setColorArgb(x, y, this.originalPixels[y * w + x]);
+                        copyImage.setPixel(x, y, this.originalPixels[y * w + x]);
                     }
                 }
-                this.paintedTextureId = Identifier.of("monvhua", "dynamic/player_paint/"
-                        + Integer.toUnsignedString(Objects.hash(player.getUuid().toString()), 16));
-                this.paintedTexture = new NativeImageBackedTexture(
+                this.paintedTextureId = ResourceLocation.fromNamespaceAndPath("monvhua", "dynamic/player_paint/"
+                        + Integer.toUnsignedString(Objects.hash(player.getUUID().toString()), 16));
+                this.paintedTexture = new DynamicTexture(
                         () -> "monvhua painted player skin " + player.getName().getString(), copyImage);
-                MinecraftClient.getInstance().getTextureManager().registerTexture(paintedTextureId, paintedTexture);
+                Minecraft.getInstance().getTextureManager().register(paintedTextureId, paintedTexture);
                 this.modified = false;
             } else {
                 this.imageWidth = 0;
@@ -744,18 +744,18 @@ public final class PlayerSkinPaintManager {
 
         void destroy() {
             if (paintedTexture != null && paintedTextureId != null) {
-                MinecraftClient.getInstance().getTextureManager().destroyTexture(paintedTextureId);
+                Minecraft.getInstance().getTextureManager().release(paintedTextureId);
                 paintedTexture = null;
                 paintedTextureId = null;
             }
         }
 
-        private static NativeImage loadSkinImage(Identifier textureId) {
+        private static NativeImage loadSkinImage(ResourceLocation textureId) {
             if (textureId == null) return null;
             try {
-                var texture = MinecraftClient.getInstance().getTextureManager().getTexture(textureId);
-                if (texture instanceof NativeImageBackedTexture nativeTexture) {
-                    NativeImage image = nativeTexture.getImage();
+                var texture = Minecraft.getInstance().getTextureManager().getTexture(textureId);
+                if (texture instanceof DynamicTexture nativeTexture) {
+                    NativeImage image = nativeTexture.getPixels();
                     if (image != null) {
                         NativeImage copy = new NativeImage(image.getWidth(), image.getHeight(), false);
                         copy.copyFrom(image);
@@ -765,10 +765,10 @@ public final class PlayerSkinPaintManager {
             } catch (Exception ignored) {
             }
             try {
-                var resource = MinecraftClient.getInstance().getResourceManager()
+                var resource = Minecraft.getInstance().getResourceManager()
                         .getResource(textureId);
                 if (resource.isPresent()) {
-                    return NativeImage.read(resource.get().getInputStream());
+                    return NativeImage.read(resource.get().open());
                 }
             } catch (Exception ignored) {
             }

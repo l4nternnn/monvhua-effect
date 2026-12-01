@@ -4,16 +4,14 @@ import com.kuilunfuzhe.monvhua.event.tag_pitch;
 import com.kuilunfuzhe.monvhua.features.evil_eyes.server.CameraWatchManager;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.*;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.NbtComponent;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.ActionResult;
-import net.minecraft.world.World;
-
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.level.Level;
 import java.util.UUID;
 
 /**
@@ -42,65 +40,65 @@ public class ViewingModeBlocker {
 
 		// 阻止实体攻击
 		AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
-			if (player instanceof ServerPlayerEntity serverPlayer) {
-				if (serverPlayer.isSneaking() && serverPlayer.getOffHandStack().getItem() == Evil_Eyes.CLAIRVOYANCE_ITEM && !serverPlayer.getMainHandStack().isEmpty()) {
-					ItemStack mainHand = serverPlayer.getMainHandStack();
-					NbtComponent existing = mainHand.get(DataComponentTypes.CUSTOM_DATA);
-					NbtCompound nbt = existing != null ? existing.copyNbt() : new NbtCompound();
+			if (player instanceof ServerPlayer serverPlayer) {
+				if (serverPlayer.isShiftKeyDown() && serverPlayer.getOffhandItem().getItem() == Evil_Eyes.CLAIRVOYANCE_ITEM && !serverPlayer.getMainHandItem().isEmpty()) {
+					ItemStack mainHand = serverPlayer.getMainHandItem();
+					CustomData existing = mainHand.get(DataComponents.CUSTOM_DATA);
+					CompoundTag nbt = existing != null ? existing.copyTag() : new CompoundTag();
 					if (!nbt.contains(Evil_Eyes.SIGNED_EVIL_KEY)) {
-						nbt.putString(Evil_Eyes.SIGNED_EVIL_KEY, serverPlayer.getUuid().toString());
+						nbt.putString(Evil_Eyes.SIGNED_EVIL_KEY, serverPlayer.getUUID().toString());
 						nbt.putString(Evil_Eyes.SIGNED_EVIL_ID_KEY, UUID.randomUUID().toString());
-						mainHand.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(nbt));
-						serverPlayer.sendMessage(Text.literal("§8这个物品似乎哪里怪怪的"), true);
+						mainHand.set(DataComponents.CUSTOM_DATA, CustomData.of(nbt));
+						serverPlayer.displayClientMessage(Component.literal("§8这个物品似乎哪里怪怪的"), true);
 					} else {
-						serverPlayer.sendMessage(Text.literal("§c该物品已被标记"), true);
+						serverPlayer.displayClientMessage(Component.literal("§c该物品已被标记"), true);
 					}
-					return ActionResult.SUCCESS;
+					return InteractionResult.SUCCESS;
 				}
 				if (isViewing(serverPlayer)) {
-					serverPlayer.sendMessage(Text.literal("§c观看模式下无法攻击"), true);
-					return ActionResult.FAIL;
+					serverPlayer.displayClientMessage(Component.literal("§c观看模式下无法攻击"), true);
+					return InteractionResult.FAIL;
 				}
 			}
-			return ActionResult.PASS;
+			return InteractionResult.PASS;
 		});
 
 		// 阻止破坏方块（左键）
 		AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> {
-			if (player instanceof ServerPlayerEntity serverPlayer) {
-				if (serverPlayer.isSneaking() && serverPlayer.getOffHandStack().getItem() == Evil_Eyes.CLAIRVOYANCE_ITEM && !serverPlayer.getMainHandStack().isEmpty()) {
-					ItemStack mainHand = serverPlayer.getMainHandStack();
-					NbtComponent existing = mainHand.get(DataComponentTypes.CUSTOM_DATA);
-					NbtCompound nbt = existing != null ? existing.copyNbt() : new NbtCompound();
+			if (player instanceof ServerPlayer serverPlayer) {
+				if (serverPlayer.isShiftKeyDown() && serverPlayer.getOffhandItem().getItem() == Evil_Eyes.CLAIRVOYANCE_ITEM && !serverPlayer.getMainHandItem().isEmpty()) {
+					ItemStack mainHand = serverPlayer.getMainHandItem();
+					CustomData existing = mainHand.get(DataComponents.CUSTOM_DATA);
+					CompoundTag nbt = existing != null ? existing.copyTag() : new CompoundTag();
 					if (!nbt.contains(Evil_Eyes.SIGNED_EVIL_KEY)) {
-						nbt.putString(Evil_Eyes.SIGNED_EVIL_KEY, serverPlayer.getUuid().toString());
+						nbt.putString(Evil_Eyes.SIGNED_EVIL_KEY, serverPlayer.getUUID().toString());
 						nbt.putString(Evil_Eyes.SIGNED_EVIL_ID_KEY, UUID.randomUUID().toString());
-						mainHand.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(nbt));
-						serverPlayer.sendMessage(Text.literal("§a物品已标记§c洞察印记§a"), true);
+						mainHand.set(DataComponents.CUSTOM_DATA, CustomData.of(nbt));
+						serverPlayer.displayClientMessage(Component.literal("§a物品已标记§c洞察印记§a"), true);
 					} else {
-						serverPlayer.sendMessage(Text.literal("§c该物品已被标记"), true);
+						serverPlayer.displayClientMessage(Component.literal("§c该物品已被标记"), true);
 					}
-					return ActionResult.SUCCESS;
+					return InteractionResult.SUCCESS;
 				}
 				if (isViewing(serverPlayer)) {
-					serverPlayer.sendMessage(Text.literal("§c观看模式下无法破坏方块"), true);
-					return ActionResult.FAIL;
+					serverPlayer.displayClientMessage(Component.literal("§c观看模式下无法破坏方块"), true);
+					return InteractionResult.FAIL;
 				}
 			}
-			return ActionResult.PASS;
+			return InteractionResult.PASS;
 		});
 
 
 		// Scan player inventories for signed_evil items and auto-mark holders
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
-			long now = server.getWorld(World.OVERWORLD).getTime();
-			for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-				for (int i = 0; i < player.getInventory().size(); i++) {
-					ItemStack stack = player.getInventory().getStack(i);
+			long now = server.getLevel(Level.OVERWORLD).getGameTime();
+			for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+				for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+					ItemStack stack = player.getInventory().getItem(i);
 					if (stack.isEmpty()) continue;
-					NbtComponent customData = stack.get(DataComponentTypes.CUSTOM_DATA);
+					CustomData customData = stack.get(DataComponents.CUSTOM_DATA);
 					if (customData == null) continue;
-					NbtCompound nbt = customData.copyNbt();
+					CompoundTag nbt = customData.copyTag();
 					if (!nbt.contains(Evil_Eyes.SIGNED_EVIL_KEY)) continue;
 					String uuidStr = nbt.getString(Evil_Eyes.SIGNED_EVIL_KEY).orElse(null);
 					if (uuidStr == null) continue;
@@ -111,28 +109,28 @@ public class ViewingModeBlocker {
 						continue;
 					}
 					Evil_Eyes.ensureSignedItemId(stack);
-					if (markerUuid.equals(player.getUuid())) continue;
+					if (markerUuid.equals(player.getUUID())) continue;
 					if (!Evil_Eyes.canMarkTarget(player)) continue;
-					if (Evil_Eyes.isUnmarkCoolingDownFor(markerUuid, player.getUuid(), now)) continue;
-					String pairKey = markerUuid.toString() + ":" + player.getUuid().toString();
+					if (Evil_Eyes.isUnmarkCoolingDownFor(markerUuid, player.getUUID(), now)) continue;
+					String pairKey = markerUuid.toString() + ":" + player.getUUID().toString();
 					boolean firstTime = SIGNED_EVIL_NOTIFIED.add(pairKey);
-					if (!Evil_Eyes.hasActiveMark(markerUuid, player.getUuid())) {
-						Evil_Eyes.addMark(markerUuid, player.getUuid(), now + 36000);
-						ServerPlayerEntity markerPlayer = server.getPlayerManager().getPlayer(markerUuid);
+					if (!Evil_Eyes.hasActiveMark(markerUuid, player.getUUID())) {
+						Evil_Eyes.addMark(markerUuid, player.getUUID(), now + 36000);
+						ServerPlayer markerPlayer = server.getPlayerList().getPlayer(markerUuid);
 						if (markerPlayer != null) {
 							Evil_Eyes.syncMarkedListToClient(markerPlayer);
 						}
 						if (firstTime) {
-							Text markerChatMessage = Text.literal("\u00A7c[\u6D1E\u5BDF\u5370\u8BB0] " + tag_pitch.entityDisplayName(player) + " \u643A\u5E26\u4E86\u4F60\u7684\u6807\u8BB0\u7269\u54C1");
-							Text holderChatMessage = Text.literal("\u00A7c\u8FD9\u4E2A\u7269\u54C1\u611F\u89C9\u54EA\u91CC\u602A\u602A\u7684");
+							Component markerChatMessage = Component.literal("\u00A7c[\u6D1E\u5BDF\u5370\u8BB0] " + tag_pitch.entityDisplayName(player) + " \u643A\u5E26\u4E86\u4F60\u7684\u6807\u8BB0\u7269\u54C1");
+							Component holderChatMessage = Component.literal("\u00A7c\u8FD9\u4E2A\u7269\u54C1\u611F\u89C9\u54EA\u91CC\u602A\u602A\u7684");
 							if (markerPlayer != null) {
-								markerPlayer.sendMessage(markerChatMessage, false);
+								markerPlayer.displayClientMessage(markerChatMessage, false);
 							}
-							player.sendMessage(holderChatMessage, false);
+							player.displayClientMessage(holderChatMessage, false);
 							if (markerPlayer != null) {
-								markerPlayer.sendMessage(Text.literal("§c[洞察印记] " + tag_pitch.entityDisplayName(player) + " 携带了你的标记物品"), true);
+								markerPlayer.displayClientMessage(Component.literal("§c[洞察印记] " + tag_pitch.entityDisplayName(player) + " 携带了你的标记物品"), true);
 							}
-							player.sendMessage(Text.literal("§c这个物品感觉哪里怪怪的"), true);
+							player.displayClientMessage(Component.literal("§c这个物品感觉哪里怪怪的"), true);
 						}
 					}
 					break;
@@ -142,29 +140,29 @@ public class ViewingModeBlocker {
 
 		// 阻止使用方块（右键）
 		UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
-			if (player instanceof ServerPlayerEntity serverPlayer && isViewing(serverPlayer)) {
-				serverPlayer.sendMessage(Text.literal("§c观看模式下无法使用方块"), true);
-				return ActionResult.FAIL;
+			if (player instanceof ServerPlayer serverPlayer && isViewing(serverPlayer)) {
+				serverPlayer.displayClientMessage(Component.literal("§c观看模式下无法使用方块"), true);
+				return InteractionResult.FAIL;
 			}
-			return ActionResult.PASS;
+			return InteractionResult.PASS;
 		});
 
 		// 阻止实体交互（右键实体）
 		UseEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
-			if (player instanceof ServerPlayerEntity serverPlayer && isViewing(serverPlayer)) {
-				serverPlayer.sendMessage(Text.literal("§c观看模式下无法与实体交互"), true);
-				return ActionResult.FAIL;
+			if (player instanceof ServerPlayer serverPlayer && isViewing(serverPlayer)) {
+				serverPlayer.displayClientMessage(Component.literal("§c观看模式下无法与实体交互"), true);
+				return InteractionResult.FAIL;
 			}
-			return ActionResult.PASS;
+			return InteractionResult.PASS;
 		});
 
 		// 阻止使用物品（右键空气）
 		UseItemCallback.EVENT.register((player, world, hand) -> {
-			if (player instanceof ServerPlayerEntity serverPlayer && isViewing(serverPlayer)) {
-				serverPlayer.sendMessage(Text.literal("§c观看模式下无法使用物品"), true);
-				return ActionResult.FAIL;
+			if (player instanceof ServerPlayer serverPlayer && isViewing(serverPlayer)) {
+				serverPlayer.displayClientMessage(Component.literal("§c观看模式下无法使用物品"), true);
+				return InteractionResult.FAIL;
 			}
-			return ActionResult.PASS;
+			return InteractionResult.PASS;
 		});
 	}
 
@@ -174,7 +172,7 @@ public class ViewingModeBlocker {
 	 * @param player 目标玩家
 	 * @return 是否正在观看某个实体
 	 */
-	public static boolean isViewing(ServerPlayerEntity player) {
+	public static boolean isViewing(ServerPlayer player) {
 		if (Evil_Eyes.isWatching(player)) return true;
 		if (CameraWatchManager.isWatching(player)) return true;
 		return false;

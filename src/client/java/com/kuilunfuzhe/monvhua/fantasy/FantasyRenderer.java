@@ -1,11 +1,10 @@
 package com.kuilunfuzhe.monvhua.fantasy;
 
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.render.RenderTickCounter;
-
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -31,7 +30,7 @@ public class FantasyRenderer {
     }
 
     public static void showText(String text, int durationTicks, boolean isBurst, boolean isGlitch, String colorCode) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client.player == null) return;
 
         int actualDuration = durationTicks;
@@ -39,8 +38,8 @@ public class FantasyRenderer {
             actualDuration = DURATION_MIN + RANDOM.nextInt(DURATION_MAX - DURATION_MIN);
         }
 
-        int screenWidth = client.getWindow().getScaledWidth();
-        int screenHeight = client.getWindow().getScaledHeight();
+        int screenWidth = client.getWindow().getGuiScaledWidth();
+        int screenHeight = client.getWindow().getGuiScaledHeight();
 
         int x = 0, y = 0;
         if (isBurst) {
@@ -76,8 +75,8 @@ public class FantasyRenderer {
         ));
     }
 
-    private static void render(DrawContext context, RenderTickCounter tickCounter) {
-        MinecraftClient client = MinecraftClient.getInstance();
+    private static void render(GuiGraphics context, DeltaTracker tickCounter) {
+        Minecraft client = Minecraft.getInstance();
         if (client.player == null) return;
 
         // 移除过期文字
@@ -101,8 +100,8 @@ public class FantasyRenderer {
         }
     }
 
-    private static void renderText(DrawContext context, ActiveText active) {
-        MinecraftClient client = MinecraftClient.getInstance();
+    private static void renderText(GuiGraphics context, ActiveText active) {
+        Minecraft client = Minecraft.getInstance();
 
         float fadeIn = Math.min(1.0f, active.age / (float)FADE_IN_TICKS);
         float fadeOut = Math.min(1.0f, (active.durationTicks - active.age) / (float)FADE_OUT_TICKS);
@@ -113,19 +112,19 @@ public class FantasyRenderer {
         int shakeX = active.x + (RANDOM.nextInt(SHAKE_AMOUNT * 2 + 1) - SHAKE_AMOUNT);
         int shakeY = active.y + (RANDOM.nextInt(SHAKE_AMOUNT * 2 + 1) - SHAKE_AMOUNT);
 
-        TextRenderer renderer = client.textRenderer;
+        Font renderer = client.font;
 
         // 计算文字宽度并居中
-        int textWidth = renderer.getWidth(displayText);
+        int textWidth = renderer.width(displayText);
         int centeredX = (int)(-textWidth / 2.0f);
 
-        var matrices = context.getMatrices();
+        var matrices = context.pose();
         matrices.pushMatrix();
         matrices.translate((float) shakeX, (float) shakeY);
         matrices.scale(active.scale, active.scale);
 
         int color = (int) (alpha * 255) << 24 | 0xFFFFFF;
-        context.drawText(renderer, displayText, centeredX, 0, color, true);
+        context.drawString(renderer, displayText, centeredX, 0, color, true);
 
         matrices.popMatrix();
     }

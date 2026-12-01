@@ -1,10 +1,9 @@
 package com.kuilunfuzhe.monvhua.features.gravity;
 
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
-
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.phys.Vec3;
 
 public record GravityAreaSpec(Shape shape, Half half, int sizeX, int sizeY, int sizeZ) {
     public static final int MIN_SIZE = 1;
@@ -33,8 +32,8 @@ public record GravityAreaSpec(Shape shape, Half half, int sizeX, int sizeY, int 
         return Math.max(sizeX, Math.max(sizeY, sizeZ));
     }
 
-    public boolean contains(BlockPos center, Vec3d pos) {
-        Vec3d origin = center.toCenterPos();
+    public boolean contains(BlockPos center, Vec3 pos) {
+        Vec3 origin = center.getCenter();
         double dx = pos.x - origin.x;
         double dy = pos.y - origin.y;
         double dz = pos.z - origin.z;
@@ -51,7 +50,7 @@ public record GravityAreaSpec(Shape shape, Half half, int sizeX, int sizeY, int 
     }
 
     public boolean containsBlock(BlockPos center, BlockPos pos) {
-        return contains(center, pos.toCenterPos());
+        return contains(center, pos.getCenter());
     }
 
     public Bounds bounds(BlockPos center) {

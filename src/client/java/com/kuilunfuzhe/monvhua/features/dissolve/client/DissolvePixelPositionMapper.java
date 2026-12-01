@@ -1,7 +1,7 @@
 package com.kuilunfuzhe.monvhua.features.dissolve.client;
 
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.Vec3;
 
 final class DissolvePixelPositionMapper {
     private static final double SURFACE_OFFSET = 0.015D;
@@ -9,19 +9,19 @@ final class DissolvePixelPositionMapper {
     private DissolvePixelPositionMapper() {
     }
 
-    static Vec3d toWorldPos(PlayerEntity player, DissolveSkinMapper.BodyPoint point) {
+    static Vec3 toWorldPos(Player player, DissolveSkinMapper.BodyPoint point) {
         PartBox box = box(point.part());
         LocalPoint local = toLocalPoint(box, point.face(), point.u(), point.v());
-        double scale = Math.max(0.5D, player.getHeight() / 1.8D);
+        double scale = Math.max(0.5D, player.getBbHeight() / 1.8D);
 
-        double yaw = Math.toRadians(player.bodyYaw);
-        Vec3d playerRight = new Vec3d(Math.cos(yaw), 0.0D, Math.sin(yaw));
-        Vec3d playerFront = new Vec3d(-Math.sin(yaw), 0.0D, Math.cos(yaw));
+        double yaw = Math.toRadians(player.yBodyRot);
+        Vec3 playerRight = new Vec3(Math.cos(yaw), 0.0D, Math.sin(yaw));
+        Vec3 playerFront = new Vec3(-Math.sin(yaw), 0.0D, Math.cos(yaw));
 
-        return player.getPos()
-                .add(playerRight.multiply(local.x() * scale))
+        return player.position()
+                .add(playerRight.scale(local.x() * scale))
                 .add(0.0D, local.y() * scale, 0.0D)
-                .add(playerFront.multiply(local.z() * scale));
+                .add(playerFront.scale(local.z() * scale));
     }
 
     private static PartBox box(DissolveSkinMapper.BodyPart part) {

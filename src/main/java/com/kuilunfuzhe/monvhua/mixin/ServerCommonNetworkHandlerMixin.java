@@ -2,13 +2,6 @@ package com.kuilunfuzhe.monvhua.mixin;
 
 import com.kuilunfuzhe.monvhua.features.imitate.ImitateManager;
 import com.kuilunfuzhe.monvhua.network.imitate.SilenceServerManager;
-import net.minecraft.network.packet.Packet;
-import net.minecraft.network.packet.s2c.play.GameMessageS2CPacket;
-import net.minecraft.server.network.ServerCommonNetworkHandler;
-import net.minecraft.server.network.ServerPlayNetworkHandler;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -16,15 +9,22 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerCommonPacketListenerImpl;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 
-@Mixin(value = ServerCommonNetworkHandler.class, priority = 100)
+@Mixin(value = ServerCommonPacketListenerImpl.class, priority = 100)
 public abstract class ServerCommonNetworkHandlerMixin {
-    @Inject(method = "sendPacket", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "send(Lnet/minecraft/network/protocol/Packet;)V", at = @At("HEAD"), cancellable = true)
     private void monvhua$suppressAreaImitateDuplicate(Packet<?> packet, CallbackInfo ci) {
-        if (!(packet instanceof GameMessageS2CPacket gameMessage) || gameMessage.overlay()) {
+        if (!(packet instanceof ClientboundSystemChatPacket gameMessage) || gameMessage.overlay()) {
             return;
         }
-        if (!((Object) this instanceof ServerPlayNetworkHandler networkHandler)) {
+        if (!((Object) this instanceof ServerGamePacketListenerImpl networkHandler)) {
             return;
         }
         if (ImitateManager.consumeAreaImitateSupplementalDuplicate(networkHandler.player, gameMessage.content())) {
@@ -32,40 +32,40 @@ public abstract class ServerCommonNetworkHandlerMixin {
         }
     }
 
-    @ModifyVariable(method = "sendPacket", at = @At("HEAD"), argsOnly = true)
+    @ModifyVariable(method = "send(Lnet/minecraft/network/protocol/Packet;)V", at = @At("HEAD"), argsOnly = true)
     private Packet<?> monvhua$rewriteChatLimitGameMessage(Packet<?> packet) {
-        if (!(packet instanceof GameMessageS2CPacket gameMessage) || gameMessage.overlay()) {
+        if (!(packet instanceof ClientboundSystemChatPacket gameMessage) || gameMessage.overlay()) {
             return packet;
         }
-        if (!((Object) this instanceof ServerPlayNetworkHandler networkHandler)) {
+        if (!((Object) this instanceof ServerGamePacketListenerImpl networkHandler)) {
             return packet;
         }
 
-        ServerPlayerEntity recipient = networkHandler.player;
-        ServerPlayerEntity sender = monvhua$findChatLimitSender(recipient, gameMessage.content());
+        ServerPlayer recipient = networkHandler.player;
+        ServerPlayer sender = monvhua$findChatLimitSender(recipient, gameMessage.content());
         if (sender == null) {
             return packet;
         }
 
-        Text messageContent = monvhua$extractChatLimitMessageContent(gameMessage.content());
+        Component messageContent = monvhua$extractChatLimitMessageContent(gameMessage.content());
         if (messageContent == null) {
             return packet;
         }
 
         String roleName = monvhua$getVisibleRoleName(recipient, sender);
         boolean imitateStyled = roleName != null;
-        boolean silenced = SilenceServerManager.isPlayerSilenced(recipient.getUuid());
+        boolean silenced = SilenceServerManager.isPlayerSilenced(recipient.getUUID());
         if (!imitateStyled && !silenced) {
             return packet;
         }
 
-        Text visibleName = imitateStyled ? ImitateManager.getColoredRoleName(roleName) : sender.getDisplayName();
-        Text visibleContent = silenced ? monvhua$createGarbledText(messageContent.getString()) : messageContent;
-        return new GameMessageS2CPacket(monvhua$createChatContent(visibleName, visibleContent), gameMessage.overlay());
+        Component visibleName = imitateStyled ? ImitateManager.getColoredRoleName(roleName) : sender.getDisplayName();
+        Component visibleContent = silenced ? monvhua$createGarbledText(messageContent.getString()) : messageContent;
+        return new ClientboundSystemChatPacket(monvhua$createChatContent(visibleName, visibleContent), gameMessage.overlay());
     }
 
-    private ServerPlayerEntity monvhua$findChatLimitSender(ServerPlayerEntity recipient, Text content) {
-        List<Text> siblings = content.getSiblings();
+    private ServerPlayer monvhua$findChatLimitSender(ServerPlayer recipient, Component content) {
+        List<Component> siblings = content.getSiblings();
         if (siblings.isEmpty()) {
             return null;
         }
@@ -75,7 +75,7 @@ public abstract class ServerCommonNetworkHandlerMixin {
             return null;
         }
 
-        for (ServerPlayerEntity player : recipient.getServer().getPlayerManager().getPlayerList()) {
+        for (ServerPlayer player : recipient.getServer().getPlayerList().getPlayers()) {
             if (visibleName.equals(player.getDisplayName().getString()) || visibleName.equals(player.getName().getString())) {
                 return player;
             }
@@ -83,10 +83,10 @@ public abstract class ServerCommonNetworkHandlerMixin {
         return null;
     }
 
-    private Text monvhua$extractChatLimitMessageContent(Text content) {
-        List<Text> siblings = content.getSiblings();
+    private Component monvhua$extractChatLimitMessageContent(Component content) {
+        List<Component> siblings = content.getSiblings();
         if (siblings.size() >= 4) {
-            Text result = Text.empty();
+            Component result = Component.empty();
             for (int i = 3; i < siblings.size(); i++) {
                 result = result.copy().append(siblings.get(i));
             }
@@ -102,12 +102,12 @@ public abstract class ServerCommonNetworkHandlerMixin {
         String line = string.substring(newline + 1).trim();
         int split = line.indexOf(' ');
         if (split >= 0 && split + 1 < line.length()) {
-            return Text.literal(line.substring(split + 1));
+            return Component.literal(line.substring(split + 1));
         }
-        return Text.literal(line);
+        return Component.literal(line);
     }
 
-    private String monvhua$getVisibleRoleName(ServerPlayerEntity recipient, ServerPlayerEntity sender) {
+    private String monvhua$getVisibleRoleName(ServerPlayer recipient, ServerPlayer sender) {
         if (monvhua$isAreaImitateVisibleTo(recipient, sender)) {
             return ImitateManager.getAreaImitateName(sender);
         }
@@ -115,25 +115,25 @@ public abstract class ServerCommonNetworkHandlerMixin {
         return ImitateManager.getImitateName(sender);
     }
 
-    private boolean monvhua$isAreaImitateVisibleTo(ServerPlayerEntity recipient, ServerPlayerEntity sender) {
+    private boolean monvhua$isAreaImitateVisibleTo(ServerPlayer recipient, ServerPlayer sender) {
         if (!ImitateManager.hasAreaImitate(sender)) {
             return false;
         }
         return ImitateManager.isInAreaImitateArea(recipient, sender);
     }
 
-    private Text monvhua$createChatContent(Text visibleName, Text visibleContent) {
-        return Text.empty()
+    private Component monvhua$createChatContent(Component visibleName, Component visibleContent) {
+        return Component.empty()
                 .append(visibleName)
-                .append(Text.literal("\n"))
-                .append(Text.literal(" └─ ").formatted(Formatting.GRAY))
+                .append(Component.literal("\n"))
+                .append(Component.literal(" └─ ").withStyle(ChatFormatting.GRAY))
                 .append(visibleContent);
     }
 
-    private Text monvhua$createGarbledText(String text) {
-        return Text.literal(monvhua$garbleText(text))
-                .formatted(Formatting.OBFUSCATED)
-                .formatted(Formatting.RED);
+    private Component monvhua$createGarbledText(String text) {
+        return Component.literal(monvhua$garbleText(text))
+                .withStyle(ChatFormatting.OBFUSCATED)
+                .withStyle(ChatFormatting.RED);
     }
 
     private String monvhua$garbleText(String text) {

@@ -1,27 +1,27 @@
 package com.kuilunfuzhe.monvhua.item.chestlink;
 
-import net.minecraft.block.entity.ChestBlockEntity;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.NbtComponent;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.inventory.Inventory;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.screen.NamedScreenHandlerFactory;
-import net.minecraft.screen.ScreenHandler;
-import net.minecraft.screen.ScreenHandlerType;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.server.world.ChunkTicketType;
-import net.minecraft.text.Text;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Hand;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.world.Container;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.MenuType;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.phys.BlockHitResult;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import com.kuilunfuzhe.monvhua.network.chestlink.ChestLinkStateS2CPacket;
 import com.kuilunfuzhe.monvhua.features.chestlink.ChestLinkStore;
@@ -45,61 +45,61 @@ public final class ChestLinkItem extends Item {
     static final String MAPPED_SOURCE_Z = "monvhua_mapped_source_z";
     static final String HIGHLIGHT = "monvhua_highlight";
 
-    public ChestLinkItem(Settings settings) { super(settings); }
+    public ChestLinkItem(Properties settings) { super(settings); }
 
     public static void registerInteraction() {
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> LAST_INTERACTION.remove(handler.player.getUuid()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> LAST_INTERACTION.remove(handler.player.getUUID()));
     }
 
     @Override
-    public ActionResult useOnBlock(net.minecraft.item.ItemUsageContext context) {
-        return onUseBlock(context.getPlayer(), context.getWorld(), context.getHand(),
-                new BlockHitResult(context.getHitPos(), context.getSide(), context.getBlockPos(), false));
+    public InteractionResult useOn(net.minecraft.world.item.context.UseOnContext context) {
+        return onUseBlock(context.getPlayer(), context.getLevel(), context.getHand(),
+                new BlockHitResult(context.getClickLocation(), context.getClickedFace(), context.getClickedPos(), false));
     }
 
     @Override
-    public ActionResult use(World world, PlayerEntity player, Hand hand) {
-        ItemStack stack = player.getStackInHand(hand);
-        if (!world.isClient() && player.isSneaking()) {
-            NbtCompound data = getData(stack);
+    public InteractionResult use(Level world, Player player, InteractionHand hand) {
+        ItemStack stack = player.getItemInHand(hand);
+        if (!world.isClientSide() && player.isShiftKeyDown()) {
+            CompoundTag data = getData(stack);
             if (hasPending(data) || hasMapping(data)) {
                 clearAllData(stack);
-                player.sendMessage(Text.translatable("item.monvhua.chest_link.cleared"), true);
+                player.displayClientMessage(Component.translatable("item.monvhua.chest_link.cleared"), true);
                 LOGGER.info("[ChestLink] cleared pending and mapped bindings player={}", player.getName().getString());
-                return ActionResult.SUCCESS;
+                return InteractionResult.SUCCESS;
             }
-            return ActionResult.PASS;
+            return InteractionResult.PASS;
         }
-        if (!world.isClient() && !player.isSneaking()) {
+        if (!world.isClientSide() && !player.isShiftKeyDown()) {
             toggleHighlight(stack);
-            player.sendMessage(Text.translatable(isHighlightEnabled(stack)
+            player.displayClientMessage(Component.translatable(isHighlightEnabled(stack)
                     ? "item.monvhua.chest_link.highlight_on"
                     : "item.monvhua.chest_link.highlight_off"), true);
             LOGGER.info("[ChestLink] highlight toggled player={} enabled={}", player.getName().getString(), isHighlightEnabled(stack));
-            return ActionResult.SUCCESS;
+            return InteractionResult.SUCCESS;
         }
-        return player.isSneaking() ? ActionResult.PASS : ActionResult.SUCCESS;
+        return player.isShiftKeyDown() ? InteractionResult.PASS : InteractionResult.SUCCESS;
     }
 
-    private static ActionResult onUseBlock(PlayerEntity player, World world, Hand hand, BlockHitResult hit) {
-        ItemStack stack = player.getStackInHand(hand);
-        if (!(stack.getItem() instanceof ChestLinkItem)) return ActionResult.PASS;
+    private static InteractionResult onUseBlock(Player player, Level world, InteractionHand hand, BlockHitResult hit) {
+        ItemStack stack = player.getItemInHand(hand);
+        if (!(stack.getItem() instanceof ChestLinkItem)) return InteractionResult.PASS;
         LOGGER.info("[ChestLink] use player={} side={} hand={} sneaking={} target={} itemData={}",
-                player.getName().getString(), world.isClient() ? "client" : "server", hand, player.isSneaking(), hit.getBlockPos(), getData(stack));
+                player.getName().getString(), world.isClientSide() ? "client" : "server", hand, player.isShiftKeyDown(), hit.getBlockPos(), getData(stack));
         // Reserve sneaking chest clicks for binding. Ordinary chest clicks are consumed without opening vanilla UI.
-        if (!world.getBlockState(hit.getBlockPos()).isOf(net.minecraft.block.Blocks.CHEST)) return ActionResult.PASS;
-        if (world.isClient()) return ActionResult.SUCCESS;
-        if (!(player instanceof ServerPlayerEntity serverPlayer) || !(world instanceof ServerWorld serverWorld)) return ActionResult.FAIL;
-        if (!player.isSneaking()) {
+        if (!world.getBlockState(hit.getBlockPos()).is(net.minecraft.world.level.block.Blocks.CHEST)) return InteractionResult.PASS;
+        if (world.isClientSide()) return InteractionResult.SUCCESS;
+        if (!(player instanceof ServerPlayer serverPlayer) || !(world instanceof ServerLevel serverWorld)) return InteractionResult.FAIL;
+        if (!player.isShiftKeyDown()) {
             LOGGER.info("[ChestLink] chest click ignored player={} pos={} reason=not_sneaking", serverPlayer.getName().getString(), hit.getBlockPos());
-            return ActionResult.SUCCESS;
+            return InteractionResult.SUCCESS;
         }
-        long now = serverWorld.getTime();
-        Long previous = LAST_INTERACTION.put(serverPlayer.getUuid(), now);
-        if (previous != null && now - previous < 3L) return ActionResult.SUCCESS;
-        BlockPos clicked = hit.getBlockPos().toImmutable();
-        if (!(serverWorld.getBlockEntity(clicked) instanceof ChestBlockEntity)) return ActionResult.FAIL;
-        NbtCompound data = getData(stack);
+        long now = serverWorld.getGameTime();
+        Long previous = LAST_INTERACTION.put(serverPlayer.getUUID(), now);
+        if (previous != null && now - previous < 3L) return InteractionResult.SUCCESS;
+        BlockPos clicked = hit.getBlockPos().immutable();
+        if (!(serverWorld.getBlockEntity(clicked) instanceof ChestBlockEntity)) return InteractionResult.FAIL;
+        CompoundTag data = getData(stack);
         ChestLinkStore store = ChestLinkStore.get(serverPlayer.getServer());
         if (migrateLegacyMapping(serverPlayer, stack, data, store)) ChestLinkServer.syncAll(serverPlayer.getServer());
         if (data.getInt(X).isEmpty()) {
@@ -108,27 +108,27 @@ public final class ChestLinkItem extends Item {
                         serverPlayer.getName().getString(), mappingTargetPos(data));
                 removeMapping(data);
             }
-            data.putString(DIMENSION, world.getRegistryKey().getValue().toString());
+            data.putString(DIMENSION, world.dimension().location().toString());
             data.putInt(X, clicked.getX()); data.putInt(Y, clicked.getY()); data.putInt(Z, clicked.getZ());
             setData(stack, data);
             LOGGER.info("[ChestLink] bound source player={} dimension={} pos={}", serverPlayer.getName().getString(), dimensionName(world), clicked);
-            serverPlayer.sendMessage(Text.translatable("item.monvhua.chest_link.first_bound"), true);
-            return ActionResult.SUCCESS;
+            serverPlayer.displayClientMessage(Component.translatable("item.monvhua.chest_link.first_bound"), true);
+            return InteractionResult.SUCCESS;
         }
         String dimension = data.getString(DIMENSION).orElse("");
         BlockPos sourcePos = new BlockPos(data.getInt(X).orElse(Integer.MIN_VALUE), data.getInt(Y).orElse(Integer.MIN_VALUE), data.getInt(Z).orElse(Integer.MIN_VALUE));
         LOGGER.info("[ChestLink] resolving source player={} sourceDimension={} sourcePos={} secondTarget={} currentDimension={}",
                 serverPlayer.getName().getString(), dimension, sourcePos, clicked, dimensionName(world));
-        if (!dimension.equals(world.getRegistryKey().getValue().toString())) {
-            serverPlayer.sendMessage(Text.translatable("item.monvhua.chest_link.dimension_mismatch"), true);
-            return ActionResult.SUCCESS;
+        if (!dimension.equals(world.dimension().location().toString())) {
+            serverPlayer.displayClientMessage(Component.translatable("item.monvhua.chest_link.dimension_mismatch"), true);
+            return InteractionResult.SUCCESS;
         }
         // Force-load only the explicitly bound source chunk; do not load chunks during nearby chest highlighting.
         serverWorld.getChunk(sourcePos.getX() >> 4, sourcePos.getZ() >> 4);
-        if (!(serverWorld.getBlockEntity(sourcePos) instanceof ChestBlockEntity source) || !source.hasWorld()) {
+        if (!(serverWorld.getBlockEntity(sourcePos) instanceof ChestBlockEntity source) || !source.hasLevel()) {
             LOGGER.warn("[ChestLink] source missing or invalid player={} sourcePos={} blockState={}", serverPlayer.getName().getString(), sourcePos, serverWorld.getBlockState(sourcePos));
-            serverPlayer.sendMessage(Text.translatable("item.monvhua.chest_link.source_missing"), true);
-            return ActionResult.SUCCESS;
+            serverPlayer.displayClientMessage(Component.translatable("item.monvhua.chest_link.source_missing"), true);
+            return InteractionResult.SUCCESS;
         }
         data.remove(DIMENSION); data.remove(X); data.remove(Y); data.remove(Z);
         removeMapping(data);
@@ -139,77 +139,77 @@ public final class ChestLinkItem extends Item {
         return openRemoteChest(serverPlayer, serverWorld, source, sourcePos, dimension);
     }
 
-    public static ActionResult openSource(ServerPlayerEntity player, ChestLinkStore.Endpoint source) {
-        if (player == null || source == null || player.getServer() == null) return ActionResult.FAIL;
-        net.minecraft.registry.RegistryKey<World> key = net.minecraft.registry.RegistryKey.of(net.minecraft.registry.RegistryKeys.WORLD, net.minecraft.util.Identifier.of(source.dimension()));
-        ServerWorld world = player.getServer().getWorld(key);
+    public static InteractionResult openSource(ServerPlayer player, ChestLinkStore.Endpoint source) {
+        if (player == null || source == null || player.getServer() == null) return InteractionResult.FAIL;
+        net.minecraft.resources.ResourceKey<Level> key = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIMENSION, net.minecraft.resources.ResourceLocation.parse(source.dimension()));
+        ServerLevel world = player.getServer().getLevel(key);
         if (world == null) {
-            player.sendMessage(Text.translatable("item.monvhua.chest_link.source_missing"), true);
-            return ActionResult.SUCCESS;
+            player.displayClientMessage(Component.translatable("item.monvhua.chest_link.source_missing"), true);
+            return InteractionResult.SUCCESS;
         }
         world.getChunk(source.pos().getX() >> 4, source.pos().getZ() >> 4);
-        if (!(world.getBlockEntity(source.pos()) instanceof ChestBlockEntity chest) || !chest.hasWorld()) {
+        if (!(world.getBlockEntity(source.pos()) instanceof ChestBlockEntity chest) || !chest.hasLevel()) {
             LOGGER.warn("[ChestLink] empty-hand mapped source missing player={} dimension={} source={}", player.getName().getString(), source.dimension(), source.pos());
-            player.sendMessage(Text.translatable("item.monvhua.chest_link.source_missing"), true);
-            return ActionResult.SUCCESS;
+            player.displayClientMessage(Component.translatable("item.monvhua.chest_link.source_missing"), true);
+            return InteractionResult.SUCCESS;
         }
         return openRemoteChest(player, world, chest, source.pos(), source.dimension());
     }
 
-    private static ActionResult openRemoteChest(ServerPlayerEntity player, ServerWorld world, ChestBlockEntity source, BlockPos sourcePos, String dimension) {
-        net.minecraft.util.math.ChunkPos sourceChunk = new net.minecraft.util.math.ChunkPos(sourcePos);
-        world.getChunkManager().addTicket(ChunkTicketType.PORTAL, sourceChunk, 2);
+    private static InteractionResult openRemoteChest(ServerPlayer player, ServerLevel world, ChestBlockEntity source, BlockPos sourcePos, String dimension) {
+        net.minecraft.world.level.ChunkPos sourceChunk = new net.minecraft.world.level.ChunkPos(sourcePos);
+        world.getChunkSource().addTicketWithRadius(TicketType.PORTAL, sourceChunk, 2);
         if (ServerPlayNetworking.canSend(player, ChestLinkStateS2CPacket.ID)) ServerPlayNetworking.send(player, new ChestLinkStateS2CPacket(true, dimension, sourcePos.getX(), sourcePos.getY(), sourcePos.getZ()));
-        Inventory remoteInventory = new RemoteChestInventory(source);
-        NamedScreenHandlerFactory factory = new NamedScreenHandlerFactory() {
-            @Override public Text getDisplayName() { return Text.translatable("container.chest"); }
-            @Override public ScreenHandler createMenu(int syncId, PlayerInventory inventory, PlayerEntity openingPlayer) {
-                int rows = Math.max(1, Math.min(6, remoteInventory.size() / 9));
-                ScreenHandlerType<?> type = switch (rows) { case 1 -> ScreenHandlerType.GENERIC_9X1; case 2 -> ScreenHandlerType.GENERIC_9X2; case 4 -> ScreenHandlerType.GENERIC_9X4; case 5 -> ScreenHandlerType.GENERIC_9X5; case 6 -> ScreenHandlerType.GENERIC_9X6; default -> ScreenHandlerType.GENERIC_9X3; };
-                return new net.minecraft.screen.GenericContainerScreenHandler(type, syncId, inventory, remoteInventory, rows) {
-                    @Override public void onClosed(PlayerEntity closingPlayer) {
-                        super.onClosed(closingPlayer); world.getChunkManager().removeTicket(ChunkTicketType.PORTAL, sourceChunk, 2);
-                        if (closingPlayer instanceof ServerPlayerEntity closing && ServerPlayNetworking.canSend(closing, ChestLinkStateS2CPacket.ID)) ServerPlayNetworking.send(closing, new ChestLinkStateS2CPacket(false, dimension, sourcePos.getX(), sourcePos.getY(), sourcePos.getZ()));
+        Container remoteInventory = new RemoteChestInventory(source);
+        MenuProvider factory = new MenuProvider() {
+            @Override public Component getDisplayName() { return Component.translatable("container.chest"); }
+            @Override public AbstractContainerMenu createMenu(int syncId, Inventory inventory, Player openingPlayer) {
+                int rows = Math.max(1, Math.min(6, remoteInventory.getContainerSize() / 9));
+                MenuType<?> type = switch (rows) { case 1 -> MenuType.GENERIC_9x1; case 2 -> MenuType.GENERIC_9x2; case 4 -> MenuType.GENERIC_9x4; case 5 -> MenuType.GENERIC_9x5; case 6 -> MenuType.GENERIC_9x6; default -> MenuType.GENERIC_9x3; };
+                return new net.minecraft.world.inventory.ChestMenu(type, syncId, inventory, remoteInventory, rows) {
+                    @Override public void removed(Player closingPlayer) {
+                        super.removed(closingPlayer); world.getChunkSource().removeTicketWithRadius(TicketType.PORTAL, sourceChunk, 2);
+                        if (closingPlayer instanceof ServerPlayer closing && ServerPlayNetworking.canSend(closing, ChestLinkStateS2CPacket.ID)) ServerPlayNetworking.send(closing, new ChestLinkStateS2CPacket(false, dimension, sourcePos.getX(), sourcePos.getY(), sourcePos.getZ()));
                     }
                 };
             }
         };
-        LOGGER.info("[ChestLink] opening persistent mapped source player={} sourcePos={} sourceSize={}", player.getName().getString(), sourcePos, remoteInventory.size());
-        player.openHandledScreen(factory);
-        return ActionResult.SUCCESS;
+        LOGGER.info("[ChestLink] opening persistent mapped source player={} sourcePos={} sourceSize={}", player.getName().getString(), sourcePos, remoteInventory.getContainerSize());
+        player.openMenu(factory);
+        return InteractionResult.SUCCESS;
     }
 
-    private static String dimensionName(World world) { return world.getRegistryKey().getValue().toString(); }
+    private static String dimensionName(Level world) { return world.dimension().location().toString(); }
 
-    private static NbtCompound getData(ItemStack stack) {
-        NbtComponent c = stack.get(DataComponentTypes.CUSTOM_DATA);
-        NbtCompound data = c == null ? new NbtCompound() : c.copyNbt();
+    private static CompoundTag getData(ItemStack stack) {
+        CustomData c = stack.get(DataComponents.CUSTOM_DATA);
+        CompoundTag data = c == null ? new CompoundTag() : c.copyTag();
         return data;
     }
-    private static void setData(ItemStack stack, NbtCompound nbt) { stack.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(nbt)); }
+    private static void setData(ItemStack stack, CompoundTag nbt) { stack.set(DataComponents.CUSTOM_DATA, CustomData.of(nbt)); }
     private static void clearAllData(ItemStack stack) {
-        NbtCompound nbt = getData(stack);
+        CompoundTag nbt = getData(stack);
         nbt.remove(DIMENSION); nbt.remove(X); nbt.remove(Y); nbt.remove(Z);
         removeMapping(nbt);
         setData(stack, nbt);
     }
-    private static void removeMapping(NbtCompound nbt) {
+    private static void removeMapping(CompoundTag nbt) {
         nbt.remove(MAPPED_TARGET_DIMENSION); nbt.remove(MAPPED_TARGET_X); nbt.remove(MAPPED_TARGET_Y); nbt.remove(MAPPED_TARGET_Z);
         nbt.remove(MAPPED_SOURCE_DIMENSION); nbt.remove(MAPPED_SOURCE_X); nbt.remove(MAPPED_SOURCE_Y); nbt.remove(MAPPED_SOURCE_Z);
     }
-    public static void migrateLegacyMappings(ServerPlayerEntity player) {
+    public static void migrateLegacyMappings(ServerPlayer player) {
         if (player == null || player.getServer() == null) return;
         ChestLinkStore store = ChestLinkStore.get(player.getServer());
         boolean changed = false;
-        for (int slot = 0; slot < player.getInventory().size(); slot++) {
-            ItemStack stack = player.getInventory().getStack(slot);
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            ItemStack stack = player.getInventory().getItem(slot);
             if (!(stack.getItem() instanceof ChestLinkItem)) continue;
             changed |= migrateLegacyMapping(player, stack, getData(stack), store);
         }
         if (changed) ChestLinkServer.syncAll(player.getServer());
     }
 
-    private static boolean migrateLegacyMapping(ServerPlayerEntity player, ItemStack stack, NbtCompound data, ChestLinkStore store) {
+    private static boolean migrateLegacyMapping(ServerPlayer player, ItemStack stack, CompoundTag data, ChestLinkStore store) {
         if (!hasMapping(data)) return false;
         ChestLinkStore.Endpoint entrance = new ChestLinkStore.Endpoint(
                 data.getString(MAPPED_TARGET_DIMENSION).orElse(""), mappingTargetPos(data));
@@ -221,34 +221,34 @@ public final class ChestLinkItem extends Item {
         LOGGER.info("[ChestLink] migrated legacy item mapping player={} entrance={} source={}", player.getName().getString(), entrance, source);
         return true;
     }
-    private static boolean hasPending(NbtCompound data) { return data.getInt(X).isPresent() && data.getInt(Y).isPresent() && data.getInt(Z).isPresent() && data.getString(DIMENSION).isPresent(); }
-    private static boolean hasMapping(NbtCompound data) { return data.getInt(MAPPED_TARGET_X).isPresent() && data.getInt(MAPPED_TARGET_Y).isPresent() && data.getInt(MAPPED_TARGET_Z).isPresent() && data.getInt(MAPPED_SOURCE_X).isPresent() && data.getInt(MAPPED_SOURCE_Y).isPresent() && data.getInt(MAPPED_SOURCE_Z).isPresent() && data.getString(MAPPED_TARGET_DIMENSION).isPresent() && data.getString(MAPPED_SOURCE_DIMENSION).isPresent(); }
-    private static BlockPos mappedSourcePos(NbtCompound data) {
+    private static boolean hasPending(CompoundTag data) { return data.getInt(X).isPresent() && data.getInt(Y).isPresent() && data.getInt(Z).isPresent() && data.getString(DIMENSION).isPresent(); }
+    private static boolean hasMapping(CompoundTag data) { return data.getInt(MAPPED_TARGET_X).isPresent() && data.getInt(MAPPED_TARGET_Y).isPresent() && data.getInt(MAPPED_TARGET_Z).isPresent() && data.getInt(MAPPED_SOURCE_X).isPresent() && data.getInt(MAPPED_SOURCE_Y).isPresent() && data.getInt(MAPPED_SOURCE_Z).isPresent() && data.getString(MAPPED_TARGET_DIMENSION).isPresent() && data.getString(MAPPED_SOURCE_DIMENSION).isPresent(); }
+    private static BlockPos mappedSourcePos(CompoundTag data) {
         return new BlockPos(data.getInt(MAPPED_SOURCE_X).orElse(Integer.MIN_VALUE), data.getInt(MAPPED_SOURCE_Y).orElse(Integer.MIN_VALUE), data.getInt(MAPPED_SOURCE_Z).orElse(Integer.MIN_VALUE));
     }
-    private static BlockPos mappingTargetPos(NbtCompound data) {
+    private static BlockPos mappingTargetPos(CompoundTag data) {
         return new BlockPos(data.getInt(MAPPED_TARGET_X).orElse(Integer.MIN_VALUE), data.getInt(MAPPED_TARGET_Y).orElse(Integer.MIN_VALUE), data.getInt(MAPPED_TARGET_Z).orElse(Integer.MIN_VALUE));
     }
     public static boolean isHighlightEnabled(ItemStack stack) { return getData(stack).getBoolean(HIGHLIGHT).orElse(false); }
     private static void toggleHighlight(ItemStack stack) {
-        NbtCompound nbt = getData(stack);
+        CompoundTag nbt = getData(stack);
         nbt.putBoolean(HIGHLIGHT, !nbt.getBoolean(HIGHLIGHT).orElse(false));
         setData(stack, nbt);
     }
 
     /** Keeps the real chest inventory but removes the vanilla distance check, since this is a remote view. */
-    private record RemoteChestInventory(ChestBlockEntity chest) implements Inventory {
-        @Override public int size() { return chest.size(); }
+    private record RemoteChestInventory(ChestBlockEntity chest) implements Container {
+        @Override public int getContainerSize() { return chest.getContainerSize(); }
         @Override public boolean isEmpty() { return chest.isEmpty(); }
-        @Override public ItemStack getStack(int slot) { return chest.getStack(slot); }
-        @Override public ItemStack removeStack(int slot, int amount) { return chest.removeStack(slot, amount); }
-        @Override public ItemStack removeStack(int slot) { return chest.removeStack(slot); }
-        @Override public void setStack(int slot, ItemStack stack) { chest.setStack(slot, stack); }
-        @Override public void markDirty() { chest.markDirty(); }
-        @Override public boolean canPlayerUse(PlayerEntity player) { return true; }
-        @Override public void clear() { chest.clear(); }
-        @Override public boolean isValid(int slot, ItemStack stack) { return chest.isValid(slot, stack); }
-        @Override public void onOpen(PlayerEntity player) { }
-        @Override public void onClose(PlayerEntity player) { }
+        @Override public ItemStack getItem(int slot) { return chest.getItem(slot); }
+        @Override public ItemStack removeItem(int slot, int amount) { return chest.removeItem(slot, amount); }
+        @Override public ItemStack removeItemNoUpdate(int slot) { return chest.removeItemNoUpdate(slot); }
+        @Override public void setItem(int slot, ItemStack stack) { chest.setItem(slot, stack); }
+        @Override public void setChanged() { chest.setChanged(); }
+        @Override public boolean stillValid(Player player) { return true; }
+        @Override public void clearContent() { chest.clearContent(); }
+        @Override public boolean canPlaceItem(int slot, ItemStack stack) { return chest.canPlaceItem(slot, stack); }
+        @Override public void startOpen(Player player) { }
+        @Override public void stopOpen(Player player) { }
     }
 }

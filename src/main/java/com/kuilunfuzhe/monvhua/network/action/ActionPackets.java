@@ -1,11 +1,10 @@
 package com.kuilunfuzhe.monvhua.network.action;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
-
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -32,24 +31,24 @@ public final class ActionPackets {
         ActionPoseS2C.register();
     }
 
-    public record ActionFilesListS2C(List<String> files) implements CustomPayload {
-        public static final Id<ActionFilesListS2C> ID = new Id<>(Identifier.of("monvhua", "action_files_list"));
-        public static final PacketCodec<RegistryByteBuf, ActionFilesListS2C> CODEC = PacketCodec.of(ActionFilesListS2C::write, ActionFilesListS2C::new);
+    public record ActionFilesListS2C(List<String> files) implements CustomPacketPayload {
+        public static final Type<ActionFilesListS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "action_files_list"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ActionFilesListS2C> CODEC = StreamCodec.ofMember(ActionFilesListS2C::write, ActionFilesListS2C::new);
         private static boolean registered = false;
 
-        private ActionFilesListS2C(RegistryByteBuf buf) {
+        private ActionFilesListS2C(RegistryFriendlyByteBuf buf) {
             this(new ArrayList<>());
             int count = buf.readVarInt();
-            for (int i = 0; i < count; i++) files.add(buf.readString());
+            for (int i = 0; i < count; i++) files.add(buf.readUtf());
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeVarInt(files.size());
-            for (String f : files) buf.writeString(f);
+            for (String f : files) buf.writeUtf(f);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -61,9 +60,9 @@ public final class ActionPackets {
         }
     }
 
-    public record ActionPoseS2C(int entityId, float[] poseValues, int durationTicks) implements CustomPayload {
-        public static final Id<ActionPoseS2C> ID = new Id<>(Identifier.of("monvhua", "action_pose"));
-        public static final PacketCodec<RegistryByteBuf, ActionPoseS2C> CODEC = PacketCodec.of(
+    public record ActionPoseS2C(int entityId, float[] poseValues, int durationTicks) implements CustomPacketPayload {
+        public static final Type<ActionPoseS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "action_pose"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ActionPoseS2C> CODEC = StreamCodec.ofMember(
                 ActionPoseS2C::write, ActionPoseS2C::new);
         private static boolean registered = false;
 
@@ -71,11 +70,11 @@ public final class ActionPackets {
             poseValues = normalize(poseValues);
         }
 
-        private ActionPoseS2C(RegistryByteBuf buf) {
+        private ActionPoseS2C(RegistryFriendlyByteBuf buf) {
             this(buf.readVarInt(), readPose(buf), buf.readVarInt());
         }
 
-        private static float[] readPose(RegistryByteBuf buf) {
+        private static float[] readPose(RegistryFriendlyByteBuf buf) {
             float[] values = new float[18];
             for (int i = 0; i < values.length; i++) {
                 values[i] = buf.readFloat();
@@ -83,7 +82,7 @@ public final class ActionPackets {
             return values;
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeVarInt(entityId);
             for (float value : poseValues) {
                 buf.writeFloat(value);
@@ -100,7 +99,7 @@ public final class ActionPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -112,21 +111,21 @@ public final class ActionPackets {
         }
     }
 
-    public record ActionsConfigS2C(String json) implements CustomPayload {
-        public static final Id<ActionsConfigS2C> ID = new Id<>(Identifier.of("monvhua", "actions_config_sync"));
-        public static final PacketCodec<RegistryByteBuf, ActionsConfigS2C> CODEC = PacketCodec.of(ActionsConfigS2C::write, ActionsConfigS2C::new);
+    public record ActionsConfigS2C(String json) implements CustomPacketPayload {
+        public static final Type<ActionsConfigS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "actions_config_sync"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ActionsConfigS2C> CODEC = StreamCodec.ofMember(ActionsConfigS2C::write, ActionsConfigS2C::new);
         private static boolean registered = false;
 
-        private ActionsConfigS2C(RegistryByteBuf buf) {
-            this(buf.readString());
+        private ActionsConfigS2C(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(json);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(json);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -138,13 +137,13 @@ public final class ActionPackets {
         }
     }
 
-    public record ListActionFilesC2S() implements CustomPayload {
-        public static final Id<ListActionFilesC2S> ID = new Id<>(Identifier.of("monvhua", "list_action_files"));
-        public static final PacketCodec<RegistryByteBuf, ListActionFilesC2S> CODEC = PacketCodec.unit(new ListActionFilesC2S());
+    public record ListActionFilesC2S() implements CustomPacketPayload {
+        public static final Type<ListActionFilesC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "list_action_files"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ListActionFilesC2S> CODEC = StreamCodec.unit(new ListActionFilesC2S());
         private static boolean registered = false;
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -156,21 +155,21 @@ public final class ActionPackets {
         }
     }
 
-    public record LoadActionFileC2S(String filename) implements CustomPayload {
-        public static final Id<LoadActionFileC2S> ID = new Id<>(Identifier.of("monvhua", "load_action_file"));
-        public static final PacketCodec<RegistryByteBuf, LoadActionFileC2S> CODEC = PacketCodec.of(LoadActionFileC2S::write, LoadActionFileC2S::new);
+    public record LoadActionFileC2S(String filename) implements CustomPacketPayload {
+        public static final Type<LoadActionFileC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "load_action_file"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, LoadActionFileC2S> CODEC = StreamCodec.ofMember(LoadActionFileC2S::write, LoadActionFileC2S::new);
         private static boolean registered = false;
 
-        private LoadActionFileC2S(RegistryByteBuf buf) {
-            this(buf.readString());
+        private LoadActionFileC2S(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(filename);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(filename);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -182,21 +181,21 @@ public final class ActionPackets {
         }
     }
 
-    public record PreviewActionC2S(String actionJson) implements CustomPayload {
-        public static final Id<PreviewActionC2S> ID = new Id<>(Identifier.of("monvhua", "preview_action"));
-        public static final PacketCodec<RegistryByteBuf, PreviewActionC2S> CODEC = PacketCodec.of(PreviewActionC2S::write, PreviewActionC2S::new);
+    public record PreviewActionC2S(String actionJson) implements CustomPacketPayload {
+        public static final Type<PreviewActionC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "preview_action"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, PreviewActionC2S> CODEC = StreamCodec.ofMember(PreviewActionC2S::write, PreviewActionC2S::new);
         private static boolean registered = false;
 
-        private PreviewActionC2S(RegistryByteBuf buf) {
-            this(buf.readString());
+        private PreviewActionC2S(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(actionJson);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(actionJson);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -208,22 +207,22 @@ public final class ActionPackets {
         }
     }
 
-    public record PreviewResultS2C(String actionId, String previewText) implements CustomPayload {
-        public static final Id<PreviewResultS2C> ID = new Id<>(Identifier.of("monvhua", "preview_result"));
-        public static final PacketCodec<RegistryByteBuf, PreviewResultS2C> CODEC = PacketCodec.of(PreviewResultS2C::write, PreviewResultS2C::new);
+    public record PreviewResultS2C(String actionId, String previewText) implements CustomPacketPayload {
+        public static final Type<PreviewResultS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "preview_result"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, PreviewResultS2C> CODEC = StreamCodec.ofMember(PreviewResultS2C::write, PreviewResultS2C::new);
         private static boolean registered = false;
 
-        private PreviewResultS2C(RegistryByteBuf buf) {
-            this(buf.readString(), buf.readString());
+        private PreviewResultS2C(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf(), buf.readUtf());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(actionId);
-            buf.writeString(previewText);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(actionId);
+            buf.writeUtf(previewText);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -235,13 +234,13 @@ public final class ActionPackets {
         }
     }
 
-    public record PreviewTimelineC2S() implements CustomPayload {
-        public static final Id<PreviewTimelineC2S> ID = new Id<>(Identifier.of("monvhua", "preview_timeline"));
-        public static final PacketCodec<RegistryByteBuf, PreviewTimelineC2S> CODEC = PacketCodec.unit(new PreviewTimelineC2S());
+    public record PreviewTimelineC2S() implements CustomPacketPayload {
+        public static final Type<PreviewTimelineC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "preview_timeline"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, PreviewTimelineC2S> CODEC = StreamCodec.unit(new PreviewTimelineC2S());
         private static boolean registered = false;
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -253,40 +252,40 @@ public final class ActionPackets {
         }
     }
 
-    public record PreviewTimelineResultS2C(List<PreviewEntry> entries) implements CustomPayload {
+    public record PreviewTimelineResultS2C(List<PreviewEntry> entries) implements CustomPacketPayload {
         public record PreviewEntry(int second, String actionId, String previewText, String actionType) {
         }
 
-        public static final Id<PreviewTimelineResultS2C> ID = new Id<>(Identifier.of("monvhua", "preview_timeline_result"));
-        public static final PacketCodec<RegistryByteBuf, PreviewTimelineResultS2C> CODEC = PacketCodec.of(
+        public static final Type<PreviewTimelineResultS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "preview_timeline_result"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, PreviewTimelineResultS2C> CODEC = StreamCodec.ofMember(
                 PreviewTimelineResultS2C::write, PreviewTimelineResultS2C::new);
         private static boolean registered = false;
 
-        private PreviewTimelineResultS2C(RegistryByteBuf buf) {
+        private PreviewTimelineResultS2C(RegistryFriendlyByteBuf buf) {
             this(readEntries(buf));
         }
 
-        private static List<PreviewEntry> readEntries(RegistryByteBuf buf) {
+        private static List<PreviewEntry> readEntries(RegistryFriendlyByteBuf buf) {
             int size = buf.readVarInt();
             List<PreviewEntry> list = new ArrayList<>(size);
             for (int i = 0; i < size; i++) {
-                list.add(new PreviewEntry(buf.readVarInt(), buf.readString(), buf.readString(), buf.readString()));
+                list.add(new PreviewEntry(buf.readVarInt(), buf.readUtf(), buf.readUtf(), buf.readUtf()));
             }
             return list;
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeVarInt(entries.size());
             for (PreviewEntry e : entries) {
                 buf.writeVarInt(e.second);
-                buf.writeString(e.actionId);
-                buf.writeString(e.previewText);
-                buf.writeString(e.actionType);
+                buf.writeUtf(e.actionId);
+                buf.writeUtf(e.previewText);
+                buf.writeUtf(e.actionType);
             }
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -298,13 +297,13 @@ public final class ActionPackets {
         }
     }
 
-    public record RequestActionsConfigC2S() implements CustomPayload {
-        public static final Id<RequestActionsConfigC2S> ID = new Id<>(Identifier.of("monvhua", "request_actions_config"));
-        public static final PacketCodec<RegistryByteBuf, RequestActionsConfigC2S> CODEC = PacketCodec.unit(new RequestActionsConfigC2S());
+    public record RequestActionsConfigC2S() implements CustomPacketPayload {
+        public static final Type<RequestActionsConfigC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "request_actions_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RequestActionsConfigC2S> CODEC = StreamCodec.unit(new RequestActionsConfigC2S());
         private static boolean registered = false;
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -316,24 +315,24 @@ public final class ActionPackets {
         }
     }
 
-    public record TimelineControlC2S(String action, int second, String actionId) implements CustomPayload {
-        public static final Id<TimelineControlC2S> ID = new Id<>(Identifier.of("monvhua", "timeline_control"));
-        public static final PacketCodec<RegistryByteBuf, TimelineControlC2S> CODEC = PacketCodec.of(
+    public record TimelineControlC2S(String action, int second, String actionId) implements CustomPacketPayload {
+        public static final Type<TimelineControlC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "timeline_control"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, TimelineControlC2S> CODEC = StreamCodec.ofMember(
                 TimelineControlC2S::write, TimelineControlC2S::new);
         private static boolean registered = false;
 
-        private TimelineControlC2S(RegistryByteBuf buf) {
-            this(buf.readString(), buf.readVarInt(), buf.readString());
+        private TimelineControlC2S(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf(), buf.readVarInt(), buf.readUtf());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(action);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(action);
             buf.writeVarInt(second);
-            buf.writeString(actionId != null ? actionId : "");
+            buf.writeUtf(actionId != null ? actionId : "");
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -345,17 +344,17 @@ public final class ActionPackets {
         }
     }
 
-    public record TimelineStateS2C(int currentSecond, boolean running, boolean paused, boolean loop, int totalSeconds) implements CustomPayload {
-        public static final Id<TimelineStateS2C> ID = new Id<>(Identifier.of("monvhua", "timeline_state"));
-        public static final PacketCodec<RegistryByteBuf, TimelineStateS2C> CODEC = PacketCodec.of(
+    public record TimelineStateS2C(int currentSecond, boolean running, boolean paused, boolean loop, int totalSeconds) implements CustomPacketPayload {
+        public static final Type<TimelineStateS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "timeline_state"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, TimelineStateS2C> CODEC = StreamCodec.ofMember(
                 TimelineStateS2C::write, TimelineStateS2C::new);
         private static boolean registered = false;
 
-        private TimelineStateS2C(RegistryByteBuf buf) {
+        private TimelineStateS2C(RegistryFriendlyByteBuf buf) {
             this(buf.readVarInt(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readVarInt());
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeVarInt(currentSecond);
             buf.writeBoolean(running);
             buf.writeBoolean(paused);
@@ -364,7 +363,7 @@ public final class ActionPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 
@@ -376,21 +375,21 @@ public final class ActionPackets {
         }
     }
 
-    public record UpdateActionsConfigC2S(String json) implements CustomPayload {
-        public static final Id<UpdateActionsConfigC2S> ID = new Id<>(Identifier.of("monvhua", "update_actions_config"));
-        public static final PacketCodec<RegistryByteBuf, UpdateActionsConfigC2S> CODEC = PacketCodec.of(UpdateActionsConfigC2S::write, UpdateActionsConfigC2S::new);
+    public record UpdateActionsConfigC2S(String json) implements CustomPacketPayload {
+        public static final Type<UpdateActionsConfigC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "update_actions_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, UpdateActionsConfigC2S> CODEC = StreamCodec.ofMember(UpdateActionsConfigC2S::write, UpdateActionsConfigC2S::new);
         private static boolean registered = false;
 
-        private UpdateActionsConfigC2S(RegistryByteBuf buf) {
-            this(buf.readString());
+        private UpdateActionsConfigC2S(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(json);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(json);
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
 

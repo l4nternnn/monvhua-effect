@@ -1,23 +1,23 @@
 package com.kuilunfuzhe.monvhua.features.paint;
 
-import net.minecraft.client.render.LightmapTextureManager;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.block.entity.BlockEntityRenderer;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 public class PaintBucketBlockEntityRenderer implements BlockEntityRenderer<PaintBucketBlockEntity> {
     @Override
-    public void render(PaintBucketBlockEntity entity, float tickDelta, MatrixStack matrices,
-                       VertexConsumerProvider vertexConsumers, int light, int overlay, Vec3d cameraPos) {
+    public void render(PaintBucketBlockEntity entity, float tickDelta, PoseStack matrices,
+                       MultiBufferSource vertexConsumers, int light, int overlay, Vec3 cameraPos) {
         if (!entity.isFilled()) {
             return;
         }
         VertexConsumer vertices = vertexConsumers.getBuffer(PaintRenderLayers.paintOverlay());
-        Matrix4f matrix = matrices.peek().getPositionMatrix();
+        Matrix4f matrix = matrices.last().pose();
         int color = entity.getColor();
         int r = (color >>> 16) & 0xFF;
         int g = (color >>> 8) & 0xFF;
@@ -34,11 +34,11 @@ public class PaintBucketBlockEntityRenderer implements BlockEntityRenderer<Paint
     }
 
     public static void vertex(VertexConsumer vertices, Matrix4f matrix, float x, float y, float z, int r, int g, int b, int a) {
-        vertices.vertex(matrix, x, y, z)
-                .color(r, g, b, a)
-                .texture(0.0F, 0.0F)
-                .overlay(OverlayTexture.DEFAULT_UV)
-                .light(LightmapTextureManager.MAX_LIGHT_COORDINATE)
-                .normal(0.0F, 1.0F, 0.0F);
+        vertices.addVertex(matrix, x, y, z)
+                .setColor(r, g, b, a)
+                .setUv(0.0F, 0.0F)
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(LightTexture.FULL_BRIGHT)
+                .setNormal(0.0F, 1.0F, 0.0F);
     }
 }

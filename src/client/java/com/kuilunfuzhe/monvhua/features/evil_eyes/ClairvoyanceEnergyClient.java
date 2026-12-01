@@ -1,8 +1,8 @@
 package com.kuilunfuzhe.monvhua.features.evil_eyes;
 
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
 
 public final class ClairvoyanceEnergyClient {
     private static double currentEnergy = 100.0D;
@@ -13,12 +13,12 @@ public final class ClairvoyanceEnergyClient {
 
     public static void initialize() {
         HudRenderCallback.EVENT.register((context, tickDelta) -> {
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client.player == null || client.currentScreen instanceof com.kuilunfuzhe.monvhua.gui.evil_eyes.Evil_eyesScreen) {
+            Minecraft client = Minecraft.getInstance();
+            if (client.player == null || client.screen instanceof com.kuilunfuzhe.monvhua.gui.evil_eyes.Evil_eyesScreen) {
                 return;
             }
-            boolean holdingClairvoyance = client.player.getMainHandStack().getItem() == com.kuilunfuzhe.monvhua.features.evil_eyes.Evil_Eyes.CLAIRVOYANCE_ITEM
-                    || client.player.getOffHandStack().getItem() == com.kuilunfuzhe.monvhua.features.evil_eyes.Evil_Eyes.CLAIRVOYANCE_ITEM;
+            boolean holdingClairvoyance = client.player.getMainHandItem().getItem() == com.kuilunfuzhe.monvhua.features.evil_eyes.Evil_Eyes.CLAIRVOYANCE_ITEM
+                    || client.player.getOffhandItem().getItem() == com.kuilunfuzhe.monvhua.features.evil_eyes.Evil_Eyes.CLAIRVOYANCE_ITEM;
             boolean showEnergy = holdingClairvoyance || currentEnergy < maxEnergy;
             boolean showGazeAlert = ClairvoyanceGazeAlertClient.hasActiveAlert()
                     && ClairvoyanceGazeAlertClient.hasClairvoyanceInInventory(client.player);
@@ -26,7 +26,7 @@ public final class ClairvoyanceEnergyClient {
                 return;
             }
             int x = 8;
-            int y = context.getScaledWindowHeight() / 2 - 4;
+            int y = context.guiHeight() / 2 - 4;
             if (showEnergy) {
                 renderBar(context, x, y, 92, 7, true);
             }
@@ -41,7 +41,7 @@ public final class ClairvoyanceEnergyClient {
         currentEnergy = Math.clamp(current, 0.0D, maxEnergy);
     }
 
-    public static void renderBar(DrawContext context, int x, int y, int width, int height, boolean text) {
+    public static void renderBar(GuiGraphics context, int x, int y, int width, int height, boolean text) {
         if (width <= 0 || height <= 0) {
             return;
         }
@@ -57,9 +57,9 @@ public final class ClairvoyanceEnergyClient {
             context.fill(x + i, y, x + i + 1, y + height, colorAt(p));
         }
         if (text) {
-            MinecraftClient client = MinecraftClient.getInstance();
+            Minecraft client = Minecraft.getInstance();
             String label = String.format("%.0f/%.0f", currentEnergy, maxEnergy);
-            context.drawText(client.textRenderer, label, x + width + 5, y - 2, 0xFFF5E6D3, true);
+            context.drawString(client.font, label, x + width + 5, y - 2, 0xFFF5E6D3, true);
         }
     }
 

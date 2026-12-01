@@ -1,11 +1,11 @@
 package com.kuilunfuzhe.monvhua.mixin;
 
-import net.minecraft.entity.decoration.DisplayEntity;
+import net.minecraft.world.entity.Display;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
-@Mixin(DisplayEntity.class)
+@Mixin(Display.class)
 public interface DisplayEntityAccessor {
-    @Invoker("refreshData")
+    @Invoker("updateRenderSubState")
     void monvhua$refreshData(boolean shouldLerp, float lerpProgress);
 }

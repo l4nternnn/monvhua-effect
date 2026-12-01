@@ -1,18 +1,18 @@
 package com.kuilunfuzhe.monvhua.features.gravity;
 
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 
-public final class InvertedBedVertexConsumerProvider implements VertexConsumerProvider {
-    private final VertexConsumerProvider delegate;
+public final class InvertedBedVertexConsumerProvider implements MultiBufferSource {
+    private final MultiBufferSource delegate;
 
-    public InvertedBedVertexConsumerProvider(VertexConsumerProvider delegate) {
+    public InvertedBedVertexConsumerProvider(MultiBufferSource delegate) {
         this.delegate = delegate;
     }
 
     @Override
-    public VertexConsumer getBuffer(RenderLayer layer) {
+    public VertexConsumer getBuffer(RenderType layer) {
         return new InvertedBedVertexConsumer(delegate.getBuffer(layer));
     }
 }

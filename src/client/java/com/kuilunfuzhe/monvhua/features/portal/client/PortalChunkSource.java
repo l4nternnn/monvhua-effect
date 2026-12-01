@@ -1,18 +1,18 @@
 package com.kuilunfuzhe.monvhua.features.portal.client;
 
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
-import net.minecraft.client.world.ClientWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.chunk.WorldChunk;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.chunk.LevelChunk;
 
 public interface PortalChunkSource {
     BlockPos sourcePos();
 
-    WorldChunk getChunk(ClientWorld world, int chunkX, int chunkZ);
+    LevelChunk getChunk(ClientLevel world, int chunkX, int chunkZ);
 
-    void appendActiveSections(ClientWorld world, LongOpenHashSet sections);
+    void appendActiveSections(ClientLevel world, LongOpenHashSet sections);
 
-    int loadedChunkCount(ClientWorld world);
+    int loadedChunkCount(ClientLevel world);
 
-    String debugSummary(ClientWorld world);
+    String debugSummary(ClientLevel world);
 }

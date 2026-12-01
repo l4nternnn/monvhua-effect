@@ -3,11 +3,12 @@ package com.kuilunfuzhe.monvhua.features.forensics;
 import com.google.gson.*;
 import com.kuilunfuzhe.monvhua.features.physics_preview.*;
 import com.kuilunfuzhe.monvhua.features.forensics.physics.*;
-import net.minecraft.nbt.NbtCompound;
 import org.joml.*;
 import org.junit.jupiter.api.Test;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import net.minecraft.nbt.CompoundTag;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class CorpseScaleTest {
@@ -31,7 +32,7 @@ class CorpseScaleTest {
             for(String source:List.of("generated","frozen_static")) {
                 var record=new CorpsePoseRecord(9,source,slim?"slim":"default",parts,slim?"slim_six_v1":"standard_six_v1",scale);
                 assertEquals(record,CorpsePoseRecord.decode(record.encode()));
-                var data=new NbtCompound();data.put(CorpsePoseRecord.KEY,record.encode());data.putFloat("corpse_scale",scale);
+                var data=new CompoundTag();data.put(CorpsePoseRecord.KEY,record.encode());data.putFloat("corpse_scale",scale);
                 for(String id:PhysicsPoseDocument.IDS) {
                     var pose=parts.get(id);var matrix=new Matrix4f(base).mul(record.modelMatrices().get(id));
                     var center=matrix.transformPosition(StandardBodyPhysicsAdapter.center(id,slim).div(16));

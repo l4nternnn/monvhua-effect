@@ -7,24 +7,24 @@ import com.kuilunfuzhe.monvhua.features.block.body.arm.RightArmBlock;
 import com.kuilunfuzhe.monvhua.features.block.body.arm.RightArmBlockEntity;
 import com.kuilunfuzhe.monvhua.renderer.body.SkinOuterLayerVoxelRenderer;
 import com.mojang.authlib.GameProfile;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.model.ModelPart;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.block.entity.BlockEntityRenderer;
-import net.minecraft.client.render.block.entity.BlockEntityRendererFactory;
-import net.minecraft.client.render.block.entity.SkullBlockEntityModel;
-import net.minecraft.client.render.entity.model.EntityModelPartNames;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.component.type.ProfileComponent;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.SkullModelBase;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.geom.PartNames;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
+import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.component.ResolvableProfile;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * 右臂方块实体渲染器。
@@ -40,9 +40,9 @@ public class RightArmBlockEntityRenderer implements BlockEntityRenderer<RightArm
     /**
      * 从模型层注册表中获取右臂模型部件并初始化渲染器。
      */
-    public RightArmBlockEntityRenderer(BlockEntityRendererFactory.Context ctx) {
-        this.model = new RightArmModel(ctx.getLayerModelPart(ModModelLayers.RIGHT_ARM));
-        this.slimModel = new RightArmSlimModel(ctx.getLayerModelPart(ModModelLayers.RIGHT_ARM_SLIM));
+    public RightArmBlockEntityRenderer(BlockEntityRendererProvider.Context ctx) {
+        this.model = new RightArmModel(ctx.bakeLayer(ModModelLayers.RIGHT_ARM));
+        this.slimModel = new RightArmSlimModel(ctx.bakeLayer(ModModelLayers.RIGHT_ARM_SLIM));
     }
 
     /**
@@ -58,16 +58,16 @@ public class RightArmBlockEntityRenderer implements BlockEntityRenderer<RightArm
      * @param cameraPos 相机位置
      */
     @Override
-    public void render(RightArmBlockEntity entity, float tickDelta, MatrixStack matrices,
-                       VertexConsumerProvider vertexConsumers, int light, int overlay, Vec3d cameraPos) {
-        Direction direction = entity.getCachedState().get(RightArmBlock.FACING);
+    public void render(RightArmBlockEntity entity, float tickDelta, PoseStack matrices,
+                       MultiBufferSource vertexConsumers, int light, int overlay, Vec3 cameraPos) {
+        Direction direction = entity.getBlockState().getValue(RightArmBlock.FACING);
         float yaw = getYawFromDirection(direction);
 
-        matrices.push();
+        matrices.pushPose();
         // 将模型原点移至方块中心（0.5, 0.5），使右臂居中显示
         matrices.translate(0.5F, 0.0F, 0.5F);
         // 根据方块朝向旋转模型
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0F - yaw));
+        matrices.mulPose(Axis.YP.rotationDegrees(180.0F - yaw));
         // Y轴和Z轴翻转：修正坐标系差异
         matrices.scale(1.0F, -1.0F, -1.0F);
         // 微调归零
@@ -75,43 +75,43 @@ public class RightArmBlockEntityRenderer implements BlockEntityRenderer<RightArm
 
         // 获取皮肤纹理：本地皮肤优先，否则三级回退
         String localSkin = entity.getLocalSkin();
-        Identifier texture;
+        ResourceLocation texture;
         if (localSkin != null) {
-            texture = Identifier.of("monvhua", "textures/local_skin/" + localSkin + ".png");
+            texture = ResourceLocation.fromNamespaceAndPath("monvhua", "textures/local_skin/" + localSkin + ".png");
         } else {
             texture = getSkinTexture(entity.getOwner(), entity.getPlayerUuid());
         }
 
         // 根据皮肤类型选择对应模型
         boolean slim = "slim".equals(entity.getSkinType());
-        SkullBlockEntityModel activeModel = slim ? slimModel : model;
-        activeModel.setHeadRotation(0, yaw, 0);
+        SkullModelBase activeModel = slim ? slimModel : model;
+        activeModel.setupAnim(0, yaw, 0);
 
         // 模型结构：根节点下的HEAD子节点承载实际的右臂几何体
-        ModelPart arm = activeModel.getRootPart().getChild(EntityModelPartNames.HEAD);
+        ModelPart arm = activeModel.root().getChild(PartNames.HEAD);
         ModelPart sleeve = arm.getChild("right_sleeve");
         // 先隐藏袖子，仅渲染手臂内层主体
         sleeve.visible = false;
 
-        RenderLayer renderLayer = RenderLayer.getEntityCutoutNoCull(texture);
-        activeModel.render(matrices, vertexConsumers.getBuffer(renderLayer), light, OverlayTexture.DEFAULT_UV);
+        RenderType renderLayer = RenderType.entityCutoutNoCull(texture);
+        activeModel.renderToBuffer(matrices, vertexConsumers.getBuffer(renderLayer), light, OverlayTexture.NO_OVERLAY);
 
         // 显示袖子，优先使用体素渲染器，回退到标准模型渲染
         sleeve.visible = true;
-        matrices.push();
-        activeModel.getRootPart().applyTransform(matrices);
-        arm.applyTransform(matrices);
-        matrices.push();
-        sleeve.applyTransform(matrices);
+        matrices.pushPose();
+        activeModel.root().translateAndRotate(matrices);
+        arm.translateAndRotate(matrices);
+        matrices.pushPose();
+        sleeve.translateAndRotate(matrices);
         boolean renderedVoxelLayer = SkinOuterLayerVoxelRenderer.renderRightSleeve(matrices, vertexConsumers.getBuffer(renderLayer),
-                texture, light, OverlayTexture.DEFAULT_UV, slim);
-        matrices.pop();
+                texture, light, OverlayTexture.NO_OVERLAY, slim);
+        matrices.popPose();
         if (!renderedVoxelLayer) {
-            sleeve.render(matrices, vertexConsumers.getBuffer(renderLayer), light, OverlayTexture.DEFAULT_UV);
+            sleeve.render(matrices, vertexConsumers.getBuffer(renderLayer), light, OverlayTexture.NO_OVERLAY);
         }
-        matrices.pop();
+        matrices.popPose();
 
-        matrices.pop();
+        matrices.popPose();
     }
 
     /**
@@ -120,27 +120,27 @@ public class RightArmBlockEntityRenderer implements BlockEntityRenderer<RightArm
      * 2. 回退到通过UUID构建临时GameProfile查询皮肤
      * 3. 最终回退到默认纹理
      */
-    private Identifier getSkinTexture(@Nullable ProfileComponent owner, @Nullable UUID playerUuid) {
+    private ResourceLocation getSkinTexture(@Nullable ResolvableProfile owner, @Nullable UUID playerUuid) {
         // 第一级：完整Profile纹理获取
         if (owner != null && owner.gameProfile() != null) {
             GameProfile profile = owner.gameProfile();
             if (!profile.getProperties().get("textures").isEmpty()) {
-                return MinecraftClient.getInstance()
-                        .getSkinProvider()
-                        .getSkinTextures(profile)
+                return Minecraft.getInstance()
+                        .getSkinManager()
+                        .getInsecureSkin(profile)
                         .texture();
             }
         }
         // 第二级：UUID临时Profile查询
         if (playerUuid != null) {
             GameProfile fallbackProfile = new GameProfile(playerUuid, "");
-            return MinecraftClient.getInstance()
-                    .getSkinProvider()
-                    .getSkinTextures(fallbackProfile)
+            return Minecraft.getInstance()
+                    .getSkinManager()
+                    .getInsecureSkin(fallbackProfile)
                     .texture();
         }
         // 第三级：默认纹理
-        return Identifier.of("monvhua", "textures/block/torso.png");
+        return ResourceLocation.fromNamespaceAndPath("monvhua", "textures/block/torso.png");
     }
 
     /**

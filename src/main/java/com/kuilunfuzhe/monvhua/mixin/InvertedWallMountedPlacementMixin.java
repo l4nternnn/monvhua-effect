@@ -1,53 +1,53 @@
 package com.kuilunfuzhe.monvhua.mixin;
 
 import com.kuilunfuzhe.monvhua.features.gravity.GravityMagic;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.WallMountedBlock;
-import net.minecraft.block.enums.BlockFace;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.World;
-import net.minecraft.world.WorldView;
-import net.minecraft.world.tick.ScheduledTickView;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.ScheduledTickAccess;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.AttachFace;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(WallMountedBlock.class)
+@Mixin(FaceAttachedHorizontalDirectionalBlock.class)
 public abstract class InvertedWallMountedPlacementMixin {
-    @Inject(method = "getStateForNeighborUpdate", at = @At("HEAD"), cancellable = true)
-    private void monvhua$keepInvertedVerticalFaceAttached(BlockState state, WorldView world, ScheduledTickView tickView, BlockPos pos,
+    @Inject(method = "updateShape", at = @At("HEAD"), cancellable = true)
+    private void monvhua$keepInvertedVerticalFaceAttached(BlockState state, LevelReader world, ScheduledTickAccess tickView, BlockPos pos,
                                                           Direction direction, BlockPos neighborPos, BlockState neighborState,
-                                                          Random random, CallbackInfoReturnable<BlockState> cir) {
+                                                          RandomSource random, CallbackInfoReturnable<BlockState> cir) {
         Direction supportDirection = monvhua$invertedSupportDirection(state, world, pos);
         if (supportDirection == null || direction.getAxis() != Direction.Axis.Y) {
             return;
         }
 
-        boolean hasSupport = WallMountedBlock.canPlaceAt(world, pos, supportDirection);
+        boolean hasSupport = FaceAttachedHorizontalDirectionalBlock.canAttach(world, pos, supportDirection);
         if (!hasSupport) {
-            cir.setReturnValue(Blocks.AIR.getDefaultState());
+            cir.setReturnValue(Blocks.AIR.defaultBlockState());
         } else if (direction == supportDirection.getOpposite()) {
             cir.setReturnValue(state);
         }
     }
 
-    private Direction monvhua$invertedSupportDirection(BlockState state, WorldView world, BlockPos pos) {
-        if (!(world instanceof World realWorld)
-                || !state.contains(Properties.BLOCK_FACE)
-                || !GravityMagic.isInInvertedArea(realWorld.getRegistryKey(), pos.toCenterPos())) {
+    private Direction monvhua$invertedSupportDirection(BlockState state, LevelReader world, BlockPos pos) {
+        if (!(world instanceof Level realWorld)
+                || !state.hasProperty(BlockStateProperties.ATTACH_FACE)
+                || !GravityMagic.isInInvertedArea(realWorld.dimension(), pos.getCenter())) {
             return null;
         }
 
-        BlockFace face = state.get(Properties.BLOCK_FACE);
-        if (face == BlockFace.FLOOR) {
+        AttachFace face = state.getValue(BlockStateProperties.ATTACH_FACE);
+        if (face == AttachFace.FLOOR) {
             return Direction.UP;
         }
-        if (face == BlockFace.CEILING) {
+        if (face == AttachFace.CEILING) {
             return Direction.DOWN;
         }
         return null;

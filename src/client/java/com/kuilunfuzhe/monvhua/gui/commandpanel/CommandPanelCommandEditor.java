@@ -1,8 +1,7 @@
 package com.kuilunfuzhe.monvhua.gui.commandpanel;
 
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.gui.screen.Screen;
-
+import net.minecraft.client.gui.screens.Screen;
 import java.util.function.Consumer;
 
 final class CommandPanelCommandEditor {

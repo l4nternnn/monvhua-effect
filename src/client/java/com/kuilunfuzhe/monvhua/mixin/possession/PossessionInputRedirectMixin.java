@@ -3,8 +3,8 @@ package com.kuilunfuzhe.monvhua.mixin.possession;
 import com.kuilunfuzhe.monvhua.features.possession.PossessionClient;
 import com.kuilunfuzhe.monvhua.features.possession.PossessionPackets;
 import com.kuilunfuzhe.monvhua.network.SafeClientNetworking;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.util.Hand;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.InteractionHand;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
@@ -12,14 +12,14 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-@Mixin(MinecraftClient.class)
+@Mixin(Minecraft.class)
 public abstract class PossessionInputRedirectMixin {
     private static boolean monvhua$wasBreaking;
 
     @Shadow
-    private int itemUseCooldown;
+    private int rightClickDelay;
 
-    @Inject(method = "doAttack", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
     private void monvhua$redirectPossessionAttack(CallbackInfoReturnable<Boolean> cir) {
         if (!PossessionClient.isActive()) {
             return;
@@ -28,7 +28,7 @@ public abstract class PossessionInputRedirectMixin {
         cir.setReturnValue(true);
     }
 
-    @Inject(method = "handleBlockBreaking", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "continueAttack", at = @At("HEAD"), cancellable = true)
     private void monvhua$redirectPossessionBreaking(boolean breaking, CallbackInfo ci) {
         if (!PossessionClient.isActive()) {
             monvhua$wasBreaking = false;
@@ -36,9 +36,9 @@ public abstract class PossessionInputRedirectMixin {
         }
         if (breaking) {
             SafeClientNetworking.send(new PossessionPackets.ActionC2S(PossessionPackets.ActionC2S.BREAKING));
-            MinecraftClient client = (MinecraftClient) (Object) this;
+            Minecraft client = (Minecraft) (Object) this;
             if (client.player != null && !client.player.isUsingItem()) {
-                client.player.swingHand(Hand.MAIN_HAND, true);
+                client.player.swing(InteractionHand.MAIN_HAND, true);
             }
         } else if (monvhua$wasBreaking) {
             SafeClientNetworking.send(new PossessionPackets.ActionC2S(PossessionPackets.ActionC2S.BREAK_ABORT));
@@ -47,21 +47,21 @@ public abstract class PossessionInputRedirectMixin {
         ci.cancel();
     }
 
-    @Inject(method = "doItemUse", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
     private void monvhua$redirectPossessionUse(CallbackInfo ci) {
-        MinecraftClient client = (MinecraftClient) (Object) this;
+        Minecraft client = (Minecraft) (Object) this;
         if (!PossessionClient.isActive()) {
             return;
         }
-        if (client.options.useKey.isPressed() && PossessionClient.beginCancelGesture(client)) {
+        if (client.options.keyUse.isDown() && PossessionClient.beginCancelGesture(client)) {
             ci.cancel();
             return;
         }
-        if (itemUseCooldown > 0) {
+        if (rightClickDelay > 0) {
             ci.cancel();
             return;
         }
-        itemUseCooldown = 4;
+        rightClickDelay = 4;
         SafeClientNetworking.send(new PossessionPackets.ActionC2S(PossessionPackets.ActionC2S.USE));
         ci.cancel();
     }

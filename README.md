@@ -473,27 +473,31 @@
 
 ### 8.1 源码结构
 
-项目使用 Loom 的 `splitEnvironmentSourceSets()`，分为 `main`（通用 + 服务端）与 `client` 两个源集。
+项目使用 Minecraft 1.21.8 的 Mojang 官方映射和 Loom 的 `splitEnvironmentSourceSets()`，分为 `main`（通用与服务端）与 `client` 两个源集。发布 jar 通过 `remapJar` 转为 Fabric 的运行命名空间。
 
 ```text
 src/main/java/com/kuilunfuzhe/monvhua/
-  MonvhuaMod.java    入口：注册效果、网络包、命令、各子系统与 tick 循环
-  WitchRole.java     14 个角色枚举        WitchStage.java   8 个阶段枚举
+  MonvhuaMod.java    入口：按顺序装配注册、网络、命令和各功能
+  features/witchcraft/  角色、阶段、计分板和显示效果
+  features/daynight/    昼夜规则、持久化、协议和服务端钩子
+  features/{portal,gravity,paint,bodypose,forensics}/network/  各功能协议
   command/  config/  effect/  entity/  event/  features/  item/
   mixin/    network/  screen/  sound/  util/
 
 src/client/java/com/kuilunfuzhe/monvhua/
   MonvhuaModClient.java   客户端入口：渲染、GUI、HUD、按键与网络接收
+  features/bodypose/    编辑界面、视口和姿态预览渲染
+  features/daynight/    昼夜设置、客户端状态与世界时钟钩子
   client/  compat/  event/  fantasy/  features/  gui/  mixin/
   model/   network/  register/  renderer/  util/
 
-src/test/java/.../features/swing/SwingGeometryTest.java   唯一单元测试（秋千几何）
+src/test/java/.../features/   法证、区域提示、昼夜、秋千和搬运等回归测试
 ```
 
 ### 8.2 构建与运行
 
 ```bash
-./gradlew build            # 完整构建 → build/libs/
+./gradlew build -Pkl1FixedVersion  # 完整构建 → build/libs/，保留当前版本号
 ./gradlew compileJava      # 仅编译通用／服务端源集
 ./gradlew runClient        # 启动测试客户端
 ./gradlew runServer        # 启动测试服务端
@@ -510,7 +514,7 @@ src/test/java/.../features/swing/SwingGeometryTest.java   唯一单元测试（�
 `build.gradle` 在**配置阶段**就会改写 `gradle.properties`：命令行任务的最后一段名称属于
 `build`／`assemble`／`jar`／`remapJar` 时，把 `mod_version` 的 **patch 位 +1**（后缀保留），并**写回文件**。
 一次 Gradle 调用只自增一次；构建失败时也已经被改掉。因此构建后 `gradle.properties` 必然产生未提交改动，
-而要构建出与仓库声明一致的版本，需先把 `mod_version` 临时设为 `目标版本 - 1`。
+执行构建时传 `-Pkl1FixedVersion` 可使用当前声明版本并跳过写回。
 
 ### 8.4 网络包与 Mixin
 
@@ -544,7 +548,7 @@ Mixin 共 **5 个配置**：
 ## 9. 资源与本地化
 
 - 状态效果图标：`assets/monvhua/textures/mob_effect/<role>_<stage>.png`；内置皮肤：`textures/local_skin/`；
-  可由 `scripts/generate_icon.py` 批量生成图标（需 Pillow）。
+  构建直接使用仓库中现有的模组图标。
 - 语言文件：`assets/monvhua/lang/{zh_cn,en_us}.json`。**以 `zh_cn.json` 为准**，`en_us.json` 缺 39 个键
   且另有 12 个骨架部件键为英文独有。
 - 部分玩家可见文案硬编码在 Java 中（画板界面、传送门编辑器、服务端提示等），存在中英混排与编码损坏；

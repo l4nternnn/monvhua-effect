@@ -1,13 +1,13 @@
 package com.kuilunfuzhe.monvhua.features.gravity;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.block.TallPlantBlock;
-import net.minecraft.block.enums.DoubleBlockHalf;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.state.property.Properties;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.BlockView;
-import net.minecraft.world.World;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.DoublePlantBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 
 public final class InvertedDoubleBlockRenderState {
     private static final ThreadLocal<ModelState> MODEL_STATE = new ThreadLocal<>();
@@ -15,7 +15,7 @@ public final class InvertedDoubleBlockRenderState {
     private InvertedDoubleBlockRenderState() {
     }
 
-    public static void prepareModelState(RegistryKey<World> worldKey, BlockView world, BlockPos pos, BlockState state) {
+    public static void prepareModelState(ResourceKey<Level> worldKey, BlockGetter world, BlockPos pos, BlockState state) {
         BlockState replacement = replacementState(worldKey, world, pos, state);
         if (replacement == state) {
             MODEL_STATE.remove();
@@ -33,39 +33,39 @@ public final class InvertedDoubleBlockRenderState {
         return modelState.replacement;
     }
 
-    public static BlockState replacementState(RegistryKey<World> worldKey, BlockView world, BlockPos pos, BlockState state) {
-        if (!state.contains(Properties.DOUBLE_BLOCK_HALF)
-                || !(state.getBlock() instanceof TallPlantBlock)
+    public static BlockState replacementState(ResourceKey<Level> worldKey, BlockGetter world, BlockPos pos, BlockState state) {
+        if (!state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
+                || !(state.getBlock() instanceof DoublePlantBlock)
                 || !InvertedBlockContext.shouldMirror(worldKey, world, pos, state)
                 || hasInvertedCounterpart(world, pos, state)
                 || !hasNormalCounterpart(world, pos, state)) {
             return state;
         }
 
-        DoubleBlockHalf half = state.get(Properties.DOUBLE_BLOCK_HALF);
-        return state.with(Properties.DOUBLE_BLOCK_HALF, half == DoubleBlockHalf.LOWER ? DoubleBlockHalf.UPPER : DoubleBlockHalf.LOWER);
+        DoubleBlockHalf half = state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF);
+        return state.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, half == DoubleBlockHalf.LOWER ? DoubleBlockHalf.UPPER : DoubleBlockHalf.LOWER);
     }
 
-    public static boolean hasNormalCounterpart(BlockView world, BlockPos pos, BlockState state) {
-        if (!state.contains(Properties.DOUBLE_BLOCK_HALF)) {
+    public static boolean hasNormalCounterpart(BlockGetter world, BlockPos pos, BlockState state) {
+        if (!state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) {
             return false;
         }
 
-        DoubleBlockHalf half = state.get(Properties.DOUBLE_BLOCK_HALF);
+        DoubleBlockHalf half = state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF);
         return half == DoubleBlockHalf.LOWER
-                ? InvertedBlockContext.isMatchingHalf(world, pos.up(), state, DoubleBlockHalf.UPPER)
-                : InvertedBlockContext.isMatchingHalf(world, pos.down(), state, DoubleBlockHalf.LOWER);
+                ? InvertedBlockContext.isMatchingHalf(world, pos.above(), state, DoubleBlockHalf.UPPER)
+                : InvertedBlockContext.isMatchingHalf(world, pos.below(), state, DoubleBlockHalf.LOWER);
     }
 
-    public static boolean hasInvertedCounterpart(BlockView world, BlockPos pos, BlockState state) {
-        if (!state.contains(Properties.DOUBLE_BLOCK_HALF)) {
+    public static boolean hasInvertedCounterpart(BlockGetter world, BlockPos pos, BlockState state) {
+        if (!state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) {
             return false;
         }
 
-        DoubleBlockHalf half = state.get(Properties.DOUBLE_BLOCK_HALF);
+        DoubleBlockHalf half = state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF);
         return half == DoubleBlockHalf.LOWER
-                ? InvertedBlockContext.isMatchingHalf(world, pos.down(), state, DoubleBlockHalf.UPPER)
-                : InvertedBlockContext.isMatchingHalf(world, pos.up(), state, DoubleBlockHalf.LOWER);
+                ? InvertedBlockContext.isMatchingHalf(world, pos.below(), state, DoubleBlockHalf.UPPER)
+                : InvertedBlockContext.isMatchingHalf(world, pos.above(), state, DoubleBlockHalf.LOWER);
     }
 
     private record ModelState(BlockState original, BlockState replacement) {

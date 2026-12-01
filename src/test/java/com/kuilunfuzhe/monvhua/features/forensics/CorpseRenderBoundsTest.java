@@ -27,7 +27,7 @@ class CorpseRenderBoundsTest {
         assertNull(CorpseRenderBounds.of(List.of(),false));
         assertNull(CorpseRenderBounds.of(List.of(frame(1,Float.NaN,1)),false));
         var local=CorpseRenderBounds.of(List.of(frame(1,0,1)),false);
-        assertNotNull(local);var world=local.offset(new net.minecraft.util.math.Vec3d(100,64,-100));
+        assertNotNull(local);var world=local.move(new net.minecraft.world.phys.Vec3(100,64,-100));
         assertEquals(local.minX+100,world.minX);assertEquals(local.minY+64,world.minY);assertEquals(local.minZ-100,world.minZ);
     }
 }

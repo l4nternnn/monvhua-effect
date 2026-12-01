@@ -8,14 +8,14 @@ import net.caffeinemc.mods.sodium.client.render.chunk.compile.buffers.ChunkModel
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.material.Material;
 import net.caffeinemc.mods.sodium.client.render.chunk.translucent_sorting.TranslucentGeometryCollector;
 import net.caffeinemc.mods.sodium.client.world.LevelSlice;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.Sprite;
-import net.minecraft.fluid.Fluid;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.BlockRenderView;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.FluidState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Unique;
@@ -35,7 +35,7 @@ public abstract class SodiumInvertedFluidRendererMixin {
     private void monvhua$captureInvertedFluid(LevelSlice level, BlockState blockState, FluidState fluidState,
                                              BlockPos pos, BlockPos origin, TranslucentGeometryCollector collector,
                                              ChunkModelBuilder builder, Material material,
-                                             ColorProvider<FluidState> colorProvider, Sprite[] sprites, CallbackInfo ci) {
+                                             ColorProvider<FluidState> colorProvider, TextureAtlasSprite[] sprites, CallbackInfo ci) {
         this.monvhua$renderingInvertedFluid = monvhua$isInverted(pos);
     }
 
@@ -43,12 +43,12 @@ public abstract class SodiumInvertedFluidRendererMixin {
     private void monvhua$clearInvertedFluid(LevelSlice level, BlockState blockState, FluidState fluidState,
                                            BlockPos pos, BlockPos origin, TranslucentGeometryCollector collector,
                                            ChunkModelBuilder builder, Material material,
-                                           ColorProvider<FluidState> colorProvider, Sprite[] sprites, CallbackInfo ci) {
+                                           ColorProvider<FluidState> colorProvider, TextureAtlasSprite[] sprites, CallbackInfo ci) {
         this.monvhua$renderingInvertedFluid = false;
     }
 
     @Inject(method = "fluidHeight", at = @At("HEAD"), cancellable = true, remap = false)
-    private void monvhua$getInvertedFluidHeight(BlockRenderView world, Fluid fluid, BlockPos pos, Direction direction,
+    private void monvhua$getInvertedFluidHeight(BlockAndTintGetter world, Fluid fluid, BlockPos pos, Direction direction,
                                                CallbackInfoReturnable<Float> cir) {
         if (!monvhua$isInverted(pos)) {
             return;
@@ -56,9 +56,9 @@ public abstract class SodiumInvertedFluidRendererMixin {
 
         BlockState blockState = world.getBlockState(pos);
         FluidState fluidState = blockState.getFluidState();
-        if (fluid.matchesType(fluidState.getFluid())) {
-            FluidState belowState = world.getFluidState(pos.down());
-            cir.setReturnValue(fluid.matchesType(belowState.getFluid()) ? 1.0F : fluidState.getHeight());
+        if (fluid.isSame(fluidState.getType())) {
+            FluidState belowState = world.getFluidState(pos.below());
+            cir.setReturnValue(fluid.isSame(belowState.getType()) ? 1.0F : fluidState.getOwnHeight());
             return;
         }
 
@@ -69,7 +69,7 @@ public abstract class SodiumInvertedFluidRendererMixin {
             method = "render",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/compile/pipeline/DefaultFluidRenderer;isFullBlockFluidOccluded(Lnet/minecraft/world/BlockRenderView;Lnet/minecraft/util/math/BlockPos;Lnet/minecraft/util/math/Direction;Lnet/minecraft/block/BlockState;Lnet/minecraft/fluid/FluidState;)Z"
+                    target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/compile/pipeline/DefaultFluidRenderer;isFullBlockFluidOccluded"
             ),
             index = 2,
             remap = false
@@ -82,7 +82,7 @@ public abstract class SodiumInvertedFluidRendererMixin {
             method = "render",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/compile/pipeline/DefaultFluidRenderer;isSideExposed(Lnet/minecraft/world/BlockRenderView;IIILnet/minecraft/util/math/Direction;F)Z"
+                    target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/compile/pipeline/DefaultFluidRenderer;isSideExposed"
             ),
             index = 4,
             remap = false
@@ -108,7 +108,7 @@ public abstract class SodiumInvertedFluidRendererMixin {
             method = "render",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/compile/pipeline/DefaultFluidRenderer;updateQuad(Lnet/caffeinemc/mods/sodium/client/model/quad/ModelQuadViewMutable;Lnet/caffeinemc/mods/sodium/client/world/LevelSlice;Lnet/minecraft/util/math/BlockPos;Lnet/caffeinemc/mods/sodium/client/model/light/LightPipeline;Lnet/minecraft/util/math/Direction;Lnet/caffeinemc/mods/sodium/client/model/quad/properties/ModelQuadFacing;FLnet/caffeinemc/mods/sodium/client/model/color/ColorProvider;Lnet/minecraft/fluid/FluidState;)V"
+                    target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/compile/pipeline/DefaultFluidRenderer;updateQuad"
             ),
             index = 4,
             remap = false
@@ -129,7 +129,7 @@ public abstract class SodiumInvertedFluidRendererMixin {
             method = "render",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/compile/pipeline/DefaultFluidRenderer;updateQuad(Lnet/caffeinemc/mods/sodium/client/model/quad/ModelQuadViewMutable;Lnet/caffeinemc/mods/sodium/client/world/LevelSlice;Lnet/minecraft/util/math/BlockPos;Lnet/caffeinemc/mods/sodium/client/model/light/LightPipeline;Lnet/minecraft/util/math/Direction;Lnet/caffeinemc/mods/sodium/client/model/quad/properties/ModelQuadFacing;FLnet/caffeinemc/mods/sodium/client/model/color/ColorProvider;Lnet/minecraft/fluid/FluidState;)V"
+                    target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/compile/pipeline/DefaultFluidRenderer;updateQuad"
             ),
             index = 5,
             remap = false
@@ -142,7 +142,7 @@ public abstract class SodiumInvertedFluidRendererMixin {
             method = "render",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/compile/pipeline/DefaultFluidRenderer;writeQuad(Lnet/caffeinemc/mods/sodium/client/render/chunk/compile/buffers/ChunkModelBuilder;Lnet/caffeinemc/mods/sodium/client/render/chunk/translucent_sorting/TranslucentGeometryCollector;Lnet/caffeinemc/mods/sodium/client/render/chunk/terrain/material/Material;Lnet/minecraft/util/math/BlockPos;Lnet/caffeinemc/mods/sodium/client/model/quad/ModelQuadView;Lnet/caffeinemc/mods/sodium/client/model/quad/properties/ModelQuadFacing;Z)V"
+                    target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/compile/pipeline/DefaultFluidRenderer;writeQuad"
             ),
             index = 5,
             remap = false
@@ -155,7 +155,7 @@ public abstract class SodiumInvertedFluidRendererMixin {
             method = "render",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/compile/pipeline/DefaultFluidRenderer;writeQuad(Lnet/caffeinemc/mods/sodium/client/render/chunk/compile/buffers/ChunkModelBuilder;Lnet/caffeinemc/mods/sodium/client/render/chunk/translucent_sorting/TranslucentGeometryCollector;Lnet/caffeinemc/mods/sodium/client/render/chunk/terrain/material/Material;Lnet/minecraft/util/math/BlockPos;Lnet/caffeinemc/mods/sodium/client/model/quad/ModelQuadView;Lnet/caffeinemc/mods/sodium/client/model/quad/properties/ModelQuadFacing;Z)V"
+                    target = "Lnet/caffeinemc/mods/sodium/client/render/chunk/compile/pipeline/DefaultFluidRenderer;writeQuad"
             ),
             index = 6,
             remap = false
@@ -180,9 +180,9 @@ public abstract class SodiumInvertedFluidRendererMixin {
 
     @Unique
     private static boolean monvhua$isInverted(BlockPos pos) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        return client.world != null
+        Minecraft client = Minecraft.getInstance();
+        return client.level != null
                 && pos != null
-                && GravityMagic.isInInvertedArea(client.world.getRegistryKey(), pos.toCenterPos());
+                && GravityMagic.isInInvertedArea(client.level.dimension(), pos.getCenter());
     }
 }

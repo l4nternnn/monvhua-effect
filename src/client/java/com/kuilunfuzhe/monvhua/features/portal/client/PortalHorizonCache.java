@@ -1,12 +1,11 @@
 package com.kuilunfuzhe.monvhua.features.portal.client;
 
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
-import com.kuilunfuzhe.monvhua.network.portal.PortalPackets;
-import net.minecraft.util.math.BlockPos;
-
+import com.kuilunfuzhe.monvhua.features.portal.network.PortalPackets;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import net.minecraft.core.BlockPos;
 
 public final class PortalHorizonCache {
     private static final Map<BlockPos, HorizonData> DATA_BY_SOURCE = new HashMap<>();
@@ -20,7 +19,7 @@ public final class PortalHorizonCache {
         if (packet == null) {
             return;
         }
-        BlockPos sourcePos = packet.sourcePos().toImmutable();
+        BlockPos sourcePos = packet.sourcePos().immutable();
         HorizonData previous = DATA_BY_SOURCE.get(sourcePos);
         if (previous != null && packet.generation() < previous.generation()) {
             return;
@@ -64,14 +63,14 @@ public final class PortalHorizonCache {
     }
 
     public static void activate(BlockPos sourcePos) {
-        activeSourcePos = sourcePos == null ? null : sourcePos.toImmutable();
+        activeSourcePos = sourcePos == null ? null : sourcePos.immutable();
     }
 
     public static void clear(BlockPos sourcePos) {
         if (sourcePos == null) {
             return;
         }
-        BlockPos immutableSource = sourcePos.toImmutable();
+        BlockPos immutableSource = sourcePos.immutable();
         DATA_BY_SOURCE.remove(immutableSource);
     }
 
@@ -84,7 +83,7 @@ public final class PortalHorizonCache {
                               int minY, int maxY, int skyColor, int fogColor,
                               int[] heights, int[] colors) {
         public HorizonData {
-            center = center == null ? BlockPos.ORIGIN : center.toImmutable();
+            center = center == null ? BlockPos.ZERO : center.immutable();
             stepBlocks = Math.max(1, stepBlocks);
             gridRadius = Math.max(0, gridRadius);
             heights = heights == null ? new int[0] : Arrays.copyOf(heights, heights.length);

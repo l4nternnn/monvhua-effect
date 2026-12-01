@@ -6,17 +6,17 @@ import com.kuilunfuzhe.monvhua.features.dissolve.client.particle.DissolvePixelPa
 import com.kuilunfuzhe.monvhua.gui.CombinedConfigScreen;
 import com.kuilunfuzhe.monvhua.mixin.PlayerEntityRenderStateAccessor;
 import com.kuilunfuzhe.monvhua.network.dissolve.DissolvePackets;
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.fabricmc.fabric.api.client.particle.v1.ParticleFactoryRegistry;
+import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.entity.state.PlayerRenderState;
+import net.minecraft.client.resources.PlayerSkin;
+import net.minecraft.resources.ResourceLocation;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.util.SkinTextures;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.Identifier;
 
 public final class DissolveClientFeature {
     private static boolean initialized;
@@ -49,24 +49,24 @@ public final class DissolveClientFeature {
                 }));
     }
 
-    public static void overrideSkinTexture(AbstractClientPlayerEntity player, PlayerEntityRenderState state) {
+    public static void overrideSkinTexture(AbstractClientPlayer player, PlayerRenderState state) {
         if (player == null || state == null) {
             return;
         }
-        if (DissolveClientController.shouldHideName(player.getUuid())) {
-            state.displayName = null;
-            state.nameLabelPos = null;
+        if (DissolveClientController.shouldHideName(player.getUUID())) {
+            state.nameTag = null;
+            state.nameTagAttachment = null;
             state.customName = null;
         }
-        SkinTextures current = ((PlayerEntityRenderStateAccessor) state).getSkinTextures();
+        PlayerSkin current = ((PlayerEntityRenderStateAccessor) state).getSkinTextures();
         if (current == null) {
             return;
         }
-        Identifier dissolveTexture = DissolveClientController.skinTexture(player, current.texture());
+        ResourceLocation dissolveTexture = DissolveClientController.skinTexture(player, current.texture());
         if (dissolveTexture == null) {
             return;
         }
-        ((PlayerEntityRenderStateAccessor) state).setSkinTextures(new SkinTextures(
+        ((PlayerEntityRenderStateAccessor) state).setSkinTextures(new PlayerSkin(
                 dissolveTexture,
                 current.textureUrl(),
                 current.capeTexture(),
@@ -76,8 +76,8 @@ public final class DissolveClientFeature {
         ));
     }
 
-    public static void renderEdge(PlayerEntityRenderState state, PlayerEntityModel model,
-                                  MatrixStack matrices, VertexConsumerProvider consumers, int light) {
+    public static void renderEdge(PlayerRenderState state, PlayerModel model,
+                                  PoseStack matrices, MultiBufferSource consumers, int light) {
         if (state == null || model == null) {
             return;
         }

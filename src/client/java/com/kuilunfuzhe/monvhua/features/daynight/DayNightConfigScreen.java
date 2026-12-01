@@ -14,9 +14,9 @@ import icyllis.modernui.text.TextWatcher;
 import icyllis.modernui.util.DataSet;
 import icyllis.modernui.view.*;
 import icyllis.modernui.widget.*;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.Screen;
 import java.util.Locale;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 
 /** UI-thread confined multi-segment editor with separate server draft and active configuration. */
 public final class DayNightConfigScreen extends Fragment {
@@ -37,7 +37,7 @@ public final class DayNightConfigScreen extends Fragment {
 
     private DayNightConfigScreen(Screen parent) { this.parent=parent; }
     public static void open(Screen parent) {
-        MinecraftClient client=MinecraftClient.getInstance();
+        Minecraft client=Minecraft.getInstance();
         client.execute(() -> client.setScreen(MuiModApi.get().createScreen(new DayNightConfigScreen(parent),new ScreenCallback() {
             public boolean isPauseScreen() { return false; }
             public boolean hasDefaultBackground() { return false; }
@@ -103,7 +103,7 @@ public final class DayNightConfigScreen extends Fragment {
         recheck=button(secondary,"重新检测适配",() -> send(4),false);
         gap(content,8);
         LinearLayout actions=row(content,40);
-        button(actions,"取消 / 返回",() -> MinecraftClient.getInstance().execute(() -> MinecraftClient.getInstance().setScreen(parent)),false);
+        button(actions,"取消 / 返回",() -> Minecraft.getInstance().execute(() -> Minecraft.getInstance().setScreen(parent)),false);
         save=button(actions,"保存配置",() -> send(3),false);
         apply=button(actions,"应用并切换",() -> send(1),true);
         fillEditor();send(0);return root;

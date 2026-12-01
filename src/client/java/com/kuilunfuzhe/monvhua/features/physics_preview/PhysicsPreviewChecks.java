@@ -3,7 +3,9 @@ package com.kuilunfuzhe.monvhua.features.physics_preview;
 import com.google.gson.*;
 import com.kuilunfuzhe.monvhua.renderer.body.special.*;
 import com.kuilunfuzhe.monvhua.features.forensics.WoundGeometry;
-import net.minecraft.util.math.*;
+import net.minecraft.core.Direction;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import java.util.*;
@@ -19,19 +21,19 @@ final class PhysicsPreviewChecks {
             var m=surface.transform();var inverse=new Matrix4f(m).invert();
             var v=new Vector3f(.123f,.234f,.345f);
             require(inverse.transformPosition(m.transformPosition(new Vector3f(v))).distance(v)<1e-4,"Matrix inverse mismatch");
-            Box b=surface.box();
+            AABB b=surface.box();
             for(Direction face:Direction.values()) {
                 float u=.3f,w=.6f;
-                Vector3f target=new Vector3f((float)(b.minX+u*b.getLengthX()),(float)(b.minY+w*b.getLengthY()),(float)(b.minZ+u*b.getLengthZ()));
-                Vector3f normal=new Vector3f(face.getOffsetX(),face.getOffsetY(),face.getOffsetZ());
+                Vector3f target=new Vector3f((float)(b.minX+u*b.getXsize()),(float)(b.minY+w*b.getYsize()),(float)(b.minZ+u*b.getZsize()));
+                Vector3f normal=new Vector3f(face.getStepX(),face.getStepY(),face.getStepZ());
                 switch(face) {
-                    case UP,DOWN -> {target.y=(float)(face==Direction.UP?b.minY:b.maxY);target.z=(float)(b.minZ+w*b.getLengthZ());normal.y=-normal.y;}
+                    case UP,DOWN -> {target.y=(float)(face==Direction.UP?b.minY:b.maxY);target.z=(float)(b.minZ+w*b.getZsize());normal.y=-normal.y;}
                     case NORTH,SOUTH -> target.z=(float)(face==Direction.NORTH?b.minZ:b.maxZ);
                     case WEST,EAST -> target.x=(float)(face==Direction.WEST?b.minX:b.maxX);
                 }
                 var a=m.transformPosition(new Vector3f(target).fma(.1f,normal));
                 var z=m.transformPosition(new Vector3f(target).fma(-.01f,normal));
-                var hit=PhysicsPreviewPicker.pick(List.of(surface),new Vec3d(a.x,a.y,a.z),new Vec3d(z.x,z.y,z.z));
+                var hit=PhysicsPreviewPicker.pick(List.of(surface),new Vec3(a.x,a.y,a.z),new Vec3(z.x,z.y,z.z));
                 require(hit!=null&&hit.face()==face&&hit.surface().equals(surface.name()),"Wrong face: "+surface.name()+" "+face);
                 require(Math.abs(hit.u()-u)<1f/256&&Math.abs(hit.v()-w)<1f/256,"UV mismatch: "+surface.name());
             }

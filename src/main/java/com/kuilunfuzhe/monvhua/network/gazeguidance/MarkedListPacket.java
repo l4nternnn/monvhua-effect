@@ -1,44 +1,43 @@
 package com.kuilunfuzhe.monvhua.network.gazeguidance;
 
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
-
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
-public record MarkedListPacket(List<Entry> entries) implements CustomPayload {
-    public static final Id<MarkedListPacket> ID = new Id<>(Identifier.of("monvhua", "guidance_marked_list"));
-    public static final PacketCodec<RegistryByteBuf, MarkedListPacket> CODEC = PacketCodec.of(MarkedListPacket::write, MarkedListPacket::new);
+public record MarkedListPacket(List<Entry> entries) implements CustomPacketPayload {
+    public static final Type<MarkedListPacket> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "guidance_marked_list"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, MarkedListPacket> CODEC = StreamCodec.ofMember(MarkedListPacket::write, MarkedListPacket::new);
     private static boolean registered = false;
 
     public record Entry(String name, String tag) {
     }
 
-    private MarkedListPacket(RegistryByteBuf buf) {
+    private MarkedListPacket(RegistryFriendlyByteBuf buf) {
         this(readEntries(buf));
     }
 
-    private void write(RegistryByteBuf buf) {
+    private void write(RegistryFriendlyByteBuf buf) {
         buf.writeVarInt(entries.size());
         for (Entry entry : entries) {
-            buf.writeString(entry.name() == null ? "" : entry.name());
-            buf.writeString(entry.tag() == null ? "" : entry.tag());
+            buf.writeUtf(entry.name() == null ? "" : entry.name());
+            buf.writeUtf(entry.tag() == null ? "" : entry.tag());
         }
     }
 
-    private static List<Entry> readEntries(RegistryByteBuf buf) {
+    private static List<Entry> readEntries(RegistryFriendlyByteBuf buf) {
         int size = buf.readVarInt();
         List<Entry> entries = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {
-            entries.add(new Entry(buf.readString(), buf.readString()));
+            entries.add(new Entry(buf.readUtf(), buf.readUtf()));
         }
         return entries;
     }
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 

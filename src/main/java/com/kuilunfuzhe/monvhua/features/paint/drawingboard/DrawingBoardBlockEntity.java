@@ -1,22 +1,22 @@
 package com.kuilunfuzhe.monvhua.features.paint.drawingboard;
 
 import com.mojang.serialization.Codec;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.network.listener.ClientPlayPacketListener;
-import net.minecraft.network.packet.Packet;
-import net.minecraft.network.packet.s2c.play.BlockEntityUpdateS2CPacket;
-import net.minecraft.registry.RegistryWrapper;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.storage.ReadView;
-import net.minecraft.storage.WriteView;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.MathHelper;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.stream.IntStream;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 
 public class DrawingBoardBlockEntity extends BlockEntity {
     public static final int WIDTH = 100;
@@ -164,24 +164,24 @@ public class DrawingBoardBlockEntity extends BlockEntity {
     }
 
     private void sync() {
-        markDirty();
-        if (world instanceof ServerWorld serverWorld) {
-            serverWorld.getChunkManager().markForUpdate(pos);
+        setChanged();
+        if (level instanceof ServerLevel serverWorld) {
+            serverWorld.getChunkSource().blockChanged(worldPosition);
         }
     }
 
     @Override
-    public @Nullable Packet<ClientPlayPacketListener> toUpdatePacket() {
-        return BlockEntityUpdateS2CPacket.create(this, (blockEntity, registries) -> createClientSyncNbt());
+    public @Nullable Packet<ClientGamePacketListener> getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this, (blockEntity, registries) -> createClientSyncNbt());
     }
 
     @Override
-    public NbtCompound toInitialChunkDataNbt(RegistryWrapper.WrapperLookup registries) {
+    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
         return createClientSyncNbt();
     }
 
-    private NbtCompound createClientSyncNbt() {
-        NbtCompound nbt = new NbtCompound();
+    private CompoundTag createClientSyncNbt() {
+        CompoundTag nbt = new CompoundTag();
         nbt.putInt("canvas_width", canvasWidth);
         nbt.putInt("canvas_height", canvasHeight);
         nbt.putInt("version", version);
@@ -189,10 +189,10 @@ public class DrawingBoardBlockEntity extends BlockEntity {
     }
 
     @Override
-    protected void readData(ReadView view) {
-        super.readData(view);
-        int nextWidth = sanitizeWidth(view.getInt("canvas_width", WIDTH));
-        int nextHeight = sanitizeHeight(nextWidth, view.getInt("canvas_height", heightForWidth(nextWidth)));
+    protected void loadAdditional(ValueInput view) {
+        super.loadAdditional(view);
+        int nextWidth = sanitizeWidth(view.getIntOr("canvas_width", WIDTH));
+        int nextHeight = sanitizeHeight(nextWidth, view.getIntOr("canvas_height", heightForWidth(nextWidth)));
         int[] storedPixels = view.read("pixels", PIXELS_CODEC).orElse(null);
         if (storedPixels != null) {
             canvasWidth = nextWidth;
@@ -213,23 +213,23 @@ public class DrawingBoardBlockEntity extends BlockEntity {
     }
 
     @Override
-    protected void writeData(WriteView view) {
-        super.writeData(view);
+    protected void saveAdditional(ValueOutput view) {
+        super.saveAdditional(view);
         view.putInt("canvas_width", canvasWidth);
         view.putInt("canvas_height", canvasHeight);
-        view.put("pixels", PIXELS_CODEC, pixels);
+        view.store("pixels", PIXELS_CODEC, pixels);
     }
 
     public static int sanitizeWidth(int width) {
-        return MathHelper.clamp(width, MIN_WIDTH, MAX_WIDTH);
+        return Mth.clamp(width, MIN_WIDTH, MAX_WIDTH);
     }
 
     public static int heightForWidth(int width) {
-        return Math.max(1, MathHelper.ceil(sanitizeWidth(width) * (HEIGHT / (float) WIDTH)));
+        return Math.max(1, Mth.ceil(sanitizeWidth(width) * (HEIGHT / (float) WIDTH)));
     }
 
     private static int sanitizeHeight(int width, int height) {
-        return height <= 0 ? heightForWidth(width) : MathHelper.clamp(height, 1, MAX_WIDTH * HEIGHT / WIDTH);
+        return height <= 0 ? heightForWidth(width) : Mth.clamp(height, 1, MAX_WIDTH * HEIGHT / WIDTH);
     }
 
     private static int[] sanitize(int[] source, int width, int height) {

@@ -3,23 +3,23 @@ package com.kuilunfuzhe.monvhua.features.binding;
 import com.kuilunfuzhe.monvhua.network.SafeClientNetworking;
 import com.kuilunfuzhe.monvhua.features.carryentity.CarryPoseClientState;
 import com.kuilunfuzhe.monvhua.network.binding.BindingPackets;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.client.render.LightmapTextureManager;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.entity.Entity;
-import net.minecraft.item.Items;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.LightType;
-import net.minecraft.world.World;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 import java.util.Map;
@@ -38,22 +38,22 @@ public final class PlayerBindingClient {
 
         UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
             if (trySendStruggle(player, hand)) {
-                return ActionResult.SUCCESS;
+                return InteractionResult.SUCCESS;
             }
-            return ActionResult.PASS;
+            return InteractionResult.PASS;
         });
 
         UseItemCallback.EVENT.register((player, world, hand) -> {
             if (trySendStruggle(player, hand)) {
-                return ActionResult.SUCCESS;
+                return InteractionResult.SUCCESS;
             }
-            return ActionResult.PASS;
+            return InteractionResult.PASS;
         });
     }
 
     public static boolean handleScroll(double yOffset) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null || client.currentScreen != null || !client.player.getMainHandStack().isOf(Items.LEAD) || !isHoldingBinding(client.player)) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.player == null || client.screen != null || !client.player.getMainHandItem().is(Items.LEAD) || !isHoldingBinding(client.player)) {
             return false;
         }
         int direction = yOffset > 0.0D ? 1 : -1;
@@ -61,15 +61,15 @@ public final class PlayerBindingClient {
         return true;
     }
 
-    public static boolean isBoundTarget(ClientPlayerEntity player) {
-        return player != null && BINDINGS_BY_TARGET.containsKey(player.getUuid());
+    public static boolean isBoundTarget(LocalPlayer player) {
+        return player != null && BINDINGS_BY_TARGET.containsKey(player.getUUID());
     }
 
-    public static boolean isHoldingBinding(ClientPlayerEntity player) {
+    public static boolean isHoldingBinding(LocalPlayer player) {
         if (player == null) {
             return false;
         }
-        UUID playerUuid = player.getUuid();
+        UUID playerUuid = player.getUUID();
         for (BindingView view : BINDINGS_BY_TARGET.values()) {
             if (view.holderUuid.equals(playerUuid)) {
                 return true;
@@ -79,17 +79,17 @@ public final class PlayerBindingClient {
     }
 
     public static void render(WorldRenderContext context) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.world == null || BINDINGS_BY_TARGET.isEmpty() || context.consumers() == null || context.matrixStack() == null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null || BINDINGS_BY_TARGET.isEmpty() || context.consumers() == null || context.matrixStack() == null) {
             return;
         }
-        Vec3d camera = context.camera().getPos();
-        Matrix4f matrix = context.matrixStack().peek().getPositionMatrix();
-        VertexConsumer vertices = context.consumers().getBuffer(RenderLayer.getLeash());
+        Vec3 camera = context.camera().getPosition();
+        Matrix4f matrix = context.matrixStack().last().pose();
+        VertexConsumer vertices = context.consumers().getBuffer(RenderType.leash());
         for (BindingView view : BINDINGS_BY_TARGET.values()) {
             Entity holder = entityByView(client, view.holderUuid, view.holderId);
             Entity target = entityByView(client, view.targetUuid, view.targetId);
-            if (holder == null || target == null || holder.getWorld() != target.getWorld()) {
+            if (holder == null || target == null || holder.level() != target.level()) {
                 continue;
             }
             drawBinding(vertices, matrix, camera, holder, target);
@@ -105,44 +105,44 @@ public final class PlayerBindingClient {
                 new BindingView(packet.holderUuid(), packet.targetUuid(), packet.holderId(), packet.targetId(), packet.length()));
     }
 
-    private static boolean trySendStruggle(net.minecraft.entity.player.PlayerEntity player, Hand hand) {
-        if (!(player instanceof ClientPlayerEntity clientPlayer) || hand != Hand.MAIN_HAND) {
+    private static boolean trySendStruggle(net.minecraft.world.entity.player.Player player, InteractionHand hand) {
+        if (!(player instanceof LocalPlayer clientPlayer) || hand != InteractionHand.MAIN_HAND) {
             return false;
         }
-        if (!isBoundTarget(clientPlayer) || !clientPlayer.isSneaking()) {
+        if (!isBoundTarget(clientPlayer) || !clientPlayer.isShiftKeyDown()) {
             return false;
         }
         if (CarryPoseClientState.isAnyCarrier(clientPlayer.getId()) || CarryPoseClientState.isCarried(clientPlayer.getId())) {
             return false;
         }
-        if (!clientPlayer.getMainHandStack().isEmpty() || !clientPlayer.getOffHandStack().isEmpty()) {
+        if (!clientPlayer.getMainHandItem().isEmpty() || !clientPlayer.getOffhandItem().isEmpty()) {
             return false;
         }
         SafeClientNetworking.send(new BindingPackets.StruggleC2S());
         return true;
     }
 
-    private static Entity entityByView(MinecraftClient client, UUID uuid, int entityId) {
-        Entity byId = entityId >= 0 ? client.world.getEntityById(entityId) : null;
-        if (byId != null && byId.getUuid().equals(uuid)) {
+    private static Entity entityByView(Minecraft client, UUID uuid, int entityId) {
+        Entity byId = entityId >= 0 ? client.level.getEntity(entityId) : null;
+        if (byId != null && byId.getUUID().equals(uuid)) {
             return byId;
         }
-        for (Entity entity : client.world.getEntities()) {
-            if (entity.getUuid().equals(uuid)) {
+        for (Entity entity : client.level.entitiesForRendering()) {
+            if (entity.getUUID().equals(uuid)) {
                 return entity;
             }
         }
         return null;
     }
 
-    private static void drawBinding(VertexConsumer vertices, Matrix4f matrix, Vec3d camera, Entity holder, Entity target) {
-        float tickProgress = MinecraftClient.getInstance().getRenderTickCounter().getTickProgress(false);
-        Vec3d start = holder.getLerpedPos(tickProgress)
-                .add(0.0D, holder.getStandingEyeHeight() * 0.72D, 0.0D);
-        Vec3d end = target.getLerpedPos(tickProgress)
-                .add(0.0D, target.getStandingEyeHeight() * 0.62D, 0.0D);
-        Vec3d delta = end.subtract(start);
-        if (delta.lengthSquared() < 1.0E-6D) {
+    private static void drawBinding(VertexConsumer vertices, Matrix4f matrix, Vec3 camera, Entity holder, Entity target) {
+        float tickProgress = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false);
+        Vec3 start = holder.getPosition(tickProgress)
+                .add(0.0D, holder.getEyeHeight() * 0.72D, 0.0D);
+        Vec3 end = target.getPosition(tickProgress)
+                .add(0.0D, target.getEyeHeight() * 0.62D, 0.0D);
+        Vec3 delta = end.subtract(start);
+        if (delta.lengthSqr() < 1.0E-6D) {
             return;
         }
 
@@ -155,11 +155,11 @@ public final class PlayerBindingClient {
         }
         float sideX = dz * horizontalInvLength * 0.025F;
         float sideZ = dx * horizontalInvLength * 0.025F;
-        Vec3d origin = start.subtract(camera);
-        int startBlockLight = lightLevel(holder.getWorld(), LightType.BLOCK, start);
-        int endBlockLight = lightLevel(target.getWorld(), LightType.BLOCK, end);
-        int startSkyLight = lightLevel(holder.getWorld(), LightType.SKY, start);
-        int endSkyLight = lightLevel(target.getWorld(), LightType.SKY, end);
+        Vec3 origin = start.subtract(camera);
+        int startBlockLight = lightLevel(holder.level(), LightLayer.BLOCK, start);
+        int endBlockLight = lightLevel(target.level(), LightLayer.BLOCK, end);
+        int startSkyLight = lightLevel(holder.level(), LightLayer.SKY, start);
+        int endSkyLight = lightLevel(target.level(), LightLayer.SKY, end);
         int segments = 24;
         for (int i = 0; i <= segments; i++) {
             emitVanillaLeashSegment(vertices, matrix, origin, dx, dy, dz, 0.05F, 0.05F, sideX, sideZ, i, false,
@@ -171,7 +171,7 @@ public final class PlayerBindingClient {
         }
     }
 
-    private static void emitVanillaLeashSegment(VertexConsumer vertices, Matrix4f matrix, Vec3d origin,
+    private static void emitVanillaLeashSegment(VertexConsumer vertices, Matrix4f matrix, Vec3 origin,
                                                 float dx, float dy, float dz, float height, float yOffset,
                                                 float sideX, float sideZ, int index, boolean reverse,
                                                 int startBlockLight, int endBlockLight,
@@ -179,7 +179,7 @@ public final class PlayerBindingClient {
         float t = index / 24.0F;
         int blockLight = Math.round(startBlockLight + (endBlockLight - startBlockLight) * t);
         int skyLight = Math.round(startSkyLight + (endSkyLight - startSkyLight) * t);
-        int light = LightmapTextureManager.pack(blockLight, skyLight);
+        int light = LightTexture.pack(blockLight, skyLight);
         float shade = (index % 2 == (reverse ? 1 : 0)) ? 0.7F : 1.0F;
         float red = 0.5F * shade;
         float green = 0.4F * shade;
@@ -193,16 +193,16 @@ public final class PlayerBindingClient {
 
     private static void emitVertex(VertexConsumer vertices, Matrix4f matrix, float x, float y, float z,
                                    float red, float green, float blue, int light) {
-        vertices.vertex(matrix, x, y, z)
-                .color(red, green, blue, 1.0F)
-                .light(light);
+        vertices.addVertex(matrix, x, y, z)
+                .setColor(red, green, blue, 1.0F)
+                .setLight(light);
     }
 
-    private static int lightLevel(World world, LightType type, Vec3d pos) {
+    private static int lightLevel(Level world, LightLayer type, Vec3 pos) {
         if (world == null) {
-            return type == LightType.BLOCK ? 15 : 0;
+            return type == LightLayer.BLOCK ? 15 : 0;
         }
-        return world.getLightLevel(type, BlockPos.ofFloored(pos));
+        return world.getBrightness(type, BlockPos.containing(pos));
     }
 
     private record BindingView(UUID holderUuid, UUID targetUuid, int holderId, int targetId, double length) {

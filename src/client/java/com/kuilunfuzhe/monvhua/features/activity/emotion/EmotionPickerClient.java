@@ -2,7 +2,7 @@ package com.kuilunfuzhe.monvhua.features.activity.emotion;
 
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
-import net.minecraft.client.gui.screen.ChatScreen;
+import net.minecraft.client.gui.screens.ChatScreen;
 
 public final class EmotionPickerClient {
     private static boolean initialized;

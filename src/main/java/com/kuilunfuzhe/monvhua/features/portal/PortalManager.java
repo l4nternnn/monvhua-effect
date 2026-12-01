@@ -1,27 +1,26 @@
 package com.kuilunfuzhe.monvhua.features.portal;
 
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
-import com.kuilunfuzhe.monvhua.network.portal.PortalPackets;
+import com.kuilunfuzhe.monvhua.features.portal.network.PortalPackets;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ChunkTicketType;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.Heightmap;
-import net.minecraft.world.World;
-import net.minecraft.world.chunk.WorldChunk;
-
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.Vec3;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -44,7 +43,7 @@ public final class PortalManager {
     private static final double REMOTE_REQUEST_DISTANCE_SQUARED = 256.0D * 256.0D;
 
     private static final Set<PortalEndpoint> PORTALS = ConcurrentHashMap.newKeySet();
-    private static final ConcurrentHashMap<UUID, Vec3d> LAST_POSITIONS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<UUID, Vec3> LAST_POSITIONS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<UUID, Integer> COOLDOWNS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, PortalGroup> GROUPS = new ConcurrentHashMap<>();
     private static final Set<BlockPos> CLEARING_PORTALS = ConcurrentHashMap.newKeySet();
@@ -68,20 +67,20 @@ public final class PortalManager {
         ServerTickEvents.END_WORLD_TICK.register(PortalManager::tickWorld);
     }
 
-    public static void onPortalPlaced(World world, BlockPos pos, PortalBlockEntity portal) {
+    public static void onPortalPlaced(Level world, BlockPos pos, PortalBlockEntity portal) {
         if (portal.isController()) {
             registerPortal(world, pos);
         }
     }
 
-    public static void onPortalRemoved(World world, BlockPos pos) {
+    public static void onPortalRemoved(Level world, BlockPos pos) {
         unregisterPortal(world, pos);
         removeEndpoint(pos);
-        if (!(world instanceof ServerWorld serverWorld)) {
+        if (!(world instanceof ServerLevel serverWorld)) {
             return;
         }
         PortalGroupStore.get(serverWorld).removeEndpoint(pos);
-        RegistryKey<World> worldKey = serverWorld.getRegistryKey();
+        ResourceKey<Level> worldKey = serverWorld.dimension();
         for (PortalEndpoint endpoint : new ArrayList<>(PORTALS)) {
             if (!endpoint.worldKey().equals(worldKey)) {
                 continue;
@@ -96,15 +95,15 @@ public final class PortalManager {
         }
     }
 
-    public static void onPortalBlockRemoved(ServerWorld world, BlockPos pos, BlockState removedState) {
+    public static void onPortalBlockRemoved(ServerLevel world, BlockPos pos, BlockState removedState) {
         if (CLEARING_PORTALS.contains(pos)) {
             return;
         }
         BlockPos controllerPos = pos;
         BlockEntity blockEntity = world.getBlockEntity(pos);
         if (blockEntity instanceof PortalBlockEntity portal) {
-            controllerPos = portal.isController() ? portal.getPos() : portal.getOrigin();
-        } else if (!removedState.get(PortalBlock.CONTROLLER)) {
+            controllerPos = portal.isController() ? portal.getBlockPos() : portal.getOrigin();
+        } else if (!removedState.getValue(PortalBlock.CONTROLLER)) {
             return;
         }
         PortalBlockEntity controller = getController(world, controllerPos);
@@ -115,15 +114,15 @@ public final class PortalManager {
         }
     }
 
-    public static void onFrameRemoved(ServerWorld world, BlockPos framePos) {
+    public static void onFrameRemoved(ServerLevel world, BlockPos framePos) {
         Set<BlockPos> checkedControllers = new HashSet<>();
-        for (BlockPos checkPos : BlockPos.iterate(framePos.add(-1, -1, -1), framePos.add(1, 1, 1))) {
+        for (BlockPos checkPos : BlockPos.betweenClosed(framePos.offset(-1, -1, -1), framePos.offset(1, 1, 1))) {
             BlockEntity blockEntity = world.getBlockEntity(checkPos);
             if (!(blockEntity instanceof PortalBlockEntity portal)) {
                 continue;
             }
-            BlockPos controllerPos = portal.isController() ? portal.getPos() : portal.getOrigin();
-            if (!checkedControllers.add(controllerPos.toImmutable())) {
+            BlockPos controllerPos = portal.isController() ? portal.getBlockPos() : portal.getOrigin();
+            if (!checkedControllers.add(controllerPos.immutable())) {
                 continue;
             }
             PortalBlockEntity controller = getController(world, controllerPos);
@@ -133,24 +132,24 @@ public final class PortalManager {
         }
     }
 
-    public static boolean tryCreateAt(ServerWorld world, BlockPos framePos, PlayerEntity player, Direction positiveFacing) {
+    public static boolean tryCreateAt(ServerLevel world, BlockPos framePos, Player player, Direction positiveFacing) {
         Direction facing = positiveFacing == null ? Direction.NORTH : positiveFacing;
         Structure structure = detectStructure(world, facing.getAxis(), framePos);
         if (structure != null) {
             createSurface(world, structure, facing);
-            if (player instanceof ServerPlayerEntity serverPlayer) {
+            if (player instanceof ServerPlayer serverPlayer) {
                 openEditor(world, structure.origin(), serverPlayer);
             }
             return true;
         }
         if (player != null) {
-            player.sendMessage(Text.literal("Portal frame: no closed rectangular frame found"), true);
+            player.displayClientMessage(Component.literal("Portal frame: no closed rectangular frame found"), true);
         }
         return false;
     }
 
-    public static void openEditor(ServerWorld world, BlockPos controllerPos, PlayerEntity player) {
-        if (!(player instanceof ServerPlayerEntity serverPlayer)
+    public static void openEditor(ServerLevel world, BlockPos controllerPos, Player player) {
+        if (!(player instanceof ServerPlayer serverPlayer)
                 || !(world.getBlockEntity(controllerPos) instanceof PortalBlockEntity portal)
                 || !portal.isController()) {
             return;
@@ -160,8 +159,8 @@ public final class PortalManager {
         sendEditor(serverPlayer, portal);
     }
 
-    public static void bindToGroup(ServerPlayerEntity player, BlockPos controllerPos, String groupId) {
-        if (!(player.getWorld() instanceof ServerWorld world)
+    public static void bindToGroup(ServerPlayer player, BlockPos controllerPos, String groupId) {
+        if (!(player.level() instanceof ServerLevel world)
                 || !canEdit(player, controllerPos)
                 || !(world.getBlockEntity(controllerPos) instanceof PortalBlockEntity portal)
                 || !portal.isController()) {
@@ -171,14 +170,14 @@ public final class PortalManager {
         registerPortal(world, controllerPos);
         String clean = sanitizeGroup(groupId);
         if (clean.isEmpty()) {
-            player.sendMessage(Text.literal("Portal group name is empty"), true);
+            player.displayClientMessage(Component.literal("Portal group name is empty"), true);
             return;
         }
         removeEndpoint(controllerPos);
         PortalGroupStore.get(world).removeEndpoint(controllerPos);
         PortalGroup group = GROUPS.computeIfAbsent(clean, PortalGroup::new);
         if (!group.add(controllerPos)) {
-            player.sendMessage(Text.literal("Portal group already has two endpoints"), true);
+            player.displayClientMessage(Component.literal("Portal group already has two endpoints"), true);
             sendEditor(player, portal);
             return;
         }
@@ -188,12 +187,12 @@ public final class PortalManager {
         sendEditor(player, portal);
     }
 
-    public static void deleteGroup(ServerPlayerEntity player, String groupId) {
+    public static void deleteGroup(ServerPlayer player, String groupId) {
         String clean = sanitizeGroup(groupId);
         if (clean.isEmpty()) {
             return;
         }
-        if (!(player.getWorld() instanceof ServerWorld world)) {
+        if (!(player.level() instanceof ServerLevel world)) {
             return;
         }
         loadStoredGroups(world);
@@ -205,22 +204,22 @@ public final class PortalManager {
         PortalGroupStore.get(world).deleteGroup(clean);
     }
 
-    public static void requestRemoteView(ServerPlayerEntity player, BlockPos sourcePos) {
+    public static void requestRemoteView(ServerPlayer player, BlockPos sourcePos) {
         requestRemoteView(player, sourcePos, null);
     }
 
-    public static void closeRemoteViewRequest(ServerPlayerEntity player, BlockPos sourcePos) {
+    public static void closeRemoteViewRequest(ServerPlayer player, BlockPos sourcePos) {
         if (player == null || sourcePos == null) {
             return;
         }
-        RemoteViewKey remoteViewKey = new RemoteViewKey(player.getUuid(), sourcePos);
+        RemoteViewKey remoteViewKey = new RemoteViewKey(player.getUUID(), sourcePos);
         closeRemoteView(player, REMOTE_VIEWS.remove(remoteViewKey));
     }
 
-    public static void requestRemoteView(ServerPlayerEntity player, BlockPos sourcePos, BlockPos requestedViewCenter) {
-        RemoteViewKey remoteViewKey = new RemoteViewKey(player.getUuid(), sourcePos);
-        if (!(player.getWorld() instanceof ServerWorld world)
-                || Vec3d.ofCenter(sourcePos).squaredDistanceTo(player.getEyePos()) > REMOTE_REQUEST_DISTANCE_SQUARED) {
+    public static void requestRemoteView(ServerPlayer player, BlockPos sourcePos, BlockPos requestedViewCenter) {
+        RemoteViewKey remoteViewKey = new RemoteViewKey(player.getUUID(), sourcePos);
+        if (!(player.level() instanceof ServerLevel world)
+                || Vec3.atCenterOf(sourcePos).distanceToSqr(player.getEyePosition()) > REMOTE_REQUEST_DISTANCE_SQUARED) {
             return;
         }
         PortalBlockEntity source = getController(world, sourcePos);
@@ -236,20 +235,20 @@ public final class PortalManager {
         BlockPos mappedViewCenter = mapRemoteViewCenter(player, source, target);
         BlockPos viewCenter = sanitizeRemoteViewCenter(mappedViewCenter, requestedViewCenter);
         int remoteRadius = PortalViewConfig.clampRemoteRadius(
-                world.getServer().getPlayerManager().getViewDistance()
+                world.getServer().getPlayerList().getViewDistance()
         );
 
         RemoteViewSubscription existing = REMOTE_VIEWS.get(remoteViewKey);
         if (existing != null
                 && existing.world == world
-                && existing.targetPos.equals(target.getPos())
+                && existing.targetPos.equals(target.getBlockPos())
                 && existing.radius == remoteRadius) {
-            existing.lastRequestTick = world.getTime();
+            existing.lastRequestTick = world.getGameTime();
             boolean recentered = existing.recenter(viewCenter);
             logRemoteViewRequest(
                     player,
-                    source.getPos(),
-                    target.getPos(),
+                    source.getBlockPos(),
+                    target.getBlockPos(),
                     mappedViewCenter,
                     requestedViewCenter,
                     viewCenter,
@@ -267,18 +266,18 @@ public final class PortalManager {
         RemoteViewSubscription subscription =
                 new RemoteViewSubscription(
                         world,
-                        source.getPos(),
-                        target.getPos(),
+                        source.getBlockPos(),
+                        target.getBlockPos(),
                         viewCenter,
                         remoteRadius,
                         generation,
-                        world.getTime()
+                        world.getGameTime()
                 );
         REMOTE_VIEWS.put(remoteViewKey, subscription);
         logRemoteViewRequest(
                 player,
-                source.getPos(),
-                target.getPos(),
+                source.getBlockPos(),
+                target.getBlockPos(),
                 mappedViewCenter,
                 requestedViewCenter,
                 viewCenter,
@@ -289,7 +288,7 @@ public final class PortalManager {
         sendRemoteHorizon(player, subscription);
     }
 
-    private static void sendRemoteViewState(ServerPlayerEntity player, RemoteViewSubscription subscription) {
+    private static void sendRemoteViewState(ServerPlayer player, RemoteViewSubscription subscription) {
         ServerPlayNetworking.send(player, new PortalPackets.RemoteViewStateS2C(
                 true,
                 subscription.sourcePos,
@@ -300,9 +299,9 @@ public final class PortalManager {
         ));
     }
 
-    public static void markRemoteChunkDirty(ServerWorld world, BlockPos pos) {
+    public static void markRemoteChunkDirty(ServerLevel world, BlockPos pos) {
         long chunkKey = new ChunkPos(pos).toLong();
-        long dueTick = world.getTime() + PortalViewConfig.REMOTE_DIRTY_DELAY_TICKS;
+        long dueTick = world.getGameTime() + PortalViewConfig.REMOTE_DIRTY_DELAY_TICKS;
         for (RemoteViewSubscription subscription : REMOTE_VIEWS.values()) {
             if (subscription.world == world && subscription.contains(chunkKey)) {
                 subscription.dirtyChunks.merge(chunkKey, dueTick, Math::min);
@@ -310,7 +309,7 @@ public final class PortalManager {
         }
     }
 
-    private static void sendEditor(ServerPlayerEntity player, PortalBlockEntity portal) {
+    private static void sendEditor(ServerPlayer player, PortalBlockEntity portal) {
         List<String> names = new ArrayList<>();
         List<Integer> counts = new ArrayList<>();
         List<PortalGroup> groups = new ArrayList<>(GROUPS.values());
@@ -320,28 +319,28 @@ public final class PortalManager {
             counts.add(group.count());
         }
         ServerPlayNetworking.send(player, new PortalPackets.OpenEditorS2C(
-                portal.getPos(),
+                portal.getBlockPos(),
                 portal.getGroupId(),
                 names.toArray(String[]::new),
                 counts.stream().mapToInt(Integer::intValue).toArray()
         ));
     }
 
-    private static boolean canEdit(ServerPlayerEntity player, BlockPos pos) {
-        return Vec3d.ofCenter(pos).squaredDistanceTo(player.getEyePos()) <= 64.0D;
+    private static boolean canEdit(ServerPlayer player, BlockPos pos) {
+        return Vec3.atCenterOf(pos).distanceToSqr(player.getEyePosition()) <= 64.0D;
     }
 
-    private static void registerExistingEndpoint(ServerWorld world, PortalBlockEntity portal) {
-        registerPortal(world, portal.getPos());
+    private static void registerExistingEndpoint(ServerLevel world, PortalBlockEntity portal) {
+        registerPortal(world, portal.getBlockPos());
         if (!portal.getGroupId().isEmpty()) {
             PortalGroup group = GROUPS.computeIfAbsent(portal.getGroupId(), PortalGroup::new);
-            if (group.add(portal.getPos())) {
+            if (group.add(portal.getBlockPos())) {
                 persistGroup(world, group);
             }
         }
     }
 
-    private static void loadStoredGroups(ServerWorld world) {
+    private static void loadStoredGroups(ServerLevel world) {
         PortalGroupStore store = PortalGroupStore.get(world);
         for (String name : store.names()) {
             String clean = sanitizeGroup(name);
@@ -355,7 +354,7 @@ public final class PortalManager {
         }
     }
 
-    private static void persistGroup(ServerWorld world, PortalGroup group) {
+    private static void persistGroup(ServerLevel world, PortalGroup group) {
         if (group != null) {
             PortalGroupStore.get(world).setEndpoints(group.id, group.positions());
         }
@@ -367,11 +366,11 @@ public final class PortalManager {
         }
     }
 
-    private static void clearEndpoint(World world, BlockPos pos) {
+    private static void clearEndpoint(Level world, BlockPos pos) {
         if (pos == null) {
             return;
         }
-        PortalBlockEntity portal = world instanceof ServerWorld serverWorld
+        PortalBlockEntity portal = world instanceof ServerLevel serverWorld
                 ? getController(serverWorld, pos)
                 : world.getBlockEntity(pos) instanceof PortalBlockEntity found ? found : null;
         if (portal != null) {
@@ -380,7 +379,7 @@ public final class PortalManager {
         }
     }
 
-    private static void relinkGroup(ServerWorld world, PortalGroup group) {
+    private static void relinkGroup(ServerLevel world, PortalGroup group) {
         PortalBlockEntity first = group.first == null ? null : getController(world, group.first);
         PortalBlockEntity second = group.second == null ? null : getController(world, group.second);
         if (first == null || second == null) {
@@ -392,14 +391,14 @@ public final class PortalManager {
             }
             return;
         }
-        registerPortal(world, first.getPos());
-        registerPortal(world, second.getPos());
-        long activeTick = world.getTime() + ACTIVATION_DELAY_TICKS;
-        first.setTarget(second.getPos(), second.getFacing(), second.getPortalCenter(), activeTick);
-        second.setTarget(first.getPos(), first.getFacing(), first.getPortalCenter(), activeTick);
+        registerPortal(world, first.getBlockPos());
+        registerPortal(world, second.getBlockPos());
+        long activeTick = world.getGameTime() + ACTIVATION_DELAY_TICKS;
+        first.setTarget(second.getBlockPos(), second.getFacing(), second.getPortalCenter(), activeTick);
+        second.setTarget(first.getBlockPos(), first.getFacing(), first.getPortalCenter(), activeTick);
     }
 
-    private static PortalBlockEntity getController(ServerWorld world, BlockPos pos) {
+    private static PortalBlockEntity getController(ServerLevel world, BlockPos pos) {
         if (pos == null) {
             return null;
         }
@@ -418,7 +417,7 @@ public final class PortalManager {
         return trimmed;
     }
 
-    private static Structure detectStructure(ServerWorld world, Direction.Axis axis, BlockPos framePos) {
+    private static Structure detectStructure(ServerLevel world, Direction.Axis axis, BlockPos framePos) {
         int fixed = fixed(axis, framePos);
         int h = horizontal(axis, framePos);
         int y = vertical(axis, framePos);
@@ -432,7 +431,7 @@ public final class PortalManager {
         return null;
     }
 
-    private static Structure floodInterior(ServerWorld world, Direction.Axis axis, int fixed, int seedH, int seedY) {
+    private static Structure floodInterior(ServerLevel world, Direction.Axis axis, int fixed, int seedH, int seedY) {
         BlockPos seedPos = pos(axis, fixed, seedH, seedY);
         if (!isInterior(world.getBlockState(seedPos))) {
             return null;
@@ -487,7 +486,7 @@ public final class PortalManager {
         return new Structure(axis, fixed, minH, minY, width, height, pos(axis, fixed, minH, minY));
     }
 
-    private static void addInteriorNeighbor(ServerWorld world, Direction.Axis axis, int fixed, int h, int y,
+    private static void addInteriorNeighbor(ServerLevel world, Direction.Axis axis, int fixed, int h, int y,
                                             Set<Cell> visited, ArrayDeque<Cell> queue) {
         Cell cell = new Cell(h, y);
         if (!visited.contains(cell) && isInterior(world.getBlockState(pos(axis, fixed, h, y)))) {
@@ -497,26 +496,26 @@ public final class PortalManager {
     }
 
     private static boolean isFrame(BlockState state) {
-        return state.isOf(PortalItems.FRAME_BLOCK);
+        return state.is(PortalItems.FRAME_BLOCK);
     }
 
     private static boolean isInterior(BlockState state) {
         return state.isAir()
-                || state.isReplaceable()
-                || state.isOf(Blocks.FIRE)
-                || state.isOf(PortalItems.PORTAL_BLOCK);
+                || state.canBeReplaced()
+                || state.is(Blocks.FIRE)
+                || state.is(PortalItems.PORTAL_BLOCK);
     }
 
-    private static void createSurface(ServerWorld world, Structure structure, Direction facing) {
+    private static void createSurface(ServerLevel world, Structure structure, Direction facing) {
         BlockPos origin = structure.origin();
         for (int y = 0; y < structure.height(); y++) {
             for (int h = 0; h < structure.width(); h++) {
                 BlockPos pos = pos(structure.axis(), structure.fixed(), structure.minH() + h, structure.minY() + y);
                 boolean controller = pos.equals(origin);
-                BlockState state = PortalItems.PORTAL_BLOCK.getDefaultState()
-                        .with(PortalBlock.FACING, facing)
-                        .with(PortalBlock.CONTROLLER, controller);
-                world.setBlockState(pos, state, Block.NOTIFY_ALL);
+                BlockState state = PortalItems.PORTAL_BLOCK.defaultBlockState()
+                        .setValue(PortalBlock.FACING, facing)
+                        .setValue(PortalBlock.CONTROLLER, controller);
+                world.setBlock(pos, state, Block.UPDATE_ALL);
                 if (world.getBlockEntity(pos) instanceof PortalBlockEntity portal) {
                     portal.setStructure(origin, structure.width(), structure.height());
                     if (controller) {
@@ -551,14 +550,14 @@ public final class PortalManager {
         };
     }
 
-    private static void tickWorld(ServerWorld world) {
+    private static void tickWorld(ServerLevel world) {
         pruneCooldowns();
         tickPortalActivation(world);
         tickRemoteViews(world);
-        for (ServerPlayerEntity player : world.getPlayers()) {
-            UUID playerId = player.getUuid();
-            Vec3d currentPos = player.getPos();
-            Vec3d previousPos = LAST_POSITIONS.put(playerId, currentPos);
+        for (ServerPlayer player : world.players()) {
+            UUID playerId = player.getUUID();
+            Vec3 currentPos = player.position();
+            Vec3 previousPos = LAST_POSITIONS.put(playerId, currentPos);
             if (previousPos == null) {
                 continue;
             }
@@ -578,12 +577,12 @@ public final class PortalManager {
             if (crossedPortalPlane(portal, previousPos, currentPos)) {
                 teleportPlayer(world, player, portal, link);
                 COOLDOWNS.put(playerId, COOLDOWN_TICKS);
-                LAST_POSITIONS.put(playerId, player.getPos());
+                LAST_POSITIONS.put(playerId, player.position());
             }
         }
     }
 
-    private static void tickRemoteViews(ServerWorld world) {
+    private static void tickRemoteViews(ServerLevel world) {
         Iterator<Map.Entry<RemoteViewKey, RemoteViewSubscription>> iterator = REMOTE_VIEWS.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<RemoteViewKey, RemoteViewSubscription> entry = iterator.next();
@@ -591,10 +590,10 @@ public final class PortalManager {
             if (subscription.world != world) {
                 continue;
             }
-            ServerPlayerEntity player = world.getServer().getPlayerManager().getPlayer(entry.getKey().playerId());
+            ServerPlayer player = world.getServer().getPlayerList().getPlayer(entry.getKey().playerId());
             if (player == null
-                    || player.getWorld() != world
-                    || world.getTime() - subscription.lastRequestTick > PortalViewConfig.REMOTE_VIEW_TIMEOUT_TICKS) {
+                    || player.level() != world
+                    || world.getGameTime() - subscription.lastRequestTick > PortalViewConfig.REMOTE_VIEW_TIMEOUT_TICKS) {
                 iterator.remove();
                 closeRemoteView(player, subscription);
                 continue;
@@ -614,7 +613,7 @@ public final class PortalManager {
             Iterator<Map.Entry<Long, Long>> dirtyIterator = subscription.dirtyChunks.entrySet().iterator();
             while (dirtyBudget > 0 && dirtyIterator.hasNext()) {
                 Map.Entry<Long, Long> dirty = dirtyIterator.next();
-                if (dirty.getValue() > world.getTime()) {
+                if (dirty.getValue() > world.getGameTime()) {
                     continue;
                 }
                 dirtyIterator.remove();
@@ -625,25 +624,25 @@ public final class PortalManager {
 
             logRemoteViewTick(player, subscription, initialBefore, initialSent, dirtyBefore, dirtySent);
 
-            if (world.getTime() - subscription.lastTicketRefreshTick >= 100L) {
-                subscription.lastTicketRefreshTick = world.getTime();
+            if (world.getGameTime() - subscription.lastTicketRefreshTick >= 100L) {
+                subscription.lastTicketRefreshTick = world.getGameTime();
                 for (long ticketed : subscription.ticketedChunks) {
-                    world.getChunkManager().addTicket(
-                            ChunkTicketType.PORTAL,
+                    world.getChunkSource().addTicketWithRadius(
+                            TicketType.PORTAL,
                             new ChunkPos(ticketed),
                             PortalViewConfig.REMOTE_VIEW_TICKET_RADIUS
                     );
                 }
             }
 
-            if (world.getTime() - subscription.lastHorizonTick >= PortalViewConfig.PORTAL_HORIZON_UPDATE_INTERVAL_TICKS) {
+            if (world.getGameTime() - subscription.lastHorizonTick >= PortalViewConfig.PORTAL_HORIZON_UPDATE_INTERVAL_TICKS) {
                 sendRemoteHorizon(player, subscription);
             }
         }
     }
 
-    private static void sendRemoteHorizon(ServerPlayerEntity player, RemoteViewSubscription subscription) {
-        if (player == null || player.networkHandler == null || subscription == null) {
+    private static void sendRemoteHorizon(ServerPlayer player, RemoteViewSubscription subscription) {
+        if (player == null || player.connection == null || subscription == null) {
             return;
         }
 
@@ -671,11 +670,11 @@ public final class PortalManager {
         }
 
         if (minY == Integer.MAX_VALUE) {
-            minY = subscription.world.getBottomY();
+            minY = subscription.world.getMinY();
             maxY = subscription.world.getSeaLevel();
         }
 
-        subscription.lastHorizonTick = subscription.world.getTime();
+        subscription.lastHorizonTick = subscription.world.getGameTime();
         ServerPlayNetworking.send(player, new PortalPackets.RemoteHorizonS2C(
                 subscription.sourcePos,
                 subscription.generation,
@@ -691,9 +690,9 @@ public final class PortalManager {
         ));
     }
 
-    private static int sampleTopY(ServerWorld world, int x, int z) {
+    private static int sampleTopY(ServerLevel world, int x, int z) {
         try {
-            return world.getTopY(Heightmap.Type.MOTION_BLOCKING_NO_LEAVES, x, z);
+            return world.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
         } catch (RuntimeException ignored) {
             return world.getSeaLevel();
         }
@@ -715,21 +714,21 @@ public final class PortalManager {
         return 0xFF5F8F4E;
     }
 
-    private static void sendRemoteChunk(ServerPlayerEntity player, RemoteViewSubscription subscription, ChunkPos pos) {
-        if (player == null || player.networkHandler == null) {
+    private static void sendRemoteChunk(ServerPlayer player, RemoteViewSubscription subscription, ChunkPos pos) {
+        if (player == null || player.connection == null) {
             return;
         }
         if (!subscription.contains(pos.toLong())) {
             logRemoteChunkSkipped(player, subscription, pos, "outside_subscription_accept_set");
             return;
         }
-        subscription.world.getChunkManager().addTicket(
-                ChunkTicketType.PORTAL,
+        subscription.world.getChunkSource().addTicketWithRadius(
+                TicketType.PORTAL,
                 pos,
                 PortalViewConfig.REMOTE_VIEW_TICKET_RADIUS
         );
         subscription.ticketedChunks.add(pos.toLong());
-        WorldChunk chunk = subscription.world.getChunk(pos.x, pos.z);
+        LevelChunk chunk = subscription.world.getChunk(pos.x, pos.z);
         ServerPlayNetworking.send(player, new PortalPackets.RemoteChunkS2C(
                 subscription.sourcePos,
                 subscription.generation,
@@ -738,7 +737,7 @@ public final class PortalManager {
         logRemoteChunkSent(player, subscription, pos, chunk);
     }
 
-    private static void closeRemoteView(ServerPlayerEntity player, RemoteViewSubscription subscription) {
+    private static void closeRemoteView(ServerPlayer player, RemoteViewSubscription subscription) {
         if (subscription == null) {
             return;
         }
@@ -757,29 +756,29 @@ public final class PortalManager {
                 subscription.ticketedChunks.size()
         );
         for (long ticketed : subscription.ticketedChunks) {
-            subscription.world.getChunkManager().removeTicket(
-                    ChunkTicketType.PORTAL,
+            subscription.world.getChunkSource().removeTicketWithRadius(
+                    TicketType.PORTAL,
                     new ChunkPos(ticketed),
                     PortalViewConfig.REMOTE_VIEW_TICKET_RADIUS
             );
         }
-        if (player != null && player.networkHandler != null) {
+        if (player != null && player.connection != null) {
             ServerPlayNetworking.send(player, new PortalPackets.RemoteViewStateS2C(
                     false,
                     subscription.sourcePos,
-                    BlockPos.ORIGIN,
-                    BlockPos.ORIGIN,
+                    BlockPos.ZERO,
+                    BlockPos.ZERO,
                     0,
                     subscription.generation
             ));
         }
     }
 
-    private static void logRemoteViewRequest(ServerPlayerEntity player, BlockPos sourcePos, BlockPos targetPos,
+    private static void logRemoteViewRequest(ServerPlayer player, BlockPos sourcePos, BlockPos targetPos,
                                              BlockPos mappedViewCenter, BlockPos requestedViewCenter,
                                              BlockPos sanitizedViewCenter, RemoteViewSubscription subscription,
                                              String action) {
-        long tick = subscription.world.getTime();
+        long tick = subscription.world.getGameTime();
         boolean important = "new".equals(action) || "refresh_recenter".equals(action);
         if (!important && !shouldRemoteServerLog(tick, lastRemoteRequestLogTick)) {
             return;
@@ -809,10 +808,10 @@ public final class PortalManager {
         );
     }
 
-    private static void logRemoteViewTick(ServerPlayerEntity player, RemoteViewSubscription subscription,
+    private static void logRemoteViewTick(ServerPlayer player, RemoteViewSubscription subscription,
                                           int initialBefore, int initialSent,
                                           int dirtyBefore, int dirtySent) {
-        long tick = subscription.world.getTime();
+        long tick = subscription.world.getGameTime();
         if (!shouldRemoteServerLog(tick, lastRemoteTickLogTick)) {
             return;
         }
@@ -835,9 +834,9 @@ public final class PortalManager {
         );
     }
 
-    private static void logRemoteChunkSent(ServerPlayerEntity player, RemoteViewSubscription subscription,
-                                           ChunkPos pos, WorldChunk chunk) {
-        long tick = subscription.world.getTime();
+    private static void logRemoteChunkSent(ServerPlayer player, RemoteViewSubscription subscription,
+                                           ChunkPos pos, LevelChunk chunk) {
+        long tick = subscription.world.getGameTime();
         boolean probeChunk = isProbeRemoteChunk(subscription, pos);
         if (!probeChunk && !shouldRemoteServerLog(tick, lastRemoteChunkSendLogTick)) {
             return;
@@ -859,13 +858,13 @@ public final class PortalManager {
                 subscription.pendingChunks.size(),
                 subscription.dirtyChunks.size(),
                 subscription.ticketedChunks.size(),
-                chunk.getSectionArray().length
+                chunk.getSections().length
         );
     }
 
-    private static void logRemoteChunkSkipped(ServerPlayerEntity player, RemoteViewSubscription subscription,
+    private static void logRemoteChunkSkipped(ServerPlayer player, RemoteViewSubscription subscription,
                                               ChunkPos pos, String reason) {
-        long tick = subscription.world.getTime();
+        long tick = subscription.world.getGameTime();
         if (!shouldRemoteServerLog(tick, lastRemoteChunkSkipLogTick)) {
             return;
         }
@@ -903,7 +902,7 @@ public final class PortalManager {
                 || tick < lastTick;
     }
 
-    private static String playerName(ServerPlayerEntity player) {
+    private static String playerName(ServerPlayer player) {
         return player == null ? "null" : player.getName().getString();
     }
 
@@ -919,8 +918,8 @@ public final class PortalManager {
         return pos == null ? "null" : pos.x + "," + pos.z;
     }
 
-    private static void tickPortalActivation(ServerWorld world) {
-        RegistryKey<World> worldKey = world.getRegistryKey();
+    private static void tickPortalActivation(ServerLevel world) {
+        ResourceKey<Level> worldKey = world.dimension();
         for (PortalEndpoint endpoint : new ArrayList<>(PORTALS)) {
             if (!endpoint.worldKey().equals(worldKey)) {
                 continue;
@@ -941,12 +940,12 @@ public final class PortalManager {
         }
     }
 
-    private static PortalBlockEntity findNearbyPortal(ServerWorld world, Vec3d pos) {
-        BlockPos base = BlockPos.ofFloored(pos);
-        for (BlockPos checkPos : BlockPos.iterate(base.add(-2, -2, -2), base.add(2, 3, 2))) {
+    private static PortalBlockEntity findNearbyPortal(ServerLevel world, Vec3 pos) {
+        BlockPos base = BlockPos.containing(pos);
+        for (BlockPos checkPos : BlockPos.betweenClosed(base.offset(-2, -2, -2), base.offset(2, 3, 2))) {
             BlockEntity blockEntity = world.getBlockEntity(checkPos);
             if (blockEntity instanceof PortalBlockEntity portal) {
-                BlockPos controllerPos = portal.isController() ? portal.getPos() : portal.getOrigin();
+                BlockPos controllerPos = portal.isController() ? portal.getBlockPos() : portal.getOrigin();
                 if (world.getBlockEntity(controllerPos) instanceof PortalBlockEntity controller
                         && controller.isController()
                         && isInsidePortalRect(controller, pos)) {
@@ -958,18 +957,18 @@ public final class PortalManager {
         return null;
     }
 
-    private static boolean crossedPortalPlane(PortalBlockEntity portal, Vec3d previousPos, Vec3d currentPos) {
+    private static boolean crossedPortalPlane(PortalBlockEntity portal, Vec3 previousPos, Vec3 currentPos) {
         PortalFrame frame = portal.getFrame();
-        double previousSide = previousPos.subtract(frame.center()).dotProduct(frame.normal());
-        double currentSide = currentPos.subtract(frame.center()).dotProduct(frame.normal());
+        double previousSide = previousPos.subtract(frame.center()).dot(frame.normal());
+        double currentSide = currentPos.subtract(frame.center()).dot(frame.normal());
         return previousSide > PLANE_EPSILON && currentSide <= PLANE_EPSILON;
     }
 
-    private static boolean isInsidePortalRect(PortalBlockEntity portal, Vec3d pos) {
+    private static boolean isInsidePortalRect(PortalBlockEntity portal, Vec3 pos) {
         return portal.getFrame().containsProjection(pos, 0.1D);
     }
 
-    private static void teleportPlayer(ServerWorld world, ServerPlayerEntity player, PortalBlockEntity portal, PortalLinkData link) {
+    private static void teleportPlayer(ServerLevel world, ServerPlayer player, PortalBlockEntity portal, PortalLinkData link) {
         PortalBlockEntity targetPortal = getController(world, link.targetPos());
         if (targetPortal == null) {
             portal.clearTarget();
@@ -977,27 +976,27 @@ public final class PortalManager {
         }
         PortalFrame sourceFrame = portal.getFrame();
         PortalFrame targetFrame = targetPortal.getFrame();
-        Vec3d targetPos = PortalTransform.mapPointToExitSide(
-                player.getPos(),
+        Vec3 targetPos = PortalTransform.mapPointToExitSide(
+                player.position(),
                 sourceFrame,
                 targetFrame,
                 PortalViewConfig.TELEPORT_EXIT_OFFSET
         );
-        Vec3d mappedVelocity = PortalTransform.mapVector(player.getVelocity(), sourceFrame, targetFrame);
+        Vec3 mappedVelocity = PortalTransform.mapVector(player.getDeltaMovement(), sourceFrame, targetFrame);
         PortalTransform.Rotation rotation = PortalTransform.mapRotation(
-                player.getYaw(),
-                player.getPitch(),
+                player.getYRot(),
+                player.getXRot(),
                 sourceFrame,
                 targetFrame
         );
 
-        player.teleport(world, targetPos.x, targetPos.y, targetPos.z,
+        player.teleportTo(world, targetPos.x, targetPos.y, targetPos.z,
                 java.util.Set.of(), rotation.yaw(), rotation.pitch(), false);
-        player.setVelocity(mappedVelocity);
-        player.velocityModified = true;
+        player.setDeltaMovement(mappedVelocity);
+        player.hurtMarked = true;
     }
 
-    private static boolean isStructureStillValid(ServerWorld world, PortalBlockEntity portal) {
+    private static boolean isStructureStillValid(ServerLevel world, PortalBlockEntity portal) {
         BlockPos origin = portal.getOrigin();
         Direction.Axis axis = portal.getFacing().getAxis();
         int fixed = fixed(axis, origin);
@@ -1007,7 +1006,7 @@ public final class PortalManager {
         int height = portal.getPortalHeight();
         for (int y = 0; y < height; y++) {
             for (int h = 0; h < width; h++) {
-                if (!world.getBlockState(pos(axis, fixed, minH + h, minY + y)).isOf(PortalItems.PORTAL_BLOCK)) {
+                if (!world.getBlockState(pos(axis, fixed, minH + h, minY + y)).is(PortalItems.PORTAL_BLOCK)) {
                     return false;
                 }
             }
@@ -1027,7 +1026,7 @@ public final class PortalManager {
         return true;
     }
 
-    private static void clearPortalSurface(ServerWorld world, PortalBlockEntity controller) {
+    private static void clearPortalSurface(ServerLevel world, PortalBlockEntity controller) {
         BlockPos origin = controller.getOrigin();
         Direction.Axis axis = controller.getFacing().getAxis();
         int fixed = fixed(axis, origin);
@@ -1035,44 +1034,44 @@ public final class PortalManager {
         int minY = vertical(axis, origin);
         int width = controller.getPortalWidth();
         int height = controller.getPortalHeight();
-        onPortalRemoved(world, controller.getPos());
+        onPortalRemoved(world, controller.getBlockPos());
         for (int y = 0; y < height; y++) {
             for (int h = 0; h < width; h++) {
                 BlockPos surfacePos = pos(axis, fixed, minH + h, minY + y);
-                if (!world.getBlockState(surfacePos).isOf(PortalItems.PORTAL_BLOCK)) {
+                if (!world.getBlockState(surfacePos).is(PortalItems.PORTAL_BLOCK)) {
                     continue;
                 }
-                BlockPos immutable = surfacePos.toImmutable();
+                BlockPos immutable = surfacePos.immutable();
                 CLEARING_PORTALS.add(immutable);
-                world.setBlockState(surfacePos, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
+                world.setBlock(surfacePos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
                 CLEARING_PORTALS.remove(immutable);
             }
         }
     }
 
-    private static void registerPortal(World world, BlockPos pos) {
-        PORTALS.add(new PortalEndpoint(world.getRegistryKey(), pos));
+    private static void registerPortal(Level world, BlockPos pos) {
+        PORTALS.add(new PortalEndpoint(world.dimension(), pos));
     }
 
-    private static void unregisterPortal(World world, BlockPos pos) {
-        PORTALS.remove(new PortalEndpoint(world.getRegistryKey(), pos));
+    private static void unregisterPortal(Level world, BlockPos pos) {
+        PORTALS.remove(new PortalEndpoint(world.dimension(), pos));
     }
 
-    private record PortalEndpoint(RegistryKey<World> worldKey, BlockPos pos) {
+    private record PortalEndpoint(ResourceKey<Level> worldKey, BlockPos pos) {
         private PortalEndpoint {
-            pos = pos.toImmutable();
+            pos = pos.immutable();
         }
     }
 
-    private static BlockPos mapRemoteViewCenter(ServerPlayerEntity player,
+    private static BlockPos mapRemoteViewCenter(ServerPlayer player,
                                                 PortalBlockEntity source,
         PortalBlockEntity target) {
         PortalFrame sourceFrame = source.getFrame();
         PortalFrame targetFrame = target.getFrame();
         PortalViewTransform.View view = PortalViewTransform.compute(
-                player.getEyePos(),
-                player.getRotationVec(1.0F),
-                new Vec3d(0.0D, 1.0D, 0.0D),
+                player.getEyePosition(),
+                player.getViewVector(1.0F),
+                new Vec3(0.0D, 1.0D, 0.0D),
                 sourceFrame,
                 targetFrame,
                 PortalViewConfig.PORTAL_VIEW_MIN_EXIT_OFFSET,
@@ -1081,13 +1080,13 @@ public final class PortalManager {
         if (view != null) {
             return view.remoteViewCenter();
         }
-        Vec3d mapped = PortalTransform.mapPointForView(
-                player.getEyePos(),
+        Vec3 mapped = PortalTransform.mapPointForView(
+                player.getEyePosition(),
                 sourceFrame,
                 targetFrame,
                 PortalViewConfig.PORTAL_VIEW_MIN_EXIT_OFFSET
         );
-        return BlockPos.ofFloored(mapped.x, mapped.y, mapped.z);
+        return BlockPos.containing(mapped.x, mapped.y, mapped.z);
     }
 
     private static BlockPos sanitizeRemoteViewCenter(BlockPos mappedViewCenter, BlockPos requestedViewCenter) {
@@ -1100,11 +1099,11 @@ public final class PortalManager {
         if (dx * dx + dz * dz > maxDistance * maxDistance) {
             return mappedViewCenter;
         }
-        return requestedViewCenter.toImmutable();
+        return requestedViewCenter.immutable();
     }
 
-    private static Vec3d normal(Direction direction) {
-        return new Vec3d(direction.getOffsetX(), direction.getOffsetY(), direction.getOffsetZ());
+    private static Vec3 normal(Direction direction) {
+        return new Vec3(direction.getStepX(), direction.getStepY(), direction.getStepZ());
     }
 
     private record Cell(int h, int y) {
@@ -1123,7 +1122,7 @@ public final class PortalManager {
         }
 
         private boolean add(BlockPos pos) {
-            BlockPos immutable = pos.toImmutable();
+            BlockPos immutable = pos.immutable();
             if (immutable.equals(first) || immutable.equals(second)) {
                 return true;
             }
@@ -1167,7 +1166,7 @@ public final class PortalManager {
     }
 
     private static final class RemoteViewSubscription {
-        private final ServerWorld world;
+        private final ServerLevel world;
         private final BlockPos sourcePos;
         private final BlockPos targetPos;
         private final int radius;
@@ -1181,12 +1180,12 @@ public final class PortalManager {
         private long lastTicketRefreshTick;
         private long lastHorizonTick;
 
-        private RemoteViewSubscription(ServerWorld world, BlockPos sourcePos, BlockPos targetPos, BlockPos viewCenter,
+        private RemoteViewSubscription(ServerLevel world, BlockPos sourcePos, BlockPos targetPos, BlockPos viewCenter,
                                        int radius, long generation, long currentTick) {
             this.world = world;
-            this.sourcePos = sourcePos.toImmutable();
-            this.targetPos = targetPos.toImmutable();
-            this.viewCenter = viewCenter.toImmutable();
+            this.sourcePos = sourcePos.immutable();
+            this.targetPos = targetPos.immutable();
+            this.viewCenter = viewCenter.immutable();
             this.radius = radius;
             this.generation = generation;
             this.lastRequestTick = currentTick;
@@ -1233,8 +1232,8 @@ public final class PortalManager {
                 if (nextAccepted.contains(chunkKey)) {
                     continue;
                 }
-                world.getChunkManager().removeTicket(
-                        ChunkTicketType.PORTAL,
+                world.getChunkSource().removeTicketWithRadius(
+                        TicketType.PORTAL,
                         new ChunkPos(chunkKey),
                         PortalViewConfig.REMOTE_VIEW_TICKET_RADIUS
                 );
@@ -1248,7 +1247,7 @@ public final class PortalManager {
             }
             acceptedChunks.clear();
             acceptedChunks.addAll(nextAccepted);
-            viewCenter = newViewCenter.toImmutable();
+            viewCenter = newViewCenter.immutable();
             return true;
         }
 
@@ -1276,7 +1275,7 @@ public final class PortalManager {
 
     private record RemoteViewKey(UUID playerId, BlockPos sourcePos) {
         private RemoteViewKey {
-            sourcePos = sourcePos.toImmutable();
+            sourcePos = sourcePos.immutable();
         }
     }
 }

@@ -15,19 +15,13 @@ import icyllis.modernui.util.DataSet;
 import icyllis.modernui.view.*;
 import icyllis.modernui.widget.*;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.text.Text;
-import net.minecraft.client.model.ModelPart;
-import net.minecraft.client.render.DiffuseLighting;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.entity.model.EntityModelLayers;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.RotationAxis;
-
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import java.util.*;
 
 /**
@@ -61,8 +55,8 @@ public class ActionEditorFragment extends Fragment {
     private static final long SAVE_DEBOUNCE = 1200;
 
     // ── 模型预览 ──
-    private PlayerEntityModel previewModel;
-    private Identifier previewTexture;
+    private PlayerModel previewModel;
+    private ResourceLocation previewTexture;
     private boolean previewSlimModel = false;
     private boolean timelineDragging = false;
     private int lastTimelineSeekSecond = -1;
@@ -100,7 +94,7 @@ public class ActionEditorFragment extends Fragment {
     // ══════════════════════════════════════════════════
 
     public static void open() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null) return;
         Screen screen = MuiModApi.get().createScreen(new ActionEditorFragment());
         client.setScreen(screen);
@@ -138,15 +132,15 @@ public class ActionEditorFragment extends Fragment {
     public void onViewCreated(View view, DataSet savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         // 初始化预览模型
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         if (mc.player != null) {
-            var skinTextures = mc.player.getSkinTextures();
+            var skinTextures = mc.player.getSkin();
             previewTexture = skinTextures.texture();
-            boolean slim = skinTextures.model() == net.minecraft.client.util.SkinTextures.Model.SLIM;
+            boolean slim = skinTextures.model() == net.minecraft.client.resources.PlayerSkin.Model.SLIM;
             previewSlimModel = slim;
-            ModelPart rootPart = mc.getLoadedEntityModels().getModelPart(
+            ModelPart rootPart = mc.getEntityModels().bakeLayer(
                     slim ? ModModelLayers.COMBINED_BODY_SLIM : ModModelLayers.COMBINED_BODY);
-            previewModel = new PlayerEntityModel(rootPart, slim);
+            previewModel = new PlayerModel(rootPart, slim);
         }
         // 初始重建（空状态）
         rebuildTimelineRows();
@@ -375,16 +369,16 @@ public class ActionEditorFragment extends Fragment {
         return scrubber;
     }
 
-    private void renderTimelineScrubber(DrawContext dCtx, int w, int h) {
+    private void renderTimelineScrubber(GuiGraphics dCtx, int w, int h) {
         renderTimelineScrubber(dCtx, 0, 0, w, h);
     }
 
-    private void renderTimelineScrubber(DrawContext dCtx, int x, int y, int w, int h) {
+    private void renderTimelineScrubber(GuiGraphics dCtx, int x, int y, int w, int h) {
         if (w <= 0 || h <= 0) return;
         dCtx.fill(x, y, x + w, y + h, 0x66111118);
-        dCtx.drawBorder(x, y, w, h, 0x554466AA);
+        dCtx.renderOutline(x, y, w, h, 0x554466AA);
 
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         int maxSecond = getTimelineMaxSecond();
         int left = x + 12;
         int right = Math.max(left + 1, x + w - 12);
@@ -400,7 +394,7 @@ public class ActionEditorFragment extends Fragment {
         int current = Math.max(0, Math.min(TimelineClientState.currentSecond, maxSecond));
         int thumbX = left + Math.round((right - left) * (current / (float) maxSecond));
         dCtx.fill(thumbX - 3, railY - 10, thumbX + 3, railY + 10, 0xFFFFDD55);
-        dCtx.drawTextWithShadow(client.textRenderer, "Timeline " + current + " / " + maxSecond + "s", x + 8, y + 6, 0xFFE8E8E8);
+        dCtx.drawString(client.font, "Timeline " + current + " / " + maxSecond + "s", x + 8, y + 6, 0xFFE8E8E8);
     }
 
     private boolean handleTimelineTouch(View view, MotionEvent event) {
@@ -452,19 +446,19 @@ public class ActionEditorFragment extends Fragment {
         return Math.max(1, max);
     }
 
-    public static void renderVanillaPreview(Screen screen, DrawContext dCtx, int mouseX, int mouseY, float tickDelta) {
+    public static void renderVanillaPreview(Screen screen, GuiGraphics dCtx, int mouseX, int mouseY, float tickDelta) {
         ActionEditorFragment inst = activeInstance;
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (inst == null || client.currentScreen != screen) return;
+        Minecraft client = Minecraft.getInstance();
+        if (inst == null || client.screen != screen) return;
         inst.renderTimelineScrubber(screen, dCtx);
         inst.renderVanillaPreview(screen, dCtx);
     }
 
-    private void renderTimelineScrubber(Screen screen, DrawContext dCtx) {
+    private void renderTimelineScrubber(Screen screen, GuiGraphics dCtx) {
         if (timelineScrubberView == null || !timelineScrubberView.isShown()) return;
         int[] location = new int[2];
         timelineScrubberView.getLocationInWindow(location);
-        double guiScale = Math.max(1.0D, MinecraftClient.getInstance().getWindow().getScaleFactor());
+        double guiScale = Math.max(1.0D, Minecraft.getInstance().getWindow().getGuiScale());
         int w = Math.max(1, (int) Math.round(timelineScrubberView.getWidth() / guiScale));
         int h = Math.max(1, (int) Math.round(timelineScrubberView.getHeight() / guiScale));
         if (w <= 0 || h <= 0) return;
@@ -477,11 +471,11 @@ public class ActionEditorFragment extends Fragment {
         renderTimelineScrubber(dCtx, x, y, drawW, drawH);
     }
 
-    private void renderVanillaPreview(Screen screen, DrawContext dCtx) {
+    private void renderVanillaPreview(Screen screen, GuiGraphics dCtx) {
         if (previewSurfaceView == null || !previewSurfaceView.isShown()) return;
         int[] location = new int[2];
         previewSurfaceView.getLocationInWindow(location);
-        double guiScale = Math.max(1.0D, MinecraftClient.getInstance().getWindow().getScaleFactor());
+        double guiScale = Math.max(1.0D, Minecraft.getInstance().getWindow().getGuiScale());
         int w = Math.max(1, (int) Math.round(previewSurfaceView.getWidth() / guiScale));
         int h = Math.max(1, (int) Math.round(previewSurfaceView.getHeight() / guiScale));
         if (w <= 0 || h <= 0) return;
@@ -499,17 +493,17 @@ public class ActionEditorFragment extends Fragment {
         renderActionPreview(dCtx, x, y, w, h);
     }
 
-    private void renderActionPreview(DrawContext dCtx, int w, int h) {
+    private void renderActionPreview(GuiGraphics dCtx, int w, int h) {
         renderActionPreview(dCtx, 0, 0, w, h);
     }
 
-    private void renderActionPreview(DrawContext dCtx, int x, int y, int w, int h) {
+    private void renderActionPreview(GuiGraphics dCtx, int x, int y, int w, int h) {
         if (w <= 0 || h <= 0) return;
         dCtx.fill(x, y, x + w, y + h, 0x66000000);
-        dCtx.drawBorder(x, y, w, h, 0x664466AA);
-        MinecraftClient client = MinecraftClient.getInstance();
+        dCtx.renderOutline(x, y, w, h, 0x664466AA);
+        Minecraft client = Minecraft.getInstance();
         if (previewModel == null || previewTexture == null) {
-            dCtx.drawCenteredTextWithShadow(client.textRenderer, "No model", x + w / 2, y + h / 2 - 4, 0xFFAAAAAA);
+            dCtx.drawCenteredString(client.font, "No model", x + w / 2, y + h / 2 - 4, 0xFFAAAAAA);
             return;
         }
 
@@ -523,7 +517,7 @@ public class ActionEditorFragment extends Fragment {
         int renderBottom = Math.min(y2, Math.max(y1 + 1,
                 Math.round((y1 + y2) * 0.5F + scale * PREVIEW_Y_PIVOT)));
 
-        dCtx.addPlayerSkin(previewModel, previewTexture, scale, 0.0F, 0.0F, PREVIEW_Y_PIVOT,
+        dCtx.submitSkinRenderState(previewModel, previewTexture, scale, 0.0F, 0.0F, PREVIEW_Y_PIVOT,
                 x1, y1, x2, renderBottom);
     }
 
@@ -1426,8 +1420,8 @@ public class ActionEditorFragment extends Fragment {
         lastChangeTime = 0;
         if (rootView != null) rootView.removeCallbacks(autoSaveRunnable);
         ClientPlayNetworking.send(new UpdateActionsConfigC2S(localConfig.toJson()));
-        if (MinecraftClient.getInstance().player != null)
-            MinecraftClient.getInstance().player.sendMessage(Text.literal("§a已保存"), true);
+        if (Minecraft.getInstance().player != null)
+            Minecraft.getInstance().player.displayClientMessage(Component.literal("§a已保存"), true);
     }
 
     // ══════════════════════════════════════════════════
@@ -1590,18 +1584,18 @@ public class ActionEditorFragment extends Fragment {
         }
     }
 
-    private void setModelAngles(PlayerEntityModel model) {
-        for (ModelPart part : model.getRootPart().traverse()) {
-            part.resetTransform();
+    private void setModelAngles(PlayerModel model) {
+        for (ModelPart part : model.root().getAllParts()) {
+            part.resetPose();
             part.visible = true;
-            part.hidden = false;
+            part.skipDraw = false;
         }
-        model.head.pitch = previewAngles[0];  model.head.yaw = previewAngles[1];  model.head.roll = previewAngles[2];
-        model.body.pitch = previewAngles[3];  model.body.yaw = previewAngles[4];  model.body.roll = previewAngles[5];
-        model.leftArm.pitch = previewAngles[6];  model.leftArm.yaw = previewAngles[7];  model.leftArm.roll = previewAngles[8];
-        model.rightArm.pitch = previewAngles[9];  model.rightArm.yaw = previewAngles[10];  model.rightArm.roll = previewAngles[11];
-        model.leftLeg.pitch = previewAngles[12];  model.leftLeg.yaw = previewAngles[13];  model.leftLeg.roll = previewAngles[14];
-        model.rightLeg.pitch = previewAngles[15];  model.rightLeg.yaw = previewAngles[16];  model.rightLeg.roll = previewAngles[17];
+        model.head.xRot = previewAngles[0];  model.head.yRot = previewAngles[1];  model.head.zRot = previewAngles[2];
+        model.body.xRot = previewAngles[3];  model.body.yRot = previewAngles[4];  model.body.zRot = previewAngles[5];
+        model.leftArm.xRot = previewAngles[6];  model.leftArm.yRot = previewAngles[7];  model.leftArm.zRot = previewAngles[8];
+        model.rightArm.xRot = previewAngles[9];  model.rightArm.yRot = previewAngles[10];  model.rightArm.zRot = previewAngles[11];
+        model.leftLeg.xRot = previewAngles[12];  model.leftLeg.yRot = previewAngles[13];  model.leftLeg.zRot = previewAngles[14];
+        model.rightLeg.xRot = previewAngles[15];  model.rightLeg.yRot = previewAngles[16];  model.rightLeg.zRot = previewAngles[17];
         // 外套部分跟随
         if (model.hat != null) model.hat.visible = model.head.visible;
         if (model.jacket != null) model.jacket.visible = model.body.visible;
@@ -1644,25 +1638,25 @@ public class ActionEditorFragment extends Fragment {
     }
 
     private void recreatePreviewModel(boolean slim) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        ModelPart rootPart = client.getLoadedEntityModels().getModelPart(
+        Minecraft client = Minecraft.getInstance();
+        ModelPart rootPart = client.getEntityModels().bakeLayer(
                 slim ? ModModelLayers.COMBINED_BODY_SLIM : ModModelLayers.COMBINED_BODY);
-        previewModel = new PlayerEntityModel(rootPart, slim);
+        previewModel = new PlayerModel(rootPart, slim);
         previewSlimModel = slim;
     }
 
-    private Identifier resolvePreviewTexture(String skinName) {
+    private ResourceLocation resolvePreviewTexture(String skinName) {
         String skin = skinName == null ? "" : skinName.trim();
         if (skin.isEmpty()) {
-            MinecraftClient mc = MinecraftClient.getInstance();
-            if (mc.player != null) return mc.player.getSkinTextures().texture();
-            return Identifier.of("monvhua", "textures/local_skin/ema.png");
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player != null) return mc.player.getSkin().texture();
+            return ResourceLocation.fromNamespaceAndPath("monvhua", "textures/local_skin/ema.png");
         }
         if (!skin.contains(":") && !skin.contains("/")) {
-            return Identifier.of("monvhua", "textures/local_skin/" + skin + ".png");
+            return ResourceLocation.fromNamespaceAndPath("monvhua", "textures/local_skin/" + skin + ".png");
         }
-        Identifier parsed = Identifier.tryParse(skin);
-        return parsed != null ? parsed : Identifier.of("monvhua", "textures/local_skin/ema.png");
+        ResourceLocation parsed = ResourceLocation.tryParse(skin);
+        return parsed != null ? parsed : ResourceLocation.fromNamespaceAndPath("monvhua", "textures/local_skin/ema.png");
     }
 
     // ══════════════════════════════════════════════════

@@ -3,25 +3,25 @@ package com.kuilunfuzhe.monvhua.features.paint;
 import com.kuilunfuzhe.monvhua.model.CombinedBodyModelData;
 import com.kuilunfuzhe.monvhua.model.ModModelLayers;
 import com.kuilunfuzhe.monvhua.renderer.body.special.CombinedBodySpecialModelRenderer;
-import com.kuilunfuzhe.monvhua.renderer.bodypose.skeletal.BodyPoseSkeletalPreviewRenderer;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.model.ModelPart;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.client.util.SkinTextures;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.NbtComponent;
-import net.minecraft.component.type.ProfileComponent;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.decoration.DisplayEntity;
-import net.minecraft.entity.decoration.DisplayEntity.ItemDisplayEntity;
-import net.minecraft.item.ItemDisplayContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.util.math.AffineTransformation;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import com.kuilunfuzhe.monvhua.features.bodypose.render.skeletal.BodyPoseSkeletalPreviewRenderer;
+import com.mojang.math.Transformation;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.resources.PlayerSkin;
+import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Display;
+import net.minecraft.world.entity.Display.ItemDisplay;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.item.component.ResolvableProfile;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4d;
 import org.joml.Vector3d;
 import org.joml.Vector4d;
@@ -60,28 +60,28 @@ public final class PaintModelOverlayClient {
     private PaintModelOverlayClient() {
     }
 
-    public static ModelHit raycastCombinedBody(MinecraftClient client) {
-        if (client.world == null || client.player == null) {
+    public static ModelHit raycastCombinedBody(Minecraft client) {
+        if (client.level == null || client.player == null) {
             return null;
         }
-        Vec3d eye = client.player.getEyePos();
-        Vec3d end = eye.add(client.player.getRotationVec(1.0F).multiply(DEFAULT_MAX_DISTANCE));
+        Vec3 eye = client.player.getEyePosition();
+        Vec3 end = eye.add(client.player.getViewVector(1.0F).scale(DEFAULT_MAX_DISTANCE));
         return raycastCombinedBody(client, eye, end);
     }
 
-    public static ModelHit raycastCombinedBody(MinecraftClient client, Vec3d eye, Vec3d end) {
-        if (client.world == null || client.player == null) {
+    public static ModelHit raycastCombinedBody(Minecraft client, Vec3 eye, Vec3 end) {
+        if (client.level == null || client.player == null) {
             return null;
         }
         double maxDistance = Math.max(DEFAULT_MAX_DISTANCE, eye.distanceTo(end));
         ModelHit best = null;
         double bestDistance = maxDistance;
 
-        for (Entity entity : client.world.getEntities()) {
-            if (!(entity instanceof ItemDisplayEntity display) || !isCombinedBody(display.getItemStack())) {
+        for (Entity entity : client.level.entitiesForRendering()) {
+            if (!(entity instanceof ItemDisplay display) || !isCombinedBody(display.getItemStack())) {
                 continue;
             }
-            if (display.getPos().squaredDistanceTo(eye) > maxDistance * maxDistance + 4.0D) {
+            if (display.position().distanceToSqr(eye) > maxDistance * maxDistance + 4.0D) {
                 continue;
             }
             ModelHit hit = raycastDisplay(client, display, eye, end);
@@ -93,16 +93,16 @@ public final class PaintModelOverlayClient {
         return best;
     }
 
-    public static int colorAt(MinecraftClient client, ModelHit hit) {
-        if (client.world == null || hit == null) {
+    public static int colorAt(Minecraft client, ModelHit hit) {
+        if (client.level == null || hit == null) {
             return 0;
         }
-        Entity entity = client.world.getEntityById(hit.entityId());
-        if (!(entity instanceof ItemDisplayEntity display) || !isCombinedBody(display.getItemStack())) {
+        Entity entity = client.level.getEntity(hit.entityId());
+        if (!(entity instanceof ItemDisplay display) || !isCombinedBody(display.getItemStack())) {
             return 0;
         }
-        NbtCompound data = customData(display.getItemStack());
-        boolean slim = "slim".equals(data.getString("arm_model", ""));
+        CompoundTag data = customData(display.getItemStack());
+        boolean slim = "slim".equals(data.getStringOr("arm_model", ""));
         for (ModelPaintData.ModelFace face : ModelPaintData.readFaces(data, slim)) {
             if (!face.surface().equals(hit.surface()) || face.face() != hit.face()) {
                 continue;
@@ -115,10 +115,10 @@ public final class PaintModelOverlayClient {
         return 0;
     }
 
-    private static ModelHit raycastDisplay(MinecraftClient client, ItemDisplayEntity display, Vec3d eye, Vec3d end) {
-        NbtCompound data = customData(display.getItemStack());
-        boolean slim = "slim".equals(data.getString("arm_model", ""));
-        if ("true_skeletal".equals(data.getString("body_pose_mode", ""))) {
+    private static ModelHit raycastDisplay(Minecraft client, ItemDisplay display, Vec3 eye, Vec3 end) {
+        CompoundTag data = customData(display.getItemStack());
+        boolean slim = "slim".equals(data.getStringOr("arm_model", ""));
+        if ("true_skeletal".equals(data.getStringOr("body_pose_mode", ""))) {
             BodyPoseSkeletalPreviewRenderer.PaintHit trueSkeletalHit = BodyPoseSkeletalPreviewRenderer.raycastModelPaint(
                     trueSkeletalRootModelToWorld(display, data), eye, end, data, slim);
             if (trueSkeletalHit != null) {
@@ -128,13 +128,13 @@ public final class PaintModelOverlayClient {
             return null;
         }
 
-        PlayerEntityModel model = createModel(client, slim);
+        PlayerModel model = createModel(client, slim);
         if (model == null) {
             return null;
         }
         CombinedBodySpecialModelRenderer.resetModel(model);
         var rigid = com.kuilunfuzhe.monvhua.features.forensics.CorpsePoseRecord.read(data);
-        CombinedBodySpecialModelRenderer.applyPoseData(model, rigid.isPresent() ? new NbtCompound() : data);
+        CombinedBodySpecialModelRenderer.applyPoseData(model, rigid.isPresent() ? new CompoundTag() : data);
         // Rigid corpses render neutral model parts under independent physics matrices.
         // The old pose placement must not be applied a second time.
         Matrix4d rootMatrix = rigid.isPresent() ? bodyModelBaseToWorld(display) : rootModelToWorld(display, data);
@@ -210,38 +210,38 @@ public final class PaintModelOverlayClient {
         return null;
     }
 
-    private static SkinTexturePixels skinPixels(MinecraftClient client, ItemStack stack, NbtCompound data) {
+    private static SkinTexturePixels skinPixels(Minecraft client, ItemStack stack, CompoundTag data) {
         String localSkin = data.getString("local_skin").orElse("");
         if (!localSkin.isEmpty()) {
-            return SkinTexturePixels.get(Identifier.of("monvhua", "textures/local_skin/" + localSkin + ".png"));
+            return SkinTexturePixels.get(ResourceLocation.fromNamespaceAndPath("monvhua", "textures/local_skin/" + localSkin + ".png"));
         }
-        ProfileComponent profile = stack.get(DataComponentTypes.PROFILE);
+        ResolvableProfile profile = stack.get(DataComponents.PROFILE);
         if (profile != null) {
-            ProfileComponent resolved = profile.resolve();
+            ResolvableProfile resolved = profile.pollResolve();
             if (resolved != null) {
-                SkinTextures textures = client.getSkinProvider().getSkinTextures(resolved.gameProfile(), null);
+                PlayerSkin textures = client.getSkinManager().getInsecureSkin(resolved.gameProfile(), null);
                 if (textures != null) {
                     return SkinTexturePixels.get(textures.texture());
                 }
             }
         }
         if (client.player != null) {
-            return SkinTexturePixels.get(client.player.getSkinTextures().texture());
+            return SkinTexturePixels.get(client.player.getSkin().texture());
         }
         return null;
     }
 
-    private static PlayerEntityModel createModel(MinecraftClient client, boolean slim) {
-        if (client.getLoadedEntityModels() == null) {
+    private static PlayerModel createModel(Minecraft client, boolean slim) {
+        if (client.getEntityModels() == null) {
             return null;
         }
-        return new PlayerEntityModel(client.getLoadedEntityModels().getModelPart(
+        return new PlayerModel(client.getEntityModels().bakeLayer(
                 slim ? ModModelLayers.COMBINED_BODY_SLIM : ModModelLayers.COMBINED_BODY), slim);
     }
 
-    private static Matrix4d surfaceMatrix(Matrix4d rootMatrix, PlayerEntityModel model, SurfaceDef surface) {
+    private static Matrix4d surfaceMatrix(Matrix4d rootMatrix, PlayerModel model, SurfaceDef surface) {
         Matrix4d matrix = new Matrix4d(rootMatrix);
-        applyModelPart(matrix, model.getRootPart());
+        applyModelPart(matrix, model.root());
         for (Part part : surface.path()) {
             ModelPart modelPart = modelPart(model, part);
             if (modelPart == null) {
@@ -252,9 +252,9 @@ public final class PaintModelOverlayClient {
         return matrix;
     }
 
-    private static Matrix4d outerSurfaceMatrix(Matrix4d rootMatrix, PlayerEntityModel model, OuterSurfaceDef surface) {
+    private static Matrix4d outerSurfaceMatrix(Matrix4d rootMatrix, PlayerModel model, OuterSurfaceDef surface) {
         Matrix4d matrix = new Matrix4d(rootMatrix);
-        applyModelPart(matrix, model.getRootPart());
+        applyModelPart(matrix, model.root());
         for (Part part : surface.path()) {
             ModelPart modelPart = modelPart(model, part);
             if (modelPart == null) {
@@ -266,14 +266,14 @@ public final class PaintModelOverlayClient {
     }
 
     private static void applyModelPart(Matrix4d matrix, ModelPart part) {
-        matrix.translate(part.originX / 16.0D, part.originY / 16.0D, part.originZ / 16.0D)
-                .rotateZ(part.roll)
-                .rotateY(part.yaw)
-                .rotateX(part.pitch)
+        matrix.translate(part.x / 16.0D, part.y / 16.0D, part.z / 16.0D)
+                .rotateZ(part.zRot)
+                .rotateY(part.yRot)
+                .rotateX(part.xRot)
                 .scale(part.xScale, part.yScale, part.zScale);
     }
 
-    private static ModelPart modelPart(PlayerEntityModel model, Part part) {
+    private static ModelPart modelPart(PlayerModel model, Part part) {
         return switch (part) {
             case HEAD -> model.head;
             case HAT -> model.hat;
@@ -304,54 +304,54 @@ public final class PaintModelOverlayClient {
         return part != null && part.hasChild(childName) ? part.getChild(childName) : null;
     }
 
-    private static double squaredDistance(Vec3d a, Vector3d b) {
+    private static double squaredDistance(Vec3 a, Vector3d b) {
         double dx = a.x - b.x;
         double dy = a.y - b.y;
         double dz = a.z - b.z;
         return dx * dx + dy * dy + dz * dz;
     }
 
-    private static Matrix4d rootModelToWorld(ItemDisplayEntity display, NbtCompound data) {
+    private static Matrix4d rootModelToWorld(ItemDisplay display, CompoundTag data) {
         Matrix4d matrix = bodyModelBaseToWorld(display);
         matrix.translate(
-                        data.getFloat("pose_model_offset_x", 0.0F),
-                        data.getFloat("pose_model_offset_y", 0.0F),
-                        data.getFloat("pose_model_offset_z", 0.0F))
-                .rotateX(Math.toRadians(data.getFloat("pose_model_pitch", 0.0F)))
-                .rotateY(Math.toRadians(-data.getFloat("pose_model_yaw", 0.0F)))
-                .rotateZ(Math.toRadians(data.getFloat("pose_model_roll", 0.0F)));
-        float scale = Math.max(0.1F, data.getFloat("pose_model_scale", 1.0F))
-                * Math.max(0.1F, data.getFloat("corpse_scale", 1.0F));
+                        data.getFloatOr("pose_model_offset_x", 0.0F),
+                        data.getFloatOr("pose_model_offset_y", 0.0F),
+                        data.getFloatOr("pose_model_offset_z", 0.0F))
+                .rotateX(Math.toRadians(data.getFloatOr("pose_model_pitch", 0.0F)))
+                .rotateY(Math.toRadians(-data.getFloatOr("pose_model_yaw", 0.0F)))
+                .rotateZ(Math.toRadians(data.getFloatOr("pose_model_roll", 0.0F)));
+        float scale = Math.max(0.1F, data.getFloatOr("pose_model_scale", 1.0F))
+                * Math.max(0.1F, data.getFloatOr("corpse_scale", 1.0F));
         matrix.scale(scale);
         return matrix;
     }
 
-    private static Matrix4d trueSkeletalRootModelToWorld(ItemDisplayEntity display, NbtCompound data) {
+    private static Matrix4d trueSkeletalRootModelToWorld(ItemDisplay display, CompoundTag data) {
         Matrix4d matrix = bodyModelBaseToWorld(display);
         matrix.scale(1.0D, -1.0D, 1.0D)
                 .translate(
-                        data.getFloat("pose_model_offset_x", 0.0F),
-                        data.getFloat("pose_model_offset_y", 0.0F),
-                        data.getFloat("pose_model_offset_z", 0.0F))
-                .rotateX(Math.toRadians(-data.getFloat("pose_model_pitch", 0.0F)))
-                .rotateY(Math.toRadians(data.getFloat("pose_model_yaw", 0.0F)))
-                .rotateZ(Math.toRadians(-data.getFloat("pose_model_roll", 0.0F)));
-        float scale = Math.max(0.1F, data.getFloat("pose_model_scale", 1.0F))
-                * Math.max(0.1F, data.getFloat("corpse_scale", 1.0F));
+                        data.getFloatOr("pose_model_offset_x", 0.0F),
+                        data.getFloatOr("pose_model_offset_y", 0.0F),
+                        data.getFloatOr("pose_model_offset_z", 0.0F))
+                .rotateX(Math.toRadians(-data.getFloatOr("pose_model_pitch", 0.0F)))
+                .rotateY(Math.toRadians(data.getFloatOr("pose_model_yaw", 0.0F)))
+                .rotateZ(Math.toRadians(-data.getFloatOr("pose_model_roll", 0.0F)));
+        float scale = Math.max(0.1F, data.getFloatOr("pose_model_scale", 1.0F))
+                * Math.max(0.1F, data.getFloatOr("corpse_scale", 1.0F));
         matrix.scale(scale);
         return matrix;
     }
 
-    private static Matrix4d bodyModelBaseToWorld(ItemDisplayEntity display) {
+    private static Matrix4d bodyModelBaseToWorld(ItemDisplay display) {
         Matrix4d matrix = new Matrix4d().identity()
                 .translate(display.getX(), display.getY(), display.getZ());
         // ItemDisplay yaw/pitch are applied outside the tracked display transformation
         // by the renderer. Include them here so the picking ray follows the rendered body.
-        matrix.rotateY(Math.toRadians(-display.getYaw()))
-                .rotateX(Math.toRadians(display.getPitch()));
-        DisplayEntity.RenderState renderState = display.getRenderState();
+        matrix.rotateY(Math.toRadians(-display.getYRot()))
+                .rotateX(Math.toRadians(display.getXRot()));
+        Display.RenderState renderState = display.renderState();
         if (renderState != null) {
-            AffineTransformation transformation = renderState.transformation().interpolate(1.0F);
+            Transformation transformation = renderState.transformation().get(1.0F);
             matrix.mul(new Matrix4d(transformation.getMatrix()));
         }
         matrix.rotateY(Math.PI);
@@ -361,8 +361,8 @@ public final class PaintModelOverlayClient {
                 .scale(-1.0D, -1.0D, 1.0D);
     }
 
-    private static ItemDisplayContext itemDisplayContext(ItemDisplayEntity display) {
-        DisplayEntity.ItemDisplayEntity.Data data = display.getData();
+    private static ItemDisplayContext itemDisplayContext(ItemDisplay display) {
+        Display.ItemDisplay.ItemRenderState data = display.itemRenderState();
         return data == null ? ItemDisplayContext.NONE : data.itemTransform();
     }
 
@@ -372,9 +372,9 @@ public final class PaintModelOverlayClient {
             case FIXED -> applyItemModelTransform(matrix, 0.0D, 180.0D, 0.0D, 0.0D, 4.0D, 0.0D, 1.0D);
             case GROUND -> applyItemModelTransform(matrix, 0.0D, 0.0D, 0.0D, 0.0D, 3.0D, 0.0D, 0.5D);
             case THIRD_PERSON_RIGHT_HAND, THIRD_PERSON_LEFT_HAND ->
-                    applyItemModelTransform(matrix, 45.0D, 45.0D, 0.0D, 0.0D, 3.0D, 0.0D, 0.5D, context.isLeftHand());
+                    applyItemModelTransform(matrix, 45.0D, 45.0D, 0.0D, 0.0D, 3.0D, 0.0D, 0.5D, context.leftHand());
             case FIRST_PERSON_RIGHT_HAND, FIRST_PERSON_LEFT_HAND ->
-                    applyItemModelTransform(matrix, 0.0D, 45.0D, 0.0D, 0.0D, 3.0D, 0.0D, 0.5D, context.isLeftHand());
+                    applyItemModelTransform(matrix, 0.0D, 45.0D, 0.0D, 0.0D, 3.0D, 0.0D, 0.5D, context.leftHand());
             default -> matrix.translate(-0.5D, -0.5D, -0.5D);
         }
     }
@@ -401,17 +401,17 @@ public final class PaintModelOverlayClient {
                 .translate(-0.5D, -0.5D, -0.5D);
     }
 
-    private static NbtCompound customData(ItemStack stack) {
-        NbtComponent component = stack.get(DataComponentTypes.CUSTOM_DATA);
-        return component == null ? new NbtCompound() : component.copyNbt();
+    private static CompoundTag customData(ItemStack stack) {
+        CustomData component = stack.get(DataComponents.CUSTOM_DATA);
+        return component == null ? new CompoundTag() : component.copyTag();
     }
 
     private static boolean isCombinedBody(ItemStack stack) {
-        Identifier model = stack.get(DataComponentTypes.ITEM_MODEL);
-        return model != null && model.equals(Identifier.of("monvhua", "combined_body"));
+        ResourceLocation model = stack.get(DataComponents.ITEM_MODEL);
+        return model != null && model.equals(ResourceLocation.fromNamespaceAndPath("monvhua", "combined_body"));
     }
 
-    private static Vector3d transformPosition(Matrix4d matrix, Vec3d pos) {
+    private static Vector3d transformPosition(Matrix4d matrix, Vec3 pos) {
         return transformPosition(matrix, new Vector3d(pos.x, pos.y, pos.z));
     }
 
@@ -471,7 +471,7 @@ public final class PaintModelOverlayClient {
         if (hit == null) {
             return null;
         }
-        return new OuterHit(hit.t(), hit.point(), surfaceName + "_outer_" + face.face().asString(),
+        return new OuterHit(hit.t(), hit.point(), surfaceName + "_outer_" + face.face().getSerializedName(),
                 face.face(), x, y);
     }
 
@@ -525,7 +525,7 @@ public final class PaintModelOverlayClient {
         if (hit == null) {
             return null;
         }
-        return new OuterHit(hit.t(), hit.point(), surfaceName + "_outer_" + face.face().asString(),
+        return new OuterHit(hit.t(), hit.point(), surfaceName + "_outer_" + face.face().getSerializedName(),
                 sideFace, x, y);
     }
 
@@ -656,7 +656,7 @@ public final class PaintModelOverlayClient {
         if (t < -TRIANGLE_EPSILON || t > 1.0D + TRIANGLE_EPSILON) {
             return null;
         }
-        double clampedT = MathHelper.clamp(t, 0.0D, 1.0D);
+        double clampedT = Mth.clamp(t, 0.0D, 1.0D);
         return new BoxHit(clampedT, new Vector3d(start).fma(clampedT, dir), face);
     }
 
@@ -739,8 +739,8 @@ public final class PaintModelOverlayClient {
             }
         }
         return new int[]{
-                MathHelper.clamp((int) (u * width), 0, width - 1),
-                MathHelper.clamp((int) (v * height), 0, height - 1)
+                Mth.clamp((int) (u * width), 0, width - 1),
+                Mth.clamp((int) (v * height), 0, height - 1)
         };
     }
 

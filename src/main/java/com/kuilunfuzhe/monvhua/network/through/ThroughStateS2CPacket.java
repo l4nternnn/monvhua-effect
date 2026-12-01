@@ -1,10 +1,10 @@
 package com.kuilunfuzhe.monvhua.network.through;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 服务端 -> 客户端：隐秘/穿墙状态同步。
@@ -27,21 +27,21 @@ public record ThroughStateS2CPacket(
         double phaseSpeedMultiplier,
         /** 渐隐动画剩余刻数（tick），用于客户端控制透明度过渡 */
         int fadeOutTicks
-) implements CustomPayload {
-    public static final Id<ThroughStateS2CPacket> ID = new Id<>(Identifier.of("monvhua", "secrecy_state"));
-    public static final PacketCodec<RegistryByteBuf, ThroughStateS2CPacket> CODEC = PacketCodec.of(ThroughStateS2CPacket::write, ThroughStateS2CPacket::new);
+) implements CustomPacketPayload {
+    public static final Type<ThroughStateS2CPacket> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "secrecy_state"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, ThroughStateS2CPacket> CODEC = StreamCodec.ofMember(ThroughStateS2CPacket::write, ThroughStateS2CPacket::new);
 
     /**
      * 从网络缓冲区读取状态数据构造数据包。
      */
-    private ThroughStateS2CPacket(RegistryByteBuf buf) {
+    private ThroughStateS2CPacket(RegistryFriendlyByteBuf buf) {
         this(buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), buf.readFloat(), buf.readFloat(), buf.readDouble(), buf.readVarInt());
     }
 
     /**
      * 将状态数据写入网络缓冲区。
      */
-    private void write(RegistryByteBuf buf) {
+    private void write(RegistryFriendlyByteBuf buf) {
         buf.writeBoolean(invisible);
         buf.writeBoolean(phaseNoClip);
         buf.writeBoolean(phaseLocked);
@@ -53,7 +53,7 @@ public record ThroughStateS2CPacket(
     }
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 

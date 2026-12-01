@@ -1,9 +1,9 @@
 package com.kuilunfuzhe.monvhua.features.chestlink;
 
-import net.minecraft.util.math.BlockPos;
 import com.kuilunfuzhe.monvhua.network.chestlink.ChestLinkMappingsS2CPacket;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.core.BlockPos;
 
 public final class ChestLinkClientState {
     private static BlockPos source;

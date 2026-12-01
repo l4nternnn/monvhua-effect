@@ -2,24 +2,6 @@ package com.kuilunfuzhe.monvhua.features.block.body;
 
 import com.kuilunfuzhe.monvhua.screen.BodyPartScreenHandler;
 import com.kuilunfuzhe.monvhua.util.ImplementedInventory;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.block.entity.BlockEntityType;
-import net.minecraft.component.type.ProfileComponent;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.inventory.Inventories;
-import net.minecraft.item.ItemStack;
-import net.minecraft.screen.NamedScreenHandlerFactory;
-import net.minecraft.screen.ScreenHandler;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.storage.ReadView;
-import net.minecraft.storage.WriteView;
-import net.minecraft.text.Text;
-import net.minecraft.util.Util;
-import net.minecraft.util.collection.DefaultedList;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.Uuids;
 import org.jetbrains.annotations.Nullable;
 
 import com.google.gson.JsonObject;
@@ -28,6 +10,24 @@ import com.mojang.serialization.Codec;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import net.minecraft.Util;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.NonNullList;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.ContainerHelper;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ResolvableProfile;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
 import java.util.Base64;
@@ -38,10 +38,10 @@ import java.util.Base64;
  * 皮肤类型检测（Steve/Alex）、9 格物品栏，并提供 GUI 接口。
  * 支持从 NBT 读写数据以在方块实体中持久化。
  */
-public class BodyPartBlockEntity extends BlockEntity implements ImplementedInventory, NamedScreenHandlerFactory {
+public class BodyPartBlockEntity extends BlockEntity implements ImplementedInventory, MenuProvider {
     // ========== 皮肤数据部分 ==========
-    @Nullable private ProfileComponent owner;
-    @Nullable private CompletableFuture<ProfileComponent> loadingFuture;
+    @Nullable private ResolvableProfile owner;
+    @Nullable private CompletableFuture<ResolvableProfile> loadingFuture;
     @Nullable private UUID playerUuid;
     private String skinType = "default"; // "default" = Steve, "slim" = Alex
     @Nullable private String localSkin; // 内置皮肤名称，null表示使用玩家皮肤
@@ -51,7 +51,7 @@ public class BodyPartBlockEntity extends BlockEntity implements ImplementedInven
     }
 
     @Nullable
-    public ProfileComponent getOwner() {
+    public ResolvableProfile getOwner() {
         return owner;
     }
 
@@ -60,36 +60,36 @@ public class BodyPartBlockEntity extends BlockEntity implements ImplementedInven
      * 如果 Profile 不完整（isCompleted=false），则异步解析皮肤纹理，完成后同步到客户端。
      * @param owner 玩家 Profile 组件
      */
-    public void setOwner(ProfileComponent owner) {
+    public void setOwner(ResolvableProfile owner) {
         this.owner = owner;
         // 提取UUID和皮肤类型
         if (owner != null && owner.gameProfile() != null) {
             this.playerUuid = owner.gameProfile().getId();
             this.skinType = detectSkinType(owner.gameProfile());
         }
-        this.markDirty();
+        this.setChanged();
         // 仅在服务端且 owner 不完整时触发异步解析
-        if (this.world != null && !this.world.isClient && owner != null && !owner.isCompleted()) {
+        if (this.level != null && !this.level.isClientSide && owner != null && !owner.isResolved()) {
             if (this.loadingFuture != null) this.loadingFuture.cancel(false);
-            this.loadingFuture = owner.getFuture().thenApplyAsync(resolved -> {
+            this.loadingFuture = owner.resolve().thenApplyAsync(resolved -> {
                 if (resolved != null && !resolved.equals(this.owner)) {
                     this.owner = resolved;
                     if (resolved.gameProfile() != null) {
                         this.playerUuid = resolved.gameProfile().getId();
                         this.skinType = detectSkinType(resolved.gameProfile());
                     }
-                    this.markDirty();
+                    this.setChanged();
                     // 同步到客户端
-                    if (this.world != null && !this.world.isClient) {
-                        ((ServerWorld) this.world).getChunkManager().markForUpdate(this.pos);
+                    if (this.level != null && !this.level.isClientSide) {
+                        ((ServerLevel) this.level).getChunkSource().blockChanged(this.worldPosition);
                     }
                 }
                 return resolved;
-            }, Util.getMainWorkerExecutor());
+            }, Util.backgroundExecutor());
         } else {
             // 如果 owner 完整或为客户端，直接同步
-            if (this.world != null && !this.world.isClient) {
-                ((ServerWorld) this.world).getChunkManager().markForUpdate(this.pos);
+            if (this.level != null && !this.level.isClientSide) {
+                ((ServerLevel) this.level).getChunkSource().blockChanged(this.worldPosition);
             }
         }
     }
@@ -109,9 +109,9 @@ public class BodyPartBlockEntity extends BlockEntity implements ImplementedInven
      */
     public void setSkinType(String skinType) {
         this.skinType = skinType;
-        this.markDirty();
-        if (this.world != null && !this.world.isClient) {
-            ((ServerWorld) this.world).getChunkManager().markForUpdate(this.pos);
+        this.setChanged();
+        if (this.level != null && !this.level.isClientSide) {
+            ((ServerLevel) this.level).getChunkSource().blockChanged(this.worldPosition);
         }
     }
 
@@ -126,9 +126,9 @@ public class BodyPartBlockEntity extends BlockEntity implements ImplementedInven
      */
     public void setLocalSkin(@Nullable String localSkin) {
         this.localSkin = localSkin;
-        this.markDirty();
-        if (this.world != null && !this.world.isClient) {
-            ((ServerWorld) this.world).getChunkManager().markForUpdate(this.pos);
+        this.setChanged();
+        if (this.level != null && !this.level.isClientSide) {
+            ((ServerLevel) this.level).getChunkSource().blockChanged(this.worldPosition);
         }
     }
 
@@ -159,89 +159,89 @@ public class BodyPartBlockEntity extends BlockEntity implements ImplementedInven
     }
 
     @Override
-    protected void readData(ReadView view) {
-        super.readData(view);
+    protected void loadAdditional(ValueInput view) {
+        super.loadAdditional(view);
         // 读取物品栏
-        Inventories.readData(view, inventory);
+        ContainerHelper.loadAllItems(view, inventory);
         // 读取 owner
-        Optional<ProfileComponent> optional = view.read("owner", ProfileComponent.CODEC);
+        Optional<ResolvableProfile> optional = view.read("owner", ResolvableProfile.CODEC);
         this.owner = optional.orElse(null);
         // 读取持久化的UUID和皮肤类型
-        Optional<UUID> uuidOpt = view.read("player_uuid", Uuids.CODEC);
+        Optional<UUID> uuidOpt = view.read("player_uuid", UUIDUtil.AUTHLIB_CODEC);
         this.playerUuid = uuidOpt.orElse(null);
         this.skinType = view.read("skin_type", Codec.STRING).orElse("default");
         this.localSkin = view.read("local_skin", Codec.STRING).orElse(null);
         // 如果 owner 存在且不完整，尝试解析（仅在服务端）
-        if (this.owner != null && !this.owner.isCompleted() && this.world != null && !this.world.isClient) {
+        if (this.owner != null && !this.owner.isResolved() && this.level != null && !this.level.isClientSide) {
             this.setOwner(this.owner);
-        } else if (this.owner != null && this.owner.isCompleted() && this.world != null && !this.world.isClient) {
+        } else if (this.owner != null && this.owner.isResolved() && this.level != null && !this.level.isClientSide) {
             // 已完成，同步到客户端（确保纹理立即显示）
-            ((ServerWorld) this.world).getChunkManager().markForUpdate(this.pos);
+            ((ServerLevel) this.level).getChunkSource().blockChanged(this.worldPosition);
         }
     }
 
     @Override
-    protected void writeData(WriteView view) {
-        super.writeData(view);
-        Inventories.writeData(view, inventory);
+    protected void saveAdditional(ValueOutput view) {
+        super.saveAdditional(view);
+        ContainerHelper.saveAllItems(view, inventory);
         if (this.owner != null) {
-            view.put("owner", ProfileComponent.CODEC, this.owner);
+            view.store("owner", ResolvableProfile.CODEC, this.owner);
         }
         if (this.playerUuid != null) {
-            view.put("player_uuid", Uuids.CODEC, this.playerUuid);
+            view.store("player_uuid", UUIDUtil.AUTHLIB_CODEC, this.playerUuid);
         }
-        view.put("skin_type", Codec.STRING, this.skinType);
+        view.store("skin_type", Codec.STRING, this.skinType);
         if (this.localSkin != null) {
-            view.put("local_skin", Codec.STRING, this.localSkin);
+            view.store("local_skin", Codec.STRING, this.localSkin);
         }
     }
 
     // ========== 物品栏部分 ==========
-    private final DefaultedList<ItemStack> inventory = DefaultedList.ofSize(9, ItemStack.EMPTY);
+    private final NonNullList<ItemStack> inventory = NonNullList.withSize(9, ItemStack.EMPTY);
 
     @Override
-    public DefaultedList<ItemStack> getItems() {
+    public NonNullList<ItemStack> getItems() {
         return inventory;
     }
 
     @Override
-    public void setStack(int slot, ItemStack stack) {
+    public void setItem(int slot, ItemStack stack) {
         getItems().set(slot, stack);
-        if (stack.getCount() > getMaxCountPerStack()) {
-            stack.setCount(getMaxCountPerStack());
+        if (stack.getCount() > getMaxStackSize()) {
+            stack.setCount(getMaxStackSize());
         }
-        this.markDirty();
+        this.setChanged();
     }
 
     @Override
-    public ItemStack removeStack(int slot, int count) {
-        ItemStack result = ImplementedInventory.super.removeStack(slot, count);
-        if (!result.isEmpty()) this.markDirty();
+    public ItemStack removeItem(int slot, int count) {
+        ItemStack result = ImplementedInventory.super.removeItem(slot, count);
+        if (!result.isEmpty()) this.setChanged();
         return result;
     }
 
     @Override
-    public ItemStack removeStack(int slot) {
-        ItemStack result = ImplementedInventory.super.removeStack(slot);
-        if (!result.isEmpty()) this.markDirty();
+    public ItemStack removeItemNoUpdate(int slot) {
+        ItemStack result = ImplementedInventory.super.removeItemNoUpdate(slot);
+        if (!result.isEmpty()) this.setChanged();
         return result;
     }
 
     @Override
-    public void clear() {
+    public void clearContent() {
         getItems().clear();
-        this.markDirty();
+        this.setChanged();
     }
 
     // ========== GUI 部分 ==========
     @Override
-    public Text getDisplayName() {
-        return Text.translatable(getCachedState().getBlock().getTranslationKey());
+    public Component getDisplayName() {
+        return Component.translatable(getBlockState().getBlock().getDescriptionId());
     }
 
     @Nullable
     @Override
-    public ScreenHandler createMenu(int syncId, PlayerInventory inv, PlayerEntity player) {
+    public AbstractContainerMenu createMenu(int syncId, Inventory inv, Player player) {
         return new BodyPartScreenHandler(syncId, inv, this);
     }
 }

@@ -1,19 +1,18 @@
 package com.kuilunfuzhe.monvhua.features.paint;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.AbstractTexture;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
-
+import com.mojang.blaze3d.platform.NativeImage;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 
 public final class SkinTexturePixels {
     private static final List<String> PAINT_SURFACES = List.of(
@@ -22,7 +21,7 @@ public final class SkinTexturePixels {
             "left_arm_upper", "left_arm_lower", "right_arm_upper", "right_arm_lower",
             "left_leg_upper", "left_leg_lower", "right_leg_upper", "right_leg_lower"
     );
-    private static final Map<Identifier, SkinTexturePixels> CACHE = new HashMap<>();
+    private static final Map<ResourceLocation, SkinTexturePixels> CACHE = new HashMap<>();
     private static final Map<PaintedSkinKey, PaintedSkinTexture> PAINTED_CACHE = new HashMap<>();
 
     private final int width;
@@ -35,7 +34,7 @@ public final class SkinTexturePixels {
         this.argb = argb;
     }
 
-    public static SkinTexturePixels get(Identifier textureId) {
+    public static SkinTexturePixels get(ResourceLocation textureId) {
         SkinTexturePixels cached = CACHE.get(textureId);
         if (cached != null) {
             return cached;
@@ -44,18 +43,18 @@ public final class SkinTexturePixels {
         NativeImage ownedImage = null;
         NativeImage image = null;
         try {
-            AbstractTexture texture = MinecraftClient.getInstance().getTextureManager().getTexture(textureId);
-            if (texture instanceof NativeImageBackedTexture nativeTexture) {
-                image = nativeTexture.getImage();
+            AbstractTexture texture = Minecraft.getInstance().getTextureManager().getTexture(textureId);
+            if (texture instanceof DynamicTexture nativeTexture) {
+                image = nativeTexture.getPixels();
             }
         } catch (Exception ignored) {
         }
 
         if (image == null) {
             try {
-                var resource = MinecraftClient.getInstance().getResourceManager().getResource(textureId);
+                var resource = Minecraft.getInstance().getResourceManager().getResource(textureId);
                 if (resource.isPresent()) {
-                    ownedImage = NativeImage.read(resource.get().getInputStream());
+                    ownedImage = NativeImage.read(resource.get().open());
                     image = ownedImage;
                 }
             } catch (IOException ignored) {
@@ -75,7 +74,7 @@ public final class SkinTexturePixels {
         int[] argb = new int[width * height];
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
-                argb[y * width + x] = image.getColorArgb(x, y);
+                argb[y * width + x] = image.getPixel(x, y);
             }
         }
 
@@ -88,7 +87,7 @@ public final class SkinTexturePixels {
         return pixels;
     }
 
-    public static PaintedSkinTexture getWithModelPaint(Identifier textureId, NbtCompound customData, boolean slim) {
+    public static PaintedSkinTexture getWithModelPaint(ResourceLocation textureId, CompoundTag customData, boolean slim) {
         SkinTexturePixels base = get(textureId);
         if (base == null || customData == null || !customData.contains(ModelPaintData.MODEL_PAINT_KEY)) {
             return new PaintedSkinTexture(textureId, base);
@@ -114,15 +113,15 @@ public final class SkinTexturePixels {
         NativeImage image = new NativeImage(base.width, base.height, false);
         for (int y = 0; y < base.height; y++) {
             for (int x = 0; x < base.width; x++) {
-                image.setColorArgb(x, y, paintedArgb[y * base.width + x]);
+                image.setPixel(x, y, paintedArgb[y * base.width + x]);
             }
         }
 
-        Identifier paintedTextureId = Identifier.of("monvhua", "dynamic/painted_skin/"
+        ResourceLocation paintedTextureId = ResourceLocation.fromNamespaceAndPath("monvhua", "dynamic/painted_skin/"
                 + Integer.toUnsignedString(Objects.hash(textureId.toString(), slim, paintHash), 16));
-        NativeImageBackedTexture paintedTexture = new NativeImageBackedTexture(
+        DynamicTexture paintedTexture = new DynamicTexture(
                 () -> "monvhua painted true skeletal skin", image);
-        MinecraftClient.getInstance().getTextureManager().registerTexture(paintedTextureId, paintedTexture);
+        Minecraft.getInstance().getTextureManager().register(paintedTextureId, paintedTexture);
 
         PaintedSkinTexture result = new PaintedSkinTexture(paintedTextureId,
                 new SkinTexturePixels(base.width, base.height, paintedArgb));
@@ -146,7 +145,7 @@ public final class SkinTexturePixels {
                 if (face == null || !contains(face, textureX, textureY)) {
                     continue;
                 }
-                String surfaceName = outer ? surface + "_outer_" + direction.asString() : surface;
+                String surfaceName = outer ? surface + "_outer_" + direction.getSerializedName() : surface;
                 ModelPaintData.FaceSize size = ModelPaintData.size(surfaceName, direction, slim);
                 int x = clamp((int) ((textureX - face.x()) * size.width() / (float) face.width()), 0, size.width() - 1);
                 int y = clamp((int) ((textureY - face.y()) * size.height() / (float) face.height()), 0, size.height() - 1);
@@ -160,7 +159,7 @@ public final class SkinTexturePixels {
         int hash = 1;
         for (ModelPaintData.ModelFace face : faces) {
             hash = 31 * hash + face.surface().hashCode();
-            hash = 31 * hash + face.face().getIndex();
+            hash = 31 * hash + face.face().get3DDataValue();
             hash = 31 * hash + face.width();
             hash = 31 * hash + face.height();
             hash = 31 * hash + Arrays.hashCode(face.pixels());
@@ -439,13 +438,13 @@ public final class SkinTexturePixels {
         return argb[y * width + x];
     }
 
-    public record PaintedSkinTexture(Identifier textureId, SkinTexturePixels pixels) {
+    public record PaintedSkinTexture(ResourceLocation textureId, SkinTexturePixels pixels) {
     }
 
     public record PaintSurfacePixel(String surface, Direction face, int x, int y) {
     }
 
-    private record PaintedSkinKey(Identifier textureId, boolean slim, int paintHash) {
+    private record PaintedSkinKey(ResourceLocation textureId, boolean slim, int paintHash) {
     }
 
     private record ParsedSurface(String baseSurface, boolean outer, Direction sourceFace) {

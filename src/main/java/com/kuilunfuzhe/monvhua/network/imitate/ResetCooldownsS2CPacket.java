@@ -1,24 +1,24 @@
 package com.kuilunfuzhe.monvhua.network.imitate;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
-public record ResetCooldownsS2CPacket() implements CustomPayload {
-    public static final Id<ResetCooldownsS2CPacket> ID = new Id<>(Identifier.of("monvhua", "reset_cooldowns"));
-    public static final PacketCodec<RegistryByteBuf, ResetCooldownsS2CPacket> CODEC = PacketCodec.of(ResetCooldownsS2CPacket::write, ResetCooldownsS2CPacket::new);
+public record ResetCooldownsS2CPacket() implements CustomPacketPayload {
+    public static final Type<ResetCooldownsS2CPacket> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "reset_cooldowns"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, ResetCooldownsS2CPacket> CODEC = StreamCodec.ofMember(ResetCooldownsS2CPacket::write, ResetCooldownsS2CPacket::new);
 
-    private ResetCooldownsS2CPacket(RegistryByteBuf buf) {
+    private ResetCooldownsS2CPacket(RegistryFriendlyByteBuf buf) {
         this();
     }
 
-    private void write(RegistryByteBuf buf) {
+    private void write(RegistryFriendlyByteBuf buf) {
     }
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 

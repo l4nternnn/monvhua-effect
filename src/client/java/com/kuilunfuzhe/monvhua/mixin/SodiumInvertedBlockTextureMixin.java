@@ -6,10 +6,10 @@ import com.kuilunfuzhe.monvhua.features.gravity.InvertedDoubleBlockRenderState;
 import net.caffeinemc.mods.sodium.client.model.quad.properties.ModelQuadFacing;
 import net.caffeinemc.mods.sodium.client.render.frapi.render.AbstractBlockRenderContext;
 import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
-import net.minecraft.block.BlockState;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.model.BlockStateModel;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.block.model.BlockStateModel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Unique;
@@ -46,13 +46,13 @@ public abstract class SodiumInvertedBlockTextureMixin extends AbstractBlockRende
 
     @ModifyVariable(method = "renderModel", at = @At("HEAD"), argsOnly = true, ordinal = 0, remap = false)
     private BlockStateModel monvhua$useInvertedDoubleBlockModel(BlockStateModel model, BlockStateModel originalModel, BlockState state, BlockPos pos, BlockPos origin) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.world == null) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null) {
             return model;
         }
 
-        BlockState replacement = InvertedDoubleBlockRenderState.replacementState(client.world.getRegistryKey(), this.level, pos, state);
-        return replacement == state ? model : client.getBlockRenderManager().getModel(replacement);
+        BlockState replacement = InvertedDoubleBlockRenderState.replacementState(client.level.dimension(), this.level, pos, state);
+        return replacement == state ? model : client.getBlockRenderer().getBlockModel(replacement);
     }
 
     @Inject(method = "bufferQuad", at = @At("HEAD"), remap = false)
@@ -91,13 +91,13 @@ public abstract class SodiumInvertedBlockTextureMixin extends AbstractBlockRende
 
     @Unique
     private boolean monvhua$isRenderingInvertedAreaBlock() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         BlockPos pos = monvhua$blockPos;
         BlockState state = monvhua$blockState;
-        return client.world != null
+        return client.level != null
                 && pos != null
                 && state != null
-                && InvertedBlockContext.shouldMirror(client.world.getRegistryKey(), this.level, pos, state);
+                && InvertedBlockContext.shouldMirror(client.level.dimension(), this.level, pos, state);
     }
 
 }

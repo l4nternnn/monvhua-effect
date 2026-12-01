@@ -17,10 +17,10 @@ import com.kuilunfuzhe.monvhua.features.paint.drawingboard.DrawingBoardBlockEnti
 import com.kuilunfuzhe.monvhua.features.paint.drawingboard.DrawingBoardBlockEntity;
 import com.kuilunfuzhe.monvhua.item.modblock.ModBlocks;
 import net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder;
-import net.minecraft.block.entity.BlockEntityType;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.util.Identifier;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 
 /**
  * 方块实体类型注册中心。
@@ -29,72 +29,72 @@ import net.minecraft.util.Identifier;
  */
 public class ModBlockEntities {
     public static final BlockEntityType<TorsoBlockEntity> TORSO_BLOCK_ENTITY = Registry.register(
-            Registries.BLOCK_ENTITY_TYPE,
-            Identifier.of(MonvhuaMod.MOD_ID, "torso"),
+            BuiltInRegistries.BLOCK_ENTITY_TYPE,
+            ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "torso"),
             FabricBlockEntityTypeBuilder.create(TorsoBlockEntity::new, ModBlocks.TORSO).build()
     );
 
     public static final BlockEntityType<LeftArmBlockEntity> LEFT_ARM_BLOCK_ENTITY = Registry.register(
-            Registries.BLOCK_ENTITY_TYPE,
-            Identifier.of(MonvhuaMod.MOD_ID, "left_arm"),
+            BuiltInRegistries.BLOCK_ENTITY_TYPE,
+            ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "left_arm"),
             FabricBlockEntityTypeBuilder.create(LeftArmBlockEntity::new, ModBlocks.LEFT_ARM).build()
     );
 
     public static final BlockEntityType<RightArmBlockEntity> RIGHT_ARM_BLOCK_ENTITY = Registry.register(
-            Registries.BLOCK_ENTITY_TYPE,
-            Identifier.of(MonvhuaMod.MOD_ID, "right_arm"),
+            BuiltInRegistries.BLOCK_ENTITY_TYPE,
+            ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "right_arm"),
             FabricBlockEntityTypeBuilder.create(RightArmBlockEntity::new, ModBlocks.RIGHT_ARM).build()
     );
     public static final BlockEntityType<LeftLegBlockEntity> LEFT_LEG_BLOCK_ENTITY = Registry.register(
-            Registries.BLOCK_ENTITY_TYPE,
-            Identifier.of(MonvhuaMod.MOD_ID, "left_leg"),
+            BuiltInRegistries.BLOCK_ENTITY_TYPE,
+            ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "left_leg"),
             FabricBlockEntityTypeBuilder.create(LeftLegBlockEntity::new, ModBlocks.LEFT_LEG).build()
     );
     public static final BlockEntityType<RightLegBlockEntity> RIGHT_LEG_BLOCK_ENTITY = Registry.register(
-            Registries.BLOCK_ENTITY_TYPE,
-            Identifier.of(MonvhuaMod.MOD_ID, "right_leg"),
+            BuiltInRegistries.BLOCK_ENTITY_TYPE,
+            ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "right_leg"),
             FabricBlockEntityTypeBuilder.create(RightLegBlockEntity::new, ModBlocks.RIGHT_LEG).build()
     );
 
     public static final BlockEntityType<HeadBlockEntity> HEAD_BLOCK_ENTITY = Registry.register(
-            Registries.BLOCK_ENTITY_TYPE,
-            Identifier.of(MonvhuaMod.MOD_ID, "head"),
+            BuiltInRegistries.BLOCK_ENTITY_TYPE,
+            ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "head"),
             FabricBlockEntityTypeBuilder.create(HeadBlockEntity::new, ModBlocks.HEAD).build()
     );
 
     public static final BlockEntityType<SkeletalTorsoBlockEntity> SKELETAL_TORSO_BLOCK_ENTITY = Registry.register(
-            Registries.BLOCK_ENTITY_TYPE,
-            Identifier.of(MonvhuaMod.MOD_ID, "skeletal_torso"),
+            BuiltInRegistries.BLOCK_ENTITY_TYPE,
+            ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "skeletal_torso"),
             FabricBlockEntityTypeBuilder.create(SkeletalTorsoBlockEntity::new, ModBlocks.SKELETAL_TORSO).build()
     );
 
     public static final BlockEntityType<SkeletalHeadBlockEntity> SKELETAL_HEAD_BLOCK_ENTITY = Registry.register(
-            Registries.BLOCK_ENTITY_TYPE,
-            Identifier.of(MonvhuaMod.MOD_ID, "skeletal_head"),
+            BuiltInRegistries.BLOCK_ENTITY_TYPE,
+            ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "skeletal_head"),
             FabricBlockEntityTypeBuilder.create(SkeletalHeadBlockEntity::new, ModBlocks.SKELETAL_HEAD).build()
     );
 
     public static final BlockEntityType<SkeletalLeftArmBlockEntity> SKELETAL_LEFT_ARM_BLOCK_ENTITY = Registry.register(
-            Registries.BLOCK_ENTITY_TYPE,
-            Identifier.of(MonvhuaMod.MOD_ID, "skeletal_left_arm"),
+            BuiltInRegistries.BLOCK_ENTITY_TYPE,
+            ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "skeletal_left_arm"),
             FabricBlockEntityTypeBuilder.create(SkeletalLeftArmBlockEntity::new, ModBlocks.SKELETAL_LEFT_ARM).build()
     );
 
     public static final BlockEntityType<SkeletalRightArmBlockEntity> SKELETAL_RIGHT_ARM_BLOCK_ENTITY = Registry.register(
-            Registries.BLOCK_ENTITY_TYPE,
-            Identifier.of(MonvhuaMod.MOD_ID, "skeletal_right_arm"),
+            BuiltInRegistries.BLOCK_ENTITY_TYPE,
+            ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "skeletal_right_arm"),
             FabricBlockEntityTypeBuilder.create(SkeletalRightArmBlockEntity::new, ModBlocks.SKELETAL_RIGHT_ARM).build()
     );
 
     public static final BlockEntityType<SkeletalLeftLegBlockEntity> SKELETAL_LEFT_LEG_BLOCK_ENTITY = Registry.register(
-            Registries.BLOCK_ENTITY_TYPE,
-            Identifier.of(MonvhuaMod.MOD_ID, "skeletal_left_leg"),
+            BuiltInRegistries.BLOCK_ENTITY_TYPE,
+            ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "skeletal_left_leg"),
             FabricBlockEntityTypeBuilder.create(SkeletalLeftLegBlockEntity::new, ModBlocks.SKELETAL_LEFT_LEG).build()
     );
 
     public static final BlockEntityType<SkeletalRightLegBlockEntity> SKELETAL_RIGHT_LEG_BLOCK_ENTITY = Registry.register(
-            Registries.BLOCK_ENTITY_TYPE,
-            Identifier.of(MonvhuaMod.MOD_ID, "skeletal_right_leg"),
+            BuiltInRegistries.BLOCK_ENTITY_TYPE,
+            ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "skeletal_right_leg"),
             FabricBlockEntityTypeBuilder.create(SkeletalRightLegBlockEntity::new, ModBlocks.SKELETAL_RIGHT_LEG).build()
     );
 

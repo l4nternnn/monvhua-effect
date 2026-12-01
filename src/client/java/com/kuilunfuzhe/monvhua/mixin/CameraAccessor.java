@@ -1,6 +1,6 @@
 package com.kuilunfuzhe.monvhua.mixin;
 
-import net.minecraft.client.render.Camera;
+import net.minecraft.client.Camera;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.spongepowered.asm.mixin.Mixin;
@@ -19,7 +19,7 @@ public interface CameraAccessor {
 	 * @param y Y轴坐标
 	 * @param z Z轴坐标
 	 */
-	@Invoker("setPos")
+	@Invoker("setPosition")
 	void invokeSetPos(double x, double y, double z);
 
 	/**
@@ -33,12 +33,12 @@ public interface CameraAccessor {
 	@Accessor("rotation")
 	Quaternionf monvhua$getRotation();
 
-	@Accessor("horizontalPlane")
+	@Accessor("forwards")
 	Vector3f monvhua$getHorizontalPlane();
 
-	@Accessor("verticalPlane")
+	@Accessor("up")
 	Vector3f monvhua$getVerticalPlane();
 
-	@Accessor("diagonalPlane")
+	@Accessor("left")
 	Vector3f monvhua$getDiagonalPlane();
 }

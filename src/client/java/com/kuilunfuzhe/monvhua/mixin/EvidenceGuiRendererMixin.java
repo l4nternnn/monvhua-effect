@@ -1,8 +1,9 @@
 package com.kuilunfuzhe.monvhua.mixin;
 import com.kuilunfuzhe.monvhua.features.forensics.viewport.*;
 import net.minecraft.client.gui.render.*;
-import net.minecraft.client.gui.render.state.special.SpecialGuiElementRenderState;
-import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.client.gui.render.pip.PictureInPictureRenderer;
+import net.minecraft.client.gui.render.state.pip.PictureInPictureRenderState;
+import net.minecraft.client.renderer.MultiBufferSource;
 import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -10,15 +11,15 @@ import java.util.Map;
 
 @Mixin(GuiRenderer.class)
 public abstract class EvidenceGuiRendererMixin {
-    @Shadow @Final @Mutable private Map<Class<? extends SpecialGuiElementRenderState>, SpecialGuiElementRenderer<?>> specialElementRenderers;
-    @Shadow @Final private VertexConsumerProvider.Immediate vertexConsumers;
+    @Shadow @Final @Mutable private Map<Class<? extends PictureInPictureRenderState>, PictureInPictureRenderer<?>> pictureInPictureRenderers;
+    @Shadow @Final private MultiBufferSource.BufferSource bufferSource;
     @Inject(method="<init>",at=@At("TAIL"))
     private void evidence$register(CallbackInfo ci) {
-        specialElementRenderers=new java.util.HashMap<>(specialElementRenderers);
-        specialElementRenderers.put(EvidenceViewportRenderState.class,new EvidenceViewportRenderer(vertexConsumers));
+        pictureInPictureRenderers=new java.util.HashMap<>(pictureInPictureRenderers);
+        pictureInPictureRenderers.put(EvidenceViewportRenderState.class,new EvidenceViewportRenderer(bufferSource));
     }
-    @Inject(method="incrementFrame",at=@At("TAIL"))
+    @Inject(method="incrementFrameNumber",at=@At("TAIL"))
     private void evidence$beginFrame(CallbackInfo ci) {
-        if(specialElementRenderers.get(EvidenceViewportRenderState.class) instanceof EvidenceViewportRenderer renderer)renderer.beginFrame();
+        if(pictureInPictureRenderers.get(EvidenceViewportRenderState.class) instanceof EvidenceViewportRenderer renderer)renderer.beginFrame();
     }
 }

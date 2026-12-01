@@ -5,8 +5,8 @@ import com.google.gson.GsonBuilder;
 import com.kuilunfuzhe.monvhua.network.hot_backpack_save.HotBackpackPackets;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 
 public final class HotBackpackSaveClient {
     static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -31,7 +31,7 @@ public final class HotBackpackSaveClient {
                     }
                 }));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (pendingParent != null && client.currentScreen == null) {
+            if (pendingParent != null && client.screen == null) {
                 Screen parent = pendingParent;
                 pendingParent = null;
                 HotBackpackSaveFragment.open(null);
@@ -42,7 +42,7 @@ public final class HotBackpackSaveClient {
     public static void openAfterWorldFrame(Screen parent) {
         requestState();
         pendingParent = parent;
-        MinecraftClient.getInstance().execute(() -> MinecraftClient.getInstance().setScreen(null));
+        Minecraft.getInstance().execute(() -> Minecraft.getInstance().setScreen(null));
     }
 
     static HotBackpackState state() {
@@ -51,7 +51,7 @@ public final class HotBackpackSaveClient {
     }
 
     static void requestState() {
-        if (MinecraftClient.getInstance().player != null) {
+        if (Minecraft.getInstance().player != null) {
             ClientPlayNetworking.send(new HotBackpackPackets.RequestStateC2S());
         }
     }

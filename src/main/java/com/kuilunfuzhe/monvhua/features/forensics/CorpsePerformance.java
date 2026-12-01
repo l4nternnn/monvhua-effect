@@ -1,9 +1,10 @@
 package com.kuilunfuzhe.monvhua.features.forensics;
 
 import java.util.*;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.text.Text;
-import static net.minecraft.server.command.CommandManager.literal;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.Component;
+
+import static net.minecraft.commands.Commands.literal;
 
 /** Optional bounded sampling of this module's work, not a whole-server MSPT measurement. Server thread only. */
 public final class CorpsePerformance {
@@ -37,18 +38,18 @@ public final class CorpsePerformance {
         samples.forEach((key, value) -> text.append("\n").append(key).append(": ").append(value.report()));
         return text.append("\n计数=").append(counters).toString();
     }
-    public static void register(com.mojang.brigadier.builder.LiteralArgumentBuilder<ServerCommandSource> root) {
+    public static void register(com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> root) {
         var command = literal("performance");
-        command.then(literal("start").executes(c -> { reset(); enabled = true; c.getSource().sendFeedback(() -> Text.literal("遗体性能采样已开始（最近512次/模块）；停止后可继续查看报告"), false); return 1; }));
-        command.then(literal("stop").executes(c -> { enabled = false; c.getSource().sendFeedback(() -> Text.literal(report()), false); return 1; }));
-        command.then(literal("report").executes(c -> { c.getSource().sendFeedback(() -> Text.literal(report()), false); return 1; }));
-        command.then(literal("reset").executes(c -> { reset(); c.getSource().sendFeedback(() -> Text.literal("遗体性能采样已关闭并清空"), false); return 1; }));
+        command.then(literal("start").executes(c -> { reset(); enabled = true; c.getSource().sendSuccess(() -> Component.literal("遗体性能采样已开始（最近512次/模块）；停止后可继续查看报告"), false); return 1; }));
+        command.then(literal("stop").executes(c -> { enabled = false; c.getSource().sendSuccess(() -> Component.literal(report()), false); return 1; }));
+        command.then(literal("report").executes(c -> { c.getSource().sendSuccess(() -> Component.literal(report()), false); return 1; }));
+        command.then(literal("reset").executes(c -> { reset(); c.getSource().sendSuccess(() -> Component.literal("遗体性能采样已关闭并清空"), false); return 1; }));
         command.then(literal("mods").executes(c -> {
             var loader=net.fabricmc.loader.api.FabricLoader.getInstance();
             var result=new StringBuilder("运行时模组（已加载的内部版本）：");
             for(var id:List.of("c2me","lithium","servercore","entityculling","ferritecore","spark","sodium","iris","distanthorizons","chunky","scalablelux","simplephysics","kom_dying","carpet"))
                 result.append("\n").append(id).append("=").append(loader.getModContainer(id).map(m->m.getMetadata().getVersion().getFriendlyString()).orElse("未加载"));
-            c.getSource().sendFeedback(() -> Text.literal(result.toString()),false);return 1;
+            c.getSource().sendSuccess(() -> Component.literal(result.toString()),false);return 1;
         }));
         root.then(command);
     }

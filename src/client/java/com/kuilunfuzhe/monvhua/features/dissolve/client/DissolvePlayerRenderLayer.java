@@ -1,19 +1,19 @@
 package com.kuilunfuzhe.monvhua.features.dissolve.client;
 
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.Identifier;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.ResourceLocation;
 
 final class DissolvePlayerRenderLayer {
     private DissolvePlayerRenderLayer() {
     }
 
-    static void render(PlayerEntityModel model, MatrixStack matrices, VertexConsumerProvider consumers,
-                       int light, Identifier edgeTexture) {
+    static void render(PlayerModel model, PoseStack matrices, MultiBufferSource consumers,
+                       int light, ResourceLocation edgeTexture) {
         VertexConsumer vertices = consumers.getBuffer(DissolveRenderLayers.edge(edgeTexture));
-        model.render(matrices, vertices, light, OverlayTexture.DEFAULT_UV);
+        model.renderToBuffer(matrices, vertices, light, OverlayTexture.NO_OVERLAY);
     }
 }

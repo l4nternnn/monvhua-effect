@@ -6,23 +6,23 @@ import com.kuilunfuzhe.monvhua.features.block.body.head.HeadBlock;
 import com.kuilunfuzhe.monvhua.features.block.body.head.HeadBlockEntity;
 import com.kuilunfuzhe.monvhua.renderer.body.SkinOuterLayerVoxelRenderer;
 import com.mojang.authlib.GameProfile;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.model.ModelPart;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.block.entity.BlockEntityRenderer;
-import net.minecraft.client.render.block.entity.BlockEntityRendererFactory;
-import net.minecraft.client.render.entity.model.EntityModelPartNames;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.component.type.ProfileComponent;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.RotationAxis;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.geom.PartNames;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
+import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.component.ResolvableProfile;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * 头部方块实体渲染器。
@@ -36,8 +36,8 @@ public class HeadBlockEntityRenderer implements BlockEntityRenderer<HeadBlockEnt
     /**
      * 从模型层注册表中获取头部模型部件并初始化渲染器。
      */
-    public HeadBlockEntityRenderer(BlockEntityRendererFactory.Context ctx) {
-        this.model = new HeadModel(ctx.getLayerModelPart(ModModelLayers.HEAD));
+    public HeadBlockEntityRenderer(BlockEntityRendererProvider.Context ctx) {
+        this.model = new HeadModel(ctx.bakeLayer(ModModelLayers.HEAD));
     }
 
     /**
@@ -53,55 +53,55 @@ public class HeadBlockEntityRenderer implements BlockEntityRenderer<HeadBlockEnt
      * @param cameraPos 相机位置
      */
     @Override
-    public void render(HeadBlockEntity entity, float tickDelta, MatrixStack matrices,
-                       VertexConsumerProvider vertexConsumers, int light, int overlay, Vec3d cameraPos) {
-        Direction direction = entity.getCachedState().get(HeadBlock.FACING);
+    public void render(HeadBlockEntity entity, float tickDelta, PoseStack matrices,
+                       MultiBufferSource vertexConsumers, int light, int overlay, Vec3 cameraPos) {
+        Direction direction = entity.getBlockState().getValue(HeadBlock.FACING);
         float yaw = getYawFromDirection(direction);
 
-        matrices.push();
+        matrices.pushPose();
         // 模型原点移至方块中心
         matrices.translate(0.5F, 0.0F, 0.5F);
         // 根据方块朝向旋转模型
-        matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(180.0F - yaw));
+        matrices.mulPose(Axis.YP.rotationDegrees(180.0F - yaw));
         // X轴翻转：头部需要左右镜像；Y轴翻转：上下倒置修正坐标系
         matrices.scale(-1.0F, -1.0F, 1.0F);
 
         // 获取皮肤纹理：本地皮肤优先，否则三级回退
         String localSkin = entity.getLocalSkin();
-        Identifier texture;
+        ResourceLocation texture;
         if (localSkin != null) {
-            texture = Identifier.of("monvhua", "textures/local_skin/" + localSkin + ".png");
+            texture = ResourceLocation.fromNamespaceAndPath("monvhua", "textures/local_skin/" + localSkin + ".png");
         } else {
             texture = getSkinTexture(entity.getOwner(), entity.getPlayerUuid());
         }
 
-        model.setHeadRotation(0, yaw, 0);
+        model.setupAnim(0, yaw, 0);
 
         // 获取头部模型部件及其帽层
-        ModelPart head = model.getRootPart().getChild(EntityModelPartNames.HEAD);
-        ModelPart hat = head.getChild(EntityModelPartNames.HAT);
+        ModelPart head = model.root().getChild(PartNames.HEAD);
+        ModelPart hat = head.getChild(PartNames.HAT);
         // 先隐藏帽层，仅渲染头部内层主体
         hat.visible = false;
 
-        RenderLayer renderLayer = RenderLayer.getEntityCutoutNoCull(texture);
-        model.render(matrices, vertexConsumers.getBuffer(renderLayer), light, OverlayTexture.DEFAULT_UV);
+        RenderType renderLayer = RenderType.entityCutoutNoCull(texture);
+        model.renderToBuffer(matrices, vertexConsumers.getBuffer(renderLayer), light, OverlayTexture.NO_OVERLAY);
 
         // 显示帽层，优先使用体素渲染器，回退到标准模型渲染
         hat.visible = true;
-        matrices.push();
-        model.getRootPart().applyTransform(matrices);
-        head.applyTransform(matrices);
-        matrices.push();
-        hat.applyTransform(matrices);
+        matrices.pushPose();
+        model.root().translateAndRotate(matrices);
+        head.translateAndRotate(matrices);
+        matrices.pushPose();
+        hat.translateAndRotate(matrices);
         boolean renderedVoxelLayer = SkinOuterLayerVoxelRenderer.renderHeadHat(matrices, vertexConsumers.getBuffer(renderLayer),
-                texture, light, OverlayTexture.DEFAULT_UV);
-        matrices.pop();
+                texture, light, OverlayTexture.NO_OVERLAY);
+        matrices.popPose();
         if (!renderedVoxelLayer) {
-            hat.render(matrices, vertexConsumers.getBuffer(renderLayer), light, OverlayTexture.DEFAULT_UV);
+            hat.render(matrices, vertexConsumers.getBuffer(renderLayer), light, OverlayTexture.NO_OVERLAY);
         }
-        matrices.pop();
+        matrices.popPose();
 
-        matrices.pop();
+        matrices.popPose();
     }
 
     /**
@@ -110,27 +110,27 @@ public class HeadBlockEntityRenderer implements BlockEntityRenderer<HeadBlockEnt
      * 2. 回退到通过UUID构建临时GameProfile查询皮肤
      * 3. 最终回退到默认纹理
      */
-    private Identifier getSkinTexture(@Nullable ProfileComponent owner, @Nullable UUID playerUuid) {
+    private ResourceLocation getSkinTexture(@Nullable ResolvableProfile owner, @Nullable UUID playerUuid) {
         // 第一级：完整Profile纹理获取
         if (owner != null && owner.gameProfile() != null) {
             GameProfile profile = owner.gameProfile();
             if (!profile.getProperties().get("textures").isEmpty()) {
-                return MinecraftClient.getInstance()
-                        .getSkinProvider()
-                        .getSkinTextures(profile)
+                return Minecraft.getInstance()
+                        .getSkinManager()
+                        .getInsecureSkin(profile)
                         .texture();
             }
         }
         // 第二级：UUID临时Profile查询
         if (playerUuid != null) {
             GameProfile fallbackProfile = new GameProfile(playerUuid, "");
-            return MinecraftClient.getInstance()
-                    .getSkinProvider()
-                    .getSkinTextures(fallbackProfile)
+            return Minecraft.getInstance()
+                    .getSkinManager()
+                    .getInsecureSkin(fallbackProfile)
                     .texture();
         }
         // 第三级：默认纹理
-        return Identifier.of("monvhua", "textures/block/torso.png");
+        return ResourceLocation.fromNamespaceAndPath("monvhua", "textures/block/torso.png");
     }
 
     /**

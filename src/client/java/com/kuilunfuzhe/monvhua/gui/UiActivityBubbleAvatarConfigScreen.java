@@ -6,17 +6,16 @@ import com.kuilunfuzhe.monvhua.features.activity.UiActivityBubbleStyle;
 import com.kuilunfuzhe.monvhua.features.activity.UiActivityClient;
 import com.kuilunfuzhe.monvhua.renderer.activity.UiActivityBubbleRenderer;
 import com.kuilunfuzhe.monvhua.renderer.activity.UiActivityBubblePreviewTexture;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MathHelper;
-
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 
 /** Three-column editor for an avatar that may extend beyond the bubble. */
 public final class UiActivityBubbleAvatarConfigScreen extends Screen {
@@ -31,16 +30,16 @@ public final class UiActivityBubbleAvatarConfigScreen extends Screen {
     private int selected = avatarDefinitions.isEmpty()
             ? UiActivityBubbleAvatarCatalog.NONE : avatarDefinitions.get(0).id();
     private int avatarPage;
-    private final List<ButtonWidget> avatarButtons = new ArrayList<>();
-    private ButtonWidget previousAvatarPage;
-    private ButtonWidget nextAvatarPage;
+    private final List<Button> avatarButtons = new ArrayList<>();
+    private Button previousAvatarPage;
+    private Button nextAvatarPage;
     private int leftX, leftWidth, centerX, centerWidth, rightX, rightWidth;
     private int previewLeft, previewTop, previewWidth, previewHeight;
     private int bubbleLeft, bubbleTop, bubbleWidth, bubbleHeight;
-    private TextFieldWidget xField;
-    private TextFieldWidget yField;
-    private TextFieldWidget scaleField;
-    private ButtonWidget styleButton;
+    private EditBox xField;
+    private EditBox yField;
+    private EditBox scaleField;
+    private Button styleButton;
     private boolean updating;
     private boolean layoutRequested;
     private boolean dragging;
@@ -48,12 +47,12 @@ public final class UiActivityBubbleAvatarConfigScreen extends Screen {
     private double dragOffsetY;
 
     private UiActivityBubbleAvatarConfigScreen(Screen parent) {
-        super(Text.literal("头像气泡配置"));
+        super(Component.literal("头像气泡配置"));
         this.parent = parent;
     }
 
     public static void open(Screen parent) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client != null) {
             client.execute(() -> client.setScreen(new UiActivityBubbleAvatarConfigScreen(parent)));
         }
@@ -64,25 +63,25 @@ public final class UiActivityBubbleAvatarConfigScreen extends Screen {
         computeColumns();
         for (UiActivityBubbleAvatarCatalog.Definition definition : avatarDefinitions) {
             UiActivityBubbleRenderer.prepareAvatarTexture(
-                    MinecraftClient.getInstance(), definition.texture());
+                    Minecraft.getInstance(), definition.texture());
         }
         addAvatarButtons();
         int controlX = rightX + 12;
-        xField = addDrawableChild(field(controlX, 72, "X"));
-        yField = addDrawableChild(field(controlX, 112, "Y"));
-        scaleField = addDrawableChild(field(controlX, 152, "Scale"));
-        xField.setChangedListener(value -> updateDraftFromFields());
-        yField.setChangedListener(value -> updateDraftFromFields());
-        scaleField.setChangedListener(value -> updateDraftFromFields());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Reset"), button -> resetSelected())
-                .dimensions(controlX, 192, rightWidth - 24, 20).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Apply"), button -> commitFields())
-                .dimensions(controlX, 218, (rightWidth - 30) / 2, 20).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Back"), button -> close())
-                .dimensions(controlX + (rightWidth - 30) / 2 + 6, 218,
+        xField = addRenderableWidget(field(controlX, 72, "X"));
+        yField = addRenderableWidget(field(controlX, 112, "Y"));
+        scaleField = addRenderableWidget(field(controlX, 152, "Scale"));
+        xField.setResponder(value -> updateDraftFromFields());
+        yField.setResponder(value -> updateDraftFromFields());
+        scaleField.setResponder(value -> updateDraftFromFields());
+        addRenderableWidget(Button.builder(Component.literal("Reset"), button -> resetSelected())
+                .bounds(controlX, 192, rightWidth - 24, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Apply"), button -> commitFields())
+                .bounds(controlX, 218, (rightWidth - 30) / 2, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Back"), button -> onClose())
+                .bounds(controlX + (rightWidth - 30) / 2 + 6, 218,
                         (rightWidth - 30) / 2, 20).build());
-        styleButton = addDrawableChild(ButtonWidget.builder(Text.empty(), button -> toggleStyle())
-                .dimensions(controlX, 258, rightWidth - 24, 20).build());
+        styleButton = addRenderableWidget(Button.builder(Component.empty(), button -> toggleStyle())
+                .bounds(controlX, 258, rightWidth - 24, 20).build());
         refreshFields();
         updateStyleButton();
     }
@@ -120,22 +119,22 @@ public final class UiActivityBubbleAvatarConfigScreen extends Screen {
         int buttonWidth = Math.max(100, leftWidth - 24);
         for (int i = 0; i < AVATAR_PAGE_SIZE; i++) {
             final int index = i;
-            ButtonWidget button = addDrawableChild(ButtonWidget.builder(Text.empty(), ignored -> {
+            Button button = addRenderableWidget(Button.builder(Component.empty(), ignored -> {
                 int definitionIndex = avatarPage * AVATAR_PAGE_SIZE + index;
                 if (definitionIndex < avatarDefinitions.size()) {
                     select(avatarDefinitions.get(definitionIndex).id());
                 }
-            }).dimensions(leftX + 12, 54 + i * 28, buttonWidth, 22).build());
+            }).bounds(leftX + 12, 54 + i * 28, buttonWidth, 22).build());
             avatarButtons.add(button);
         }
-        previousAvatarPage = addDrawableChild(ButtonWidget.builder(Text.literal("<"), ignored -> {
+        previousAvatarPage = addRenderableWidget(Button.builder(Component.literal("<"), ignored -> {
             avatarPage = Math.max(0, avatarPage - 1);
             refreshAvatarButtons();
-        }).dimensions(leftX + 12, 54 + AVATAR_PAGE_SIZE * 28 + 4, (buttonWidth - 6) / 2, 20).build());
-        nextAvatarPage = addDrawableChild(ButtonWidget.builder(Text.literal(">"), ignored -> {
+        }).bounds(leftX + 12, 54 + AVATAR_PAGE_SIZE * 28 + 4, (buttonWidth - 6) / 2, 20).build());
+        nextAvatarPage = addRenderableWidget(Button.builder(Component.literal(">"), ignored -> {
             avatarPage = Math.min(maxAvatarPage(), avatarPage + 1);
             refreshAvatarButtons();
-        }).dimensions(leftX + 18 + (buttonWidth - 6) / 2, 54 + AVATAR_PAGE_SIZE * 28 + 4,
+        }).bounds(leftX + 18 + (buttonWidth - 6) / 2, 54 + AVATAR_PAGE_SIZE * 28 + 4,
                 (buttonWidth - 6) / 2, 20).build());
         refreshAvatarButtons();
     }
@@ -147,16 +146,16 @@ public final class UiActivityBubbleAvatarConfigScreen extends Screen {
     private void refreshAvatarButtons() {
         for (int i = 0; i < avatarButtons.size(); i++) {
             int definitionIndex = avatarPage * AVATAR_PAGE_SIZE + i;
-            ButtonWidget button = avatarButtons.get(i);
+            Button button = avatarButtons.get(i);
             if (definitionIndex < avatarDefinitions.size()) {
                 UiActivityBubbleAvatarCatalog.Definition definition = avatarDefinitions.get(definitionIndex);
                 button.visible = true;
                 button.active = definition.id() != selected;
-                button.setMessage(Text.literal(definition.key()));
+                button.setMessage(Component.literal(definition.key()));
             } else {
                 button.visible = false;
                 button.active = false;
-                button.setMessage(Text.empty());
+                button.setMessage(Component.empty());
             }
         }
         if (previousAvatarPage != null) {
@@ -165,9 +164,9 @@ public final class UiActivityBubbleAvatarConfigScreen extends Screen {
         }
     }
 
-    private TextFieldWidget field(int x, int y, String hint) {
-        TextFieldWidget field = new TextFieldWidget(textRenderer, x, y, Math.max(100, rightWidth - 24), 20,
-                Text.literal(hint));
+    private EditBox field(int x, int y, String hint) {
+        EditBox field = new EditBox(font, x, y, Math.max(100, rightWidth - 24), 20,
+                Component.literal(hint));
         field.setMaxLength(16);
         return field;
     }
@@ -201,9 +200,9 @@ public final class UiActivityBubbleAvatarConfigScreen extends Screen {
 
     private void setDraft(UiActivityBubbleAvatarLayout layout) {
         updating = true;
-        xField.setText(String.format(java.util.Locale.ROOT, "%.4f", layout.centerX()));
-        yField.setText(String.format(java.util.Locale.ROOT, "%.4f", layout.centerY()));
-        scaleField.setText(String.format(java.util.Locale.ROOT, "%.4f", layout.scale()));
+        xField.setValue(String.format(java.util.Locale.ROOT, "%.4f", layout.centerX()));
+        yField.setValue(String.format(java.util.Locale.ROOT, "%.4f", layout.centerY()));
+        scaleField.setValue(String.format(java.util.Locale.ROOT, "%.4f", layout.scale()));
         updating = false;
     }
 
@@ -211,8 +210,8 @@ public final class UiActivityBubbleAvatarConfigScreen extends Screen {
         if (updating || xField == null) return;
         try {
             UiActivityBubbleAvatarLayout layout = UiActivityBubbleAvatarLayout.sanitize(
-                    Float.parseFloat(xField.getText()), Float.parseFloat(yField.getText()),
-                    Float.parseFloat(scaleField.getText()), selected);
+                    Float.parseFloat(xField.getValue()), Float.parseFloat(yField.getValue()),
+                    Float.parseFloat(scaleField.getValue()), selected);
             // Do not rewrite the fields from the change listener. TextFieldWidget
             // invokes it while editing; setText here would reset the caret and
             // selection, making Backspace/Delete/Ctrl+A unusable.
@@ -226,8 +225,8 @@ public final class UiActivityBubbleAvatarConfigScreen extends Screen {
         if (xField == null) return;
         try {
             UiActivityBubbleAvatarLayout layout = UiActivityBubbleAvatarLayout.sanitize(
-                    Float.parseFloat(xField.getText()), Float.parseFloat(yField.getText()),
-                    Float.parseFloat(scaleField.getText()), selected);
+                    Float.parseFloat(xField.getValue()), Float.parseFloat(yField.getValue()),
+                    Float.parseFloat(scaleField.getValue()), selected);
             UiActivityClient.updateAvatarLayout(selected, layout.centerX(), layout.centerY(), layout.scale());
             setDraft(layout);
         } catch (NumberFormatException ignored) {
@@ -247,7 +246,7 @@ public final class UiActivityBubbleAvatarConfigScreen extends Screen {
         if (styleButton != null) {
             String label = UiActivityBubbleRenderer.style() == UiActivityBubbleStyle.PIXEL
                     ? "Bubble: Pixel" : "Bubble: Smooth";
-            styleButton.setMessage(Text.literal(label));
+            styleButton.setMessage(Component.literal(label));
         }
     }
 
@@ -273,9 +272,9 @@ public final class UiActivityBubbleAvatarConfigScreen extends Screen {
     }
 
     /** Keeps the 1.21.8 GUI rectangle and UV conventions in one place. */
-    private void drawPreviewTexture(DrawContext context, Identifier texture,
+    private void drawPreviewTexture(GuiGraphics context, ResourceLocation texture,
                                     int x, int y, int width, int height, boolean mirrorX) {
-        context.drawTexturedQuad(texture, x, y, x + width, y + height,
+        context.blit(texture, x, y, x + width, y + height,
                 mirrorX ? 1.0F : 0.0F,
                 mirrorX ? 0.0F : 1.0F,
                 0.0F, 1.0F);
@@ -315,9 +314,9 @@ public final class UiActivityBubbleAvatarConfigScreen extends Screen {
         float x = (float) ((mouseX - dragOffsetX - bubbleLeft) / bubbleWidth);
         float y = (float) ((mouseY - dragOffsetY - bubbleTop) / bubbleHeight);
         UiActivityBubbleAvatarLayout layout = UiActivityBubbleAvatarLayout.sanitize(
-                MathHelper.clamp(x, UiActivityBubbleAvatarLayout.MIN_POSITION,
+                Mth.clamp(x, UiActivityBubbleAvatarLayout.MIN_POSITION,
                         UiActivityBubbleAvatarLayout.MAX_POSITION),
-                MathHelper.clamp(y, UiActivityBubbleAvatarLayout.MIN_POSITION,
+                Mth.clamp(y, UiActivityBubbleAvatarLayout.MIN_POSITION,
                         UiActivityBubbleAvatarLayout.MAX_POSITION),
                 UiActivityClient.avatarLayout(selected).scale(), selected);
         setDraft(layout);
@@ -340,7 +339,7 @@ public final class UiActivityBubbleAvatarConfigScreen extends Screen {
         if (mouseX >= bubbleLeft - 80 && mouseX <= bubbleLeft + bubbleWidth + 80
                 && mouseY >= bubbleTop - 80 && mouseY <= bubbleTop + bubbleHeight + 80) {
             UiActivityBubbleAvatarLayout current = UiActivityClient.avatarLayout(selected);
-            float scale = MathHelper.clamp(current.scale() + (float) vertical * 0.02F,
+            float scale = Mth.clamp(current.scale() + (float) vertical * 0.02F,
                     UiActivityBubbleAvatarLayout.MIN_SCALE, UiActivityBubbleAvatarLayout.MAX_SCALE);
             UiActivityBubbleAvatarLayout next = UiActivityBubbleAvatarLayout.sanitize(
                     current.centerX(), current.centerY(), scale, selected);
@@ -353,26 +352,26 @@ public final class UiActivityBubbleAvatarConfigScreen extends Screen {
     }
 
     @Override
-    public void close() {
+    public void onClose() {
         commitFields();
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         client.execute(() -> client.setScreen(parent));
     }
 
     @Override
     public void removed() {
         commitFields();
-        UiActivityBubblePreviewTexture.clear(MinecraftClient.getInstance());
+        UiActivityBubblePreviewTexture.clear(Minecraft.getInstance());
         super.removed();
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void render(GuiGraphics context, int mouseX, int mouseY, float delta) {
         computeColumns();
         context.fill(0, 0, width, height, 0xB0101218);
         context.fill(leftX, 8, centerX, height - 8, 0xE8161B22);
@@ -382,17 +381,17 @@ public final class UiActivityBubbleAvatarConfigScreen extends Screen {
                 previewLeft + previewWidth + 1, previewTop + previewHeight + 1, 0xFF26313C);
         context.fill(previewLeft, previewTop,
                 previewLeft + previewWidth, previewTop + previewHeight, 0xFF10151B);
-        context.drawText(textRenderer, title, leftX + 12, 20, 0xFFFFFFFF, false);
-        context.drawText(textRenderer, Text.literal("Avatar"), leftX + 12, 36, 0xFFB5C4D6, false);
-        context.drawText(textRenderer, Text.literal("Drag avatar outside the bubble"), centerX + 12, 20,
+        context.drawString(font, title, leftX + 12, 20, 0xFFFFFFFF, false);
+        context.drawString(font, Component.literal("Avatar"), leftX + 12, 36, 0xFFB5C4D6, false);
+        context.drawString(font, Component.literal("Drag avatar outside the bubble"), centerX + 12, 20,
                 0xFFB5C4D6, false);
-        context.drawText(textRenderer, Text.literal("Layout"), rightX + 12, 38, 0xFFFFFFFF, false);
-        context.drawText(textRenderer, Text.literal("X"), rightX + 12, 62, 0xFFB5C4D6, false);
-        context.drawText(textRenderer, Text.literal("Y"), rightX + 12, 102, 0xFFB5C4D6, false);
-        context.drawText(textRenderer, Text.literal("Scale"), rightX + 12, 142, 0xFFB5C4D6, false);
+        context.drawString(font, Component.literal("Layout"), rightX + 12, 38, 0xFFFFFFFF, false);
+        context.drawString(font, Component.literal("X"), rightX + 12, 62, 0xFFB5C4D6, false);
+        context.drawString(font, Component.literal("Y"), rightX + 12, 102, 0xFFB5C4D6, false);
+        context.drawString(font, Component.literal("Scale"), rightX + 12, 142, 0xFFB5C4D6, false);
 
-        Identifier bubblePreview = UiActivityBubblePreviewTexture.texture(
-                UiActivityBubbleRenderer.style(), MinecraftClient.getInstance());
+        ResourceLocation bubblePreview = UiActivityBubblePreviewTexture.texture(
+                UiActivityBubbleRenderer.style(), Minecraft.getInstance());
         if (bubblePreview != null) {
             drawPreviewTexture(context, bubblePreview, bubbleLeft, bubbleTop,
                     bubbleWidth, bubbleHeight, false);
@@ -400,7 +399,7 @@ public final class UiActivityBubbleAvatarConfigScreen extends Screen {
 
         UiActivityBubbleAvatarLayout layout = UiActivityClient.avatarLayout(selected);
         int[] rect = avatarRect(layout);
-        Identifier texture = UiActivityBubbleAvatarCatalog.textureId(selected);
+        ResourceLocation texture = UiActivityBubbleAvatarCatalog.textureId(selected);
         if (texture != null) {
             drawPreviewTexture(context, texture, rect[0], rect[1], rect[2], rect[3], false);
         }

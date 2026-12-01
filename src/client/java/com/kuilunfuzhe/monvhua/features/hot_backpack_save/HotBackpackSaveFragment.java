@@ -26,16 +26,16 @@ import icyllis.modernui.widget.ScrollView;
 import icyllis.modernui.widget.TextView;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.text.Text;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 
 import java.time.Instant;
@@ -106,7 +106,7 @@ public class HotBackpackSaveFragment extends Fragment {
     }
 
     public static void open(Screen parent) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client != null) {
             client.execute(() -> client.setScreen(MuiModApi.get().createScreen(new HotBackpackSaveFragment(parent), NON_PAUSING_CALLBACK, parent)));
         }
@@ -322,7 +322,7 @@ public class HotBackpackSaveFragment extends Fragment {
     private void rebuildSelfSlots() {
         slotGrids.removeIf(grid -> !grid.archive);
         selfSlots.removeAllViews();
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client.player == null) {
             selfSlots.addView(label(getContext(), "未进入世界", 12, 0xFFB6C0CC), blockParams());
             return;
@@ -427,17 +427,17 @@ public class HotBackpackSaveFragment extends Fragment {
             Button row = button(ctx, (record.uuid.equals(applyTargetUuid) ? "✓ " : "") + safeName(record));
             row.setTextColor(playerRowColor(record, false));
             row.setOnClickListener(v -> {
-                MinecraftClient client = MinecraftClient.getInstance();
+                Minecraft client = Minecraft.getInstance();
                 if (!record.uuid.equals(applyTargetUuid)) {
                     applyTargetUuid = record.uuid;
                     row.setText("✓ " + safeName(record));
                     if (client.player != null) {
-                        client.player.sendMessage(Text.literal("再次点击确认应用到 " + safeName(record)), true);
+                        client.player.displayClientMessage(Component.literal("再次点击确认应用到 " + safeName(record)), true);
                     }
                     return;
                 }
                 if (client.player != null) {
-                    client.player.sendMessage(Text.literal("已应用到 " + safeName(record)), true);
+                    client.player.displayClientMessage(Component.literal("已应用到 " + safeName(record)), true);
                 }
                 UUID sourceId = parseUuid(snapshot.uuid);
                 UUID targetId = parseUuid(record.uuid);
@@ -550,19 +550,19 @@ public class HotBackpackSaveFragment extends Fragment {
             return;
         }
         ItemStack copy = stack.copy();
-        copy.setCount(right && !middle ? 1 : copy.getMaxCount());
+        copy.setCount(right && !middle ? 1 : copy.getMaxStackSize());
         cursorStack = copy;
         refreshSlotGrids();
         if (creativePicker != null) {
             creativePicker.invalidate();
         }
-        updateStatus("手上: " + cursorStack.getName().getString());
+        updateStatus("手上: " + cursorStack.getHoverName().getString());
     }
 
     private List<String> modNamespaces() {
         Set<String> namespaces = new LinkedHashSet<>();
-        for (Item item : Registries.ITEM) {
-            Identifier id = Registries.ITEM.getId(item);
+        for (Item item : BuiltInRegistries.ITEM) {
+            ResourceLocation id = BuiltInRegistries.ITEM.getKey(item);
             if (id != null && !"minecraft".equals(id.getNamespace()) && !"air".equals(id.getPath())) {
                 namespaces.add(id.getNamespace());
             }
@@ -629,7 +629,7 @@ public class HotBackpackSaveFragment extends Fragment {
                 ClientPlayNetworking.send(new HotBackpackPackets.EditOwnSlotC2S(slot, itemToJson(next)));
             }
             refreshSlotGrids();
-            updateStatus(cursorStack.isEmpty() ? "手上为空" : "手上: " + cursorStack.getName().getString());
+            updateStatus(cursorStack.isEmpty() ? "手上为空" : "手上: " + cursorStack.getHoverName().getString());
         } catch (Exception e) {
             e.printStackTrace();
             updateStatus("槽位点击失败: " + e.getClass().getSimpleName());
@@ -649,7 +649,7 @@ public class HotBackpackSaveFragment extends Fragment {
                 int taken = (slotStack.getCount() + 1) / 2;
                 cursorStack = slotStack.copy();
                 cursorStack.setCount(taken);
-                slotStack.decrement(taken);
+                slotStack.shrink(taken);
                 return slotStack.isEmpty() ? ItemStack.EMPTY : slotStack;
             }
             cursorStack = slotStack.copy();
@@ -660,7 +660,7 @@ public class HotBackpackSaveFragment extends Fragment {
             if (right) {
                 ItemStack placed = cursorStack.copy();
                 placed.setCount(1);
-                cursorStack.decrement(1);
+                cursorStack.shrink(1);
                 normalizeCursor();
                 return placed;
             }
@@ -669,20 +669,20 @@ public class HotBackpackSaveFragment extends Fragment {
             return placed;
         }
 
-        if (ItemStack.areItemsAndComponentsEqual(slotStack, cursorStack)) {
-            int limit = slotStack.getMaxCount();
+        if (ItemStack.isSameItemSameComponents(slotStack, cursorStack)) {
+            int limit = slotStack.getMaxStackSize();
             if (right) {
                 if (slotStack.getCount() < limit) {
-                    slotStack.increment(1);
-                    cursorStack.decrement(1);
+                    slotStack.grow(1);
+                    cursorStack.shrink(1);
                     normalizeCursor();
                 }
                 return slotStack;
             }
             int moved = Math.min(cursorStack.getCount(), limit - slotStack.getCount());
             if (moved > 0) {
-                slotStack.increment(moved);
-                cursorStack.decrement(moved);
+                slotStack.grow(moved);
+                cursorStack.shrink(moved);
                 normalizeCursor();
             }
             return slotStack;
@@ -729,43 +729,43 @@ public class HotBackpackSaveFragment extends Fragment {
     }
 
     private ItemStack selfSlotStack(int slot) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client.player == null) {
             return ItemStack.EMPTY;
         }
         if (slot >= 0 && slot < 36) {
-            return client.player.getInventory().getStack(slot).copy();
+            return client.player.getInventory().getItem(slot).copy();
         }
         return switch (slot) {
-            case 36 -> client.player.getEquippedStack(EquipmentSlot.FEET).copy();
-            case 37 -> client.player.getEquippedStack(EquipmentSlot.LEGS).copy();
-            case 38 -> client.player.getEquippedStack(EquipmentSlot.CHEST).copy();
-            case 39 -> client.player.getEquippedStack(EquipmentSlot.HEAD).copy();
-            case 40 -> client.player.getOffHandStack().copy();
+            case 36 -> client.player.getItemBySlot(EquipmentSlot.FEET).copy();
+            case 37 -> client.player.getItemBySlot(EquipmentSlot.LEGS).copy();
+            case 38 -> client.player.getItemBySlot(EquipmentSlot.CHEST).copy();
+            case 39 -> client.player.getItemBySlot(EquipmentSlot.HEAD).copy();
+            case 40 -> client.player.getOffhandItem().copy();
             default -> ItemStack.EMPTY;
         };
     }
 
     private void setClientSelfSlot(int slot, ItemStack stack) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client.player == null) {
             return;
         }
         ItemStack copy = stack == null ? ItemStack.EMPTY : stack.copy();
         if (slot >= 0 && slot < 36) {
-            client.player.getInventory().setStack(slot, copy);
+            client.player.getInventory().setItem(slot, copy);
         } else {
             switch (slot) {
-                case 36 -> client.player.equipStack(EquipmentSlot.FEET, copy);
-                case 37 -> client.player.equipStack(EquipmentSlot.LEGS, copy);
-                case 38 -> client.player.equipStack(EquipmentSlot.CHEST, copy);
-                case 39 -> client.player.equipStack(EquipmentSlot.HEAD, copy);
-                case 40 -> client.player.equipStack(EquipmentSlot.OFFHAND, copy);
+                case 36 -> client.player.setItemSlot(EquipmentSlot.FEET, copy);
+                case 37 -> client.player.setItemSlot(EquipmentSlot.LEGS, copy);
+                case 38 -> client.player.setItemSlot(EquipmentSlot.CHEST, copy);
+                case 39 -> client.player.setItemSlot(EquipmentSlot.HEAD, copy);
+                case 40 -> client.player.setItemSlot(EquipmentSlot.OFFHAND, copy);
                 default -> {
                 }
             }
         }
-        client.player.getInventory().markDirty();
+        client.player.getInventory().setChanged();
     }
 
     private void refreshSlotGrids() {
@@ -944,7 +944,7 @@ public class HotBackpackSaveFragment extends Fragment {
     }
 
     private void closeToConfig() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client != null) {
             client.execute(CombinedConfigScreen::open);
         }
@@ -1006,7 +1006,7 @@ public class HotBackpackSaveFragment extends Fragment {
     }
 
     private void setResizeCursor(ResizeKind kind) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client == null || client.getWindow() == null) {
             return;
         }
@@ -1022,14 +1022,14 @@ public class HotBackpackSaveFragment extends Fragment {
             }
         }
         if (cursor != 0L) {
-            GLFW.glfwSetCursor(client.getWindow().getHandle(), cursor);
+            GLFW.glfwSetCursor(client.getWindow().getWindow(), cursor);
         }
     }
 
     private void resetResizeCursor() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client != null && client.getWindow() != null) {
-            GLFW.glfwSetCursor(client.getWindow().getHandle(), 0L);
+            GLFW.glfwSetCursor(client.getWindow().getWindow(), 0L);
         }
     }
 
@@ -1285,12 +1285,12 @@ public class HotBackpackSaveFragment extends Fragment {
 
         private void rebuildItems() {
             items.clear();
-            for (Item item : Registries.ITEM) {
-                Identifier id = Registries.ITEM.getId(item);
+            for (Item item : BuiltInRegistries.ITEM) {
+                ResourceLocation id = BuiltInRegistries.ITEM.getKey(item);
                 if (id == null || "air".equals(id.getPath())) {
                     continue;
                 }
-                ItemStack stack = item.getDefaultStack();
+                ItemStack stack = item.getDefaultInstance();
                 if (!stack.isEmpty() && matchesCategory(category, item, id)) {
                     items.add(stack);
                 }
@@ -1302,11 +1302,11 @@ public class HotBackpackSaveFragment extends Fragment {
             clampScroll();
         }
 
-        private Identifier itemId(ItemStack stack) {
-            return Registries.ITEM.getId(stack.getItem());
+        private ResourceLocation itemId(ItemStack stack) {
+            return BuiltInRegistries.ITEM.getKey(stack.getItem());
         }
 
-        private boolean matchesCategory(CreativeCategory category, Item item, Identifier id) {
+        private boolean matchesCategory(CreativeCategory category, Item item, ResourceLocation id) {
             if (category == CreativeCategory.ALL) {
                 return true;
             }
@@ -1325,7 +1325,7 @@ public class HotBackpackSaveFragment extends Fragment {
             return matchesSingleCategory(category, item, id);
         }
 
-        private boolean matchesListedCategory(Item item, Identifier id) {
+        private boolean matchesListedCategory(Item item, ResourceLocation id) {
             return matchesSingleCategory(CreativeCategory.BUILDING, item, id)
                     || matchesSingleCategory(CreativeCategory.NATURAL, item, id)
                     || matchesSingleCategory(CreativeCategory.FUNCTIONAL, item, id)
@@ -1337,7 +1337,7 @@ public class HotBackpackSaveFragment extends Fragment {
                     || matchesSingleCategory(CreativeCategory.SPAWN_EGGS, item, id);
         }
 
-        private boolean matchesSingleCategory(CreativeCategory category, Item item, Identifier id) {
+        private boolean matchesSingleCategory(CreativeCategory category, Item item, ResourceLocation id) {
             String path = id.getPath();
             return switch (category) {
                 case BUILDING -> item instanceof BlockItem
@@ -1598,11 +1598,11 @@ public class HotBackpackSaveFragment extends Fragment {
         }
 
         private double currentGuiScale() {
-            MinecraftClient client = MinecraftClient.getInstance();
+            Minecraft client = Minecraft.getInstance();
             if (client == null || client.getWindow() == null) {
                 return 1.0D;
             }
-            return Math.max(1.0D, client.getWindow().getScaleFactor());
+            return Math.max(1.0D, client.getWindow().getGuiScale());
         }
 
         private void updateSurfaceBounds(double nextGuiScale) {
@@ -1630,7 +1630,7 @@ public class HotBackpackSaveFragment extends Fragment {
             return localMouseX >= 0 && localMouseY >= 0 && localMouseX < guiWidth && localMouseY < guiHeight;
         }
 
-        private boolean enableSelfPanelScissor(DrawContext context) {
+        private boolean enableSelfPanelScissor(GuiGraphics context) {
             if (selfScrollView == null) {
                 context.enableScissor(0, 0, guiWidth, guiHeight);
                 return true;
@@ -1658,8 +1658,8 @@ public class HotBackpackSaveFragment extends Fragment {
             }
 
             @Override
-            public void onDraw(DrawContext context, int mouseX, int mouseY, float tick, double guiScale, float alpha) {
-                MinecraftClient client = MinecraftClient.getInstance();
+            public void onDraw(GuiGraphics context, int mouseX, int mouseY, float tick, double guiScale, float alpha) {
+                Minecraft client = Minecraft.getInstance();
                 updateSurfaceBounds(guiScale);
                 if (!enableSelfPanelScissor(context)) {
                     return;
@@ -1670,23 +1670,23 @@ public class HotBackpackSaveFragment extends Fragment {
                 ItemStack hoveredStack = mouseInside ? hitStack(localMouseX, localMouseY) : ItemStack.EMPTY;
 
                 context.fill(0, 0, PICKER_WIDTH, PICKER_HEIGHT, 0xCC12161D);
-                context.drawBorder(0, 0, PICKER_WIDTH, PICKER_HEIGHT, 0xFF3A4350);
+                context.renderOutline(0, 0, PICKER_WIDTH, PICKER_HEIGHT, 0xFF3A4350);
                 drawTabs(context, client);
                 drawItems(context, client, localMouseX, localMouseY);
                 drawScrollbar(context);
                 if (items.isEmpty()) {
-                    context.drawText(client.textRenderer, "当前分类无物品", GRID_X, GRID_Y + 4, 0xFFB6C0CC, false);
+                    context.drawString(client.font, "当前分类无物品", GRID_X, GRID_Y + 4, 0xFFB6C0CC, false);
                 }
                 if (mouseInside && !hoveredStack.isEmpty()) {
-                    context.getMatrices().pushMatrix();
-                    context.getMatrices().translate(-screenLeft, -screenTop);
-                    context.drawItemTooltip(client.textRenderer, hoveredStack, mouseX, mouseY);
-                    context.getMatrices().popMatrix();
+                    context.pose().pushMatrix();
+                    context.pose().translate(-screenLeft, -screenTop);
+                    context.setTooltipForNextFrame(client.font, hoveredStack, mouseX, mouseY);
+                    context.pose().popMatrix();
                 }
                 context.disableScissor();
             }
 
-            private void drawTabs(DrawContext context, MinecraftClient client) {
+            private void drawTabs(GuiGraphics context, Minecraft client) {
                 List<CreativeCategory> tabs = visibleTabs(true);
                 int tabWidth = tabWidth(tabs.size());
                 for (int i = 0; i < tabs.size(); i++) {
@@ -1697,13 +1697,13 @@ public class HotBackpackSaveFragment extends Fragment {
                     int top = PAD + row * TAB_H;
                     boolean selected = isTopTabSelected(tab);
                     context.fill(left, top, left + tabWidth, top + TAB_H - 2, selected ? 0xAA3A5268 : 0x55313A4A);
-                    context.drawBorder(left, top, tabWidth, TAB_H - 2, selected ? 0xFFE6C56C : 0x887A8492);
-                    context.drawText(client.textRenderer, tab.label, left + 4, top + 5, selected ? 0xFFFFD36A : 0xFFE8EDF4, false);
+                    context.renderOutline(left, top, tabWidth, TAB_H - 2, selected ? 0xFFE6C56C : 0x887A8492);
+                    context.drawString(client.font, tab.label, left + 4, top + 5, selected ? 0xFFFFD36A : 0xFFE8EDF4, false);
                 }
-                context.drawText(client.textRenderer, currentCategoryLabel() + "  " + items.size(), PAD, GRID_Y - 10, 0xFFB6C0CC, false);
+                context.drawString(client.font, currentCategoryLabel() + "  " + items.size(), PAD, GRID_Y - 10, 0xFFB6C0CC, false);
             }
 
-            private void drawItems(DrawContext context, MinecraftClient client, int mouseX, int mouseY) {
+            private void drawItems(GuiGraphics context, Minecraft client, int mouseX, int mouseY) {
                 int visibleRows = visibleRows();
                 for (int row = 0; row < visibleRows; row++) {
                     for (int col = 0; col < COLS; col++) {
@@ -1712,22 +1712,22 @@ public class HotBackpackSaveFragment extends Fragment {
                         int y = GRID_Y + row * STEP;
                         boolean hovered = mouseX >= x && mouseX < x + SLOT && mouseY >= y && mouseY < y + SLOT;
                         context.fill(x, y, x + SLOT, y + SLOT, hovered ? 0xFF56606E : 0xFF222832);
-                        context.drawBorder(x, y, SLOT, SLOT, hovered ? 0xFFE6C56C : 0xFF7A8492);
+                        context.renderOutline(x, y, SLOT, SLOT, hovered ? 0xFFE6C56C : 0xFF7A8492);
                         context.fill(x + 2, y + 2, x + SLOT - 2, y + SLOT - 2, 0xFF101419);
                         if (index >= 0 && index < items.size()) {
                             ItemStack stack = items.get(index);
-                            context.drawItem(stack, x + 3, y + 3);
-                            context.drawStackOverlay(client.textRenderer, stack, x + 3, y + 3);
+                            context.renderItem(stack, x + 3, y + 3);
+                            context.renderItemDecorations(client.font, stack, x + 3, y + 3);
                         }
                     }
                 }
                 if (!cursorStack.isEmpty() && mouseX >= 0 && mouseY >= 0 && mouseX < PICKER_WIDTH && mouseY < PICKER_HEIGHT) {
-                    context.drawItem(cursorStack, mouseX - 8, mouseY - 8);
-                    context.drawStackOverlay(client.textRenderer, cursorStack, mouseX - 8, mouseY - 8);
+                    context.renderItem(cursorStack, mouseX - 8, mouseY - 8);
+                    context.renderItemDecorations(client.font, cursorStack, mouseX - 8, mouseY - 8);
                 }
             }
 
-            private void drawScrollbar(DrawContext context) {
+            private void drawScrollbar(GuiGraphics context) {
                 int totalRows = totalRows();
                 int visibleRows = visibleRows();
                 if (totalRows <= visibleRows) {
@@ -1837,11 +1837,11 @@ public class HotBackpackSaveFragment extends Fragment {
         }
 
         private double currentGuiScale() {
-            MinecraftClient client = MinecraftClient.getInstance();
+            Minecraft client = Minecraft.getInstance();
             if (client == null || client.getWindow() == null) {
                 return 1.0D;
             }
-            return Math.max(1.0D, client.getWindow().getScaleFactor());
+            return Math.max(1.0D, client.getWindow().getGuiScale());
         }
 
         private void updateSurfaceBounds(double nextGuiScale) {
@@ -1869,7 +1869,7 @@ public class HotBackpackSaveFragment extends Fragment {
             return localMouseX >= 0 && localMouseY >= 0 && localMouseX < guiWidth && localMouseY < guiHeight;
         }
 
-        private boolean enablePanelScissor(DrawContext context) {
+        private boolean enablePanelScissor(GuiGraphics context) {
             View clipView = archive ? archiveScrollView : selfScrollView;
             if (clipView == null) {
                 context.enableScissor(0, 0, guiWidth, guiHeight);
@@ -1898,8 +1898,8 @@ public class HotBackpackSaveFragment extends Fragment {
             }
 
             @Override
-            public void onDraw(DrawContext context, int mouseX, int mouseY, float tick, double guiScale, float alpha) {
-                MinecraftClient client = MinecraftClient.getInstance();
+            public void onDraw(GuiGraphics context, int mouseX, int mouseY, float tick, double guiScale, float alpha) {
+                Minecraft client = Minecraft.getInstance();
                 updateSurfaceBounds(guiScale);
                 if (!enablePanelScissor(context)) {
                     return;
@@ -1910,10 +1910,10 @@ public class HotBackpackSaveFragment extends Fragment {
                 int hoveredSlot = mouseInside ? hitSlot(localMouseX, localMouseY) : -1;
                 ItemStack hoveredStack = ItemStack.EMPTY;
 
-                context.drawText(client.textRenderer, "背包", MAIN_X, SLOT_PADDING, 0xFFB6C0CC, false);
-                context.drawText(client.textRenderer, "快捷栏", MAIN_X, HOTBAR_Y - 10, 0xFFB6C0CC, false);
-                context.drawText(client.textRenderer, "盔甲", SIDE_X, SLOT_PADDING, 0xFFB6C0CC, false);
-                context.drawText(client.textRenderer, "副手", SIDE_X + STEP + 4, MAIN_Y + 3 * STEP + SLOT_SIZE + 2, 0xFFB6C0CC, false);
+                context.drawString(client.font, "背包", MAIN_X, SLOT_PADDING, 0xFFB6C0CC, false);
+                context.drawString(client.font, "快捷栏", MAIN_X, HOTBAR_Y - 10, 0xFFB6C0CC, false);
+                context.drawString(client.font, "盔甲", SIDE_X, SLOT_PADDING, 0xFFB6C0CC, false);
+                context.drawString(client.font, "副手", SIDE_X + STEP + 4, MAIN_Y + 3 * STEP + SLOT_SIZE + 2, 0xFFB6C0CC, false);
 
                 for (SlotBox box : boxes) {
                     ItemStack stack = archive ? archiveSlotStack(box.slot) : selfSlotStack(box.slot);
@@ -1924,27 +1924,27 @@ public class HotBackpackSaveFragment extends Fragment {
                     }
                 }
                 if (mouseInside && !cursorStack.isEmpty()) {
-                    context.drawItem(cursorStack, localMouseX - 8, localMouseY - 8);
-                    context.drawStackOverlay(client.textRenderer, cursorStack, localMouseX - 8, localMouseY - 8);
+                    context.renderItem(cursorStack, localMouseX - 8, localMouseY - 8);
+                    context.renderItemDecorations(client.font, cursorStack, localMouseX - 8, localMouseY - 8);
                 }
                 if (mouseInside && !hoveredStack.isEmpty()) {
-                    context.getMatrices().pushMatrix();
-                    context.getMatrices().translate(-screenLeft, -screenTop);
-                    context.drawItemTooltip(client.textRenderer, hoveredStack, mouseX, mouseY);
-                    context.getMatrices().popMatrix();
+                    context.pose().pushMatrix();
+                    context.pose().translate(-screenLeft, -screenTop);
+                    context.setTooltipForNextFrame(client.font, hoveredStack, mouseX, mouseY);
+                    context.pose().popMatrix();
                 }
                 context.disableScissor();
             }
 
-            private void drawSlot(DrawContext context, MinecraftClient client, SlotBox box, ItemStack stack, boolean hovered) {
+            private void drawSlot(GuiGraphics context, Minecraft client, SlotBox box, ItemStack stack, boolean hovered) {
                 int fill = hovered ? 0xFF56606E : 0xFF222832;
                 int border = hovered ? 0xFFE6C56C : 0xFF7A8492;
                 context.fill(box.x, box.y, box.x + SLOT_SIZE, box.y + SLOT_SIZE, fill);
-                context.drawBorder(box.x, box.y, SLOT_SIZE, SLOT_SIZE, border);
+                context.renderOutline(box.x, box.y, SLOT_SIZE, SLOT_SIZE, border);
                 context.fill(box.x + 2, box.y + 2, box.x + SLOT_SIZE - 2, box.y + SLOT_SIZE - 2, 0xFF101419);
                 if (!stack.isEmpty()) {
-                    context.drawItem(stack, box.x + 4, box.y + 4);
-                    context.drawStackOverlay(client.textRenderer, stack, box.x + 4, box.y + 4);
+                    context.renderItem(stack, box.x + 4, box.y + 4);
+                    context.renderItemDecorations(client.font, stack, box.x + 4, box.y + 4);
                 }
             }
         }

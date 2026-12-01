@@ -5,35 +5,35 @@ import com.kuilunfuzhe.monvhua.features.portal.PortalBlockEntity;
 import com.kuilunfuzhe.monvhua.features.portal.PortalFrame;
 import com.kuilunfuzhe.monvhua.features.portal.PortalLinkData;
 import com.kuilunfuzhe.monvhua.features.portal.PortalViewConfig;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.block.entity.BlockEntityRenderer;
-import net.minecraft.client.render.block.entity.BlockEntityRendererFactory;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
+import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 public class PortalBlockEntityRenderer implements BlockEntityRenderer<PortalBlockEntity> {
-    private static final Identifier FALLBACK_TEXTURE = Identifier.of("monvhua", "textures/block/1testblock.png");
-    public PortalBlockEntityRenderer(BlockEntityRendererFactory.Context context) {
+    private static final ResourceLocation FALLBACK_TEXTURE = ResourceLocation.fromNamespaceAndPath("monvhua", "textures/block/1testblock.png");
+    public PortalBlockEntityRenderer(BlockEntityRendererProvider.Context context) {
     }
 
     @Override
-    public void render(PortalBlockEntity entity, float tickDelta, MatrixStack matrices,
-                       VertexConsumerProvider vertexConsumers, int light, int overlay, Vec3d cameraPos) {
+    public void render(PortalBlockEntity entity, float tickDelta, PoseStack matrices,
+                       MultiBufferSource vertexConsumers, int light, int overlay, Vec3 cameraPos) {
         if (!entity.isController() || PortalFramebufferRenderer.isRenderingPortalView()) {
             return;
         }
 
-        Direction facing = entity.getCachedState().contains(PortalBlock.FACING)
-                ? entity.getCachedState().get(PortalBlock.FACING)
+        Direction facing = entity.getBlockState().hasProperty(PortalBlock.FACING)
+                ? entity.getBlockState().getValue(PortalBlock.FACING)
                 : Direction.NORTH;
         PortalFrame entityFrame = entity.getFrame();
         double cameraSide = cameraPos.subtract(entityFrame.center())
-                .dotProduct(entityFrame.normal());
+                .dot(entityFrame.normal());
         if (cameraSide <= 0.0D) {
             return;
         }
@@ -43,16 +43,16 @@ public class PortalBlockEntityRenderer implements BlockEntityRenderer<PortalBloc
             return;
         }
 
-        Identifier portalTexture = entity.isActive() && link != null
+        ResourceLocation portalTexture = entity.isActive() && link != null
                 ? PortalFramebufferRenderer.getTextureIdFor(entity)
                 : null;
         boolean portalSurface = portalTexture != null;
         int color = portalSurface ? 0xFFFFFFFF : colorForState(entity, link);
-        RenderLayer layer = portalSurface
+        RenderType layer = portalSurface
                 ? PortalRenderLayers.surface(portalTexture)
-                : RenderLayer.getEntityTranslucent(FALLBACK_TEXTURE);
+                : RenderType.entityTranslucent(FALLBACK_TEXTURE);
         VertexConsumer vertices = vertexConsumers.getBuffer(layer);
-        Matrix4f matrix = matrices.peek().getPositionMatrix();
+        Matrix4f matrix = matrices.last().pose();
         boolean baseReverse = facing == Direction.SOUTH || facing == Direction.EAST || facing == Direction.DOWN;
         boolean reverseU = portalSurface ? PortalViewConfig.PORTAL_VIEW_FLIP_U : baseReverse;
         renderFace(matrix, vertices, facing, color, light, overlay,
@@ -60,12 +60,12 @@ public class PortalBlockEntityRenderer implements BlockEntityRenderer<PortalBloc
     }
 
     @Override
-    public boolean rendersOutsideBoundingBox() {
+    public boolean shouldRenderOffScreen() {
         return true;
     }
 
     @Override
-    public int getRenderDistance() {
+    public int getViewDistance() {
         return 160;
     }
 
@@ -79,7 +79,7 @@ public class PortalBlockEntityRenderer implements BlockEntityRenderer<PortalBloc
         if (!entity.isActive()) {
             return 0xAA508088;
         }
-        return colorFor(link, entity.getPos().asLong());
+        return colorFor(link, entity.getBlockPos().asLong());
     }
 
     private static int colorFor(PortalLinkData link, long seed) {
@@ -104,21 +104,21 @@ public class PortalBlockEntityRenderer implements BlockEntityRenderer<PortalBloc
         double halfWidth = Math.max(0.01D, w * 0.5D - horizontalInset);
         double halfHeight = Math.max(0.01D, h * 0.5D - verticalInset);
         PortalFrame frame = PortalFrame.local(facing, width, height);
-        Vec3d renderWidthAxis = frame.widthAxis();
-        Vec3d renderHeightAxis = frame.heightAxis();
-        Vec3d center = frame.center();
-        Vec3d bottomLeft = center
-                .subtract(renderWidthAxis.multiply(halfWidth))
-                .subtract(renderHeightAxis.multiply(halfHeight));
-        Vec3d bottomRight = center
-                .add(renderWidthAxis.multiply(halfWidth))
-                .subtract(renderHeightAxis.multiply(halfHeight));
-        Vec3d topRight = center
-                .add(renderWidthAxis.multiply(halfWidth))
-                .add(renderHeightAxis.multiply(halfHeight));
-        Vec3d topLeft = center
-                .subtract(renderWidthAxis.multiply(halfWidth))
-                .add(renderHeightAxis.multiply(halfHeight));
+        Vec3 renderWidthAxis = frame.widthAxis();
+        Vec3 renderHeightAxis = frame.heightAxis();
+        Vec3 center = frame.center();
+        Vec3 bottomLeft = center
+                .subtract(renderWidthAxis.scale(halfWidth))
+                .subtract(renderHeightAxis.scale(halfHeight));
+        Vec3 bottomRight = center
+                .add(renderWidthAxis.scale(halfWidth))
+                .subtract(renderHeightAxis.scale(halfHeight));
+        Vec3 topRight = center
+                .add(renderWidthAxis.scale(halfWidth))
+                .add(renderHeightAxis.scale(halfHeight));
+        Vec3 topLeft = center
+                .subtract(renderWidthAxis.scale(halfWidth))
+                .add(renderHeightAxis.scale(halfHeight));
         float nx = (float) frame.normal().x;
         float ny = (float) frame.normal().y;
         float nz = (float) frame.normal().z;
@@ -136,22 +136,22 @@ public class PortalBlockEntityRenderer implements BlockEntityRenderer<PortalBloc
     }
 
     private static void vertex(Matrix4f matrix, VertexConsumer vertices,
-                               Vec3d pos,
+                               Vec3 pos,
                                float u, float v,
                                float r, float g, float b, float a,
                                int light, int overlay, float nx, float ny, float nz,
                                boolean portalSurface) {
         if (portalSurface) {
-            vertices.vertex(matrix, (float) pos.x, (float) pos.y, (float) pos.z)
-                    .texture(u, v)
-                    .color(r, g, b, a);
+            vertices.addVertex(matrix, (float) pos.x, (float) pos.y, (float) pos.z)
+                    .setUv(u, v)
+                    .setColor(r, g, b, a);
             return;
         }
-        vertices.vertex(matrix, (float) pos.x, (float) pos.y, (float) pos.z)
-                .color(r, g, b, a)
-                .texture(u, v)
-                .overlay(overlay)
-                .light(light)
-                .normal(nx, ny, nz);
+        vertices.addVertex(matrix, (float) pos.x, (float) pos.y, (float) pos.z)
+                .setColor(r, g, b, a)
+                .setUv(u, v)
+                .setOverlay(overlay)
+                .setLight(light)
+                .setNormal(nx, ny, nz);
     }
 }

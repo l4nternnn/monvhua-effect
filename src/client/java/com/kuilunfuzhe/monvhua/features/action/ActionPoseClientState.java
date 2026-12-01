@@ -1,10 +1,9 @@
 package com.kuilunfuzhe.monvhua.features.action;
 
-import net.minecraft.client.MinecraftClient;
-
 import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.client.Minecraft;
 
 public class ActionPoseClientState {
     private static final Map<Integer, Pose> POSES = new ConcurrentHashMap<>();
@@ -34,8 +33,8 @@ public class ActionPoseClientState {
     }
 
     private static long clientWorldTime() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        return client.world == null ? 0L : client.world.getTime();
+        Minecraft client = Minecraft.getInstance();
+        return client.level == null ? 0L : client.level.getGameTime();
     }
 
     private record Pose(float[] radians, long expiresAtTick) {

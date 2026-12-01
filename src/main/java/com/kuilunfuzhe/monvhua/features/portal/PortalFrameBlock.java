@@ -1,42 +1,42 @@
 package com.kuilunfuzhe.monvhua.features.portal;
 
 import com.mojang.serialization.MapCodec;
-import net.minecraft.block.AbstractBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
 
 public class PortalFrameBlock extends Block {
-    public PortalFrameBlock(AbstractBlock.Settings settings) {
+    public PortalFrameBlock(BlockBehaviour.Properties settings) {
         super(settings);
     }
 
     @Override
-    protected MapCodec<? extends Block> getCodec() {
-        return createCodec(PortalFrameBlock::new);
+    protected MapCodec<? extends Block> codec() {
+        return simpleCodec(PortalFrameBlock::new);
     }
 
     @Override
-    protected ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player, BlockHitResult hit) {
-        if (world.isClient) {
-            return ActionResult.SUCCESS;
+    protected InteractionResult useWithoutItem(BlockState state, Level world, BlockPos pos, Player player, BlockHitResult hit) {
+        if (world.isClientSide) {
+            return InteractionResult.SUCCESS;
         }
-        if (world instanceof ServerWorld serverWorld) {
-            return PortalManager.tryCreateAt(serverWorld, pos, player, hit.getSide()) ? ActionResult.SUCCESS_SERVER : ActionResult.PASS;
+        if (world instanceof ServerLevel serverWorld) {
+            return PortalManager.tryCreateAt(serverWorld, pos, player, hit.getDirection()) ? InteractionResult.SUCCESS_SERVER : InteractionResult.PASS;
         }
-        return ActionResult.PASS;
+        return InteractionResult.PASS;
     }
 
     @Override
-    protected void onStateReplaced(BlockState state, ServerWorld world, BlockPos pos, boolean moved) {
+    protected void affectNeighborsAfterRemoval(BlockState state, ServerLevel world, BlockPos pos, boolean moved) {
         if (!moved) {
             PortalManager.onFrameRemoved(world, pos);
         }
-        super.onStateReplaced(state, world, pos, moved);
+        super.affectNeighborsAfterRemoval(state, world, pos, moved);
     }
 }

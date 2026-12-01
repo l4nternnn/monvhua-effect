@@ -1,18 +1,18 @@
 package com.kuilunfuzhe.monvhua.util;
 
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.inventory.Inventory;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.collection.DefaultedList;
+import net.minecraft.core.NonNullList;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * 一个简单的 Inventory 实现，只要求提供物品列表，其他方法自动实现。
  */
-public interface ImplementedInventory extends Inventory {
-    DefaultedList<ItemStack> getItems();
+public interface ImplementedInventory extends Container {
+    NonNullList<ItemStack> getItems();
 
     @Override
-    default int size() {
+    default int getContainerSize() {
         return getItems().size();
     }
 
@@ -22,7 +22,7 @@ public interface ImplementedInventory extends Inventory {
     }
 
     @Override
-    default ItemStack getStack(int slot) {
+    default ItemStack getItem(int slot) {
         return getItems().get(slot);
     }
 
@@ -31,7 +31,7 @@ public interface ImplementedInventory extends Inventory {
      * @return 被移除的物品堆
      */
     @Override
-    default ItemStack removeStack(int slot, int count) {
+    default ItemStack removeItem(int slot, int count) {
         ItemStack result = getItems().get(slot).split(count);
         if (getItems().get(slot).isEmpty()) {
             getItems().set(slot, ItemStack.EMPTY);
@@ -40,7 +40,7 @@ public interface ImplementedInventory extends Inventory {
     }
 
     @Override
-    default ItemStack removeStack(int slot) {
+    default ItemStack removeItemNoUpdate(int slot) {
         ItemStack stack = getItems().get(slot);
         getItems().set(slot, ItemStack.EMPTY);
         return stack;
@@ -50,20 +50,20 @@ public interface ImplementedInventory extends Inventory {
      * 设置指定槽位的物品堆，若数量超过单堆上限则自动裁剪。
      */
     @Override
-    default void setStack(int slot, ItemStack stack) {
+    default void setItem(int slot, ItemStack stack) {
         getItems().set(slot, stack);
-        if (stack.getCount() > getMaxCountPerStack()) {
-            stack.setCount(getMaxCountPerStack());
+        if (stack.getCount() > getMaxStackSize()) {
+            stack.setCount(getMaxStackSize());
         }
     }
 
     @Override
-    default void clear() {
+    default void clearContent() {
         getItems().clear();
     }
 
     @Override
-    default boolean canPlayerUse(PlayerEntity player) {
+    default boolean stillValid(Player player) {
         return true; // 可以根据需要添加距离检查
     }
 

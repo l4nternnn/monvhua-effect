@@ -11,21 +11,20 @@ import com.kuilunfuzhe.monvhua.features.paint.PaintOverlayFeature;
 import com.kuilunfuzhe.monvhua.features.paint.PaintOverlayStore;
 import com.kuilunfuzhe.monvhua.features.paint.PaintPaperStore;
 import com.kuilunfuzhe.monvhua.item.paint.PaintPaperItem;
-import com.kuilunfuzhe.monvhua.network.paint.PaintOverlayPackets;
+import com.kuilunfuzhe.monvhua.features.paint.network.PaintOverlayPackets;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.command.CommandRegistryAccess;
-import net.minecraft.command.argument.BlockPosArgumentType;
-import net.minecraft.item.ItemStack;
+import net.minecraft.commands.CommandBuildContext;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.command.CommandManager;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ChunkPos;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
-
 import javax.imageio.ImageIO;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -56,15 +55,15 @@ public final class PaintGraffitiCommand {
     private PaintGraffitiCommand() {
     }
 
-    public static void register(CommandDispatcher<ServerCommandSource> dispatcher,
-                                CommandRegistryAccess registryAccess,
-                                CommandManager.RegistrationEnvironment environment) {
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher,
+                                CommandBuildContext registryAccess,
+                                Commands.CommandSelection environment) {
         dispatcher.register(graffitiRoot("monvhua-graffiti_绘画"));
     }
 
-    private static LiteralArgumentBuilder<ServerCommandSource> graffitiRoot(String name) {
-        return CommandManager.literal(name)
-                .requires(source -> source.hasPermissionLevel(2))
+    private static LiteralArgumentBuilder<CommandSourceStack> graffitiRoot(String name) {
+        return Commands.literal(name)
+                .requires(source -> source.hasPermission(2))
                 .then(folderCommand("folder_文件夹"))
                 .then(importCommand("import_导入"))
                 .then(importScaledCommand("import_scaled_缩放导入"))
@@ -72,101 +71,101 @@ public final class PaintGraffitiCommand {
                 .then(clearCommand("clear_清除"));
     }
 
-    private static LiteralArgumentBuilder<ServerCommandSource> folderCommand(String name) {
-        return CommandManager.literal(name)
+    private static LiteralArgumentBuilder<CommandSourceStack> folderCommand(String name) {
+        return Commands.literal(name)
                 .executes(context -> showFolder(context.getSource()));
     }
 
-    private static LiteralArgumentBuilder<ServerCommandSource> importCommand(String name) {
-        return CommandManager.literal(name)
-                .then(CommandManager.argument("file", StringArgumentType.greedyString())
+    private static LiteralArgumentBuilder<CommandSourceStack> importCommand(String name) {
+        return Commands.literal(name)
+                .then(Commands.argument("file", StringArgumentType.greedyString())
                         .executes(context -> importImage(context.getSource(), StringArgumentType.getString(context, "file"), 1.0D)));
     }
 
-    private static LiteralArgumentBuilder<ServerCommandSource> importScaledCommand(String name) {
-        return CommandManager.literal(name)
-                .then(CommandManager.argument("scale", DoubleArgumentType.doubleArg(0.05D, 8.0D))
-                        .then(CommandManager.argument("file", StringArgumentType.greedyString())
+    private static LiteralArgumentBuilder<CommandSourceStack> importScaledCommand(String name) {
+        return Commands.literal(name)
+                .then(Commands.argument("scale", DoubleArgumentType.doubleArg(0.05D, 8.0D))
+                        .then(Commands.argument("file", StringArgumentType.greedyString())
                                 .executes(context -> importImage(
                                         context.getSource(),
                                         StringArgumentType.getString(context, "file"),
                                         DoubleArgumentType.getDouble(context, "scale")))));
     }
 
-    private static LiteralArgumentBuilder<ServerCommandSource> clearCommand(String name) {
-        return CommandManager.literal(name)
+    private static LiteralArgumentBuilder<CommandSourceStack> clearCommand(String name) {
+        return Commands.literal(name)
                         .then(clearGridCommand("grid_网格"))
                         .then(clearGridCommand("block_方块"))
                         .then(clearChunkCommand("chunk_区块"));
     }
 
-    private static LiteralArgumentBuilder<ServerCommandSource> nonFullBlockPaintCommand(String name) {
-        return CommandManager.literal(name)
+    private static LiteralArgumentBuilder<CommandSourceStack> nonFullBlockPaintCommand(String name) {
+        return Commands.literal(name)
                 .executes(context -> showNonFullBlockPaintStatus(context.getSource()))
-                .then(CommandManager.literal("on_开启")
+                .then(Commands.literal("on_开启")
                         .executes(context -> setNonFullBlockPaintAllowed(context.getSource(), true)))
-                .then(CommandManager.literal("off_关闭")
+                .then(Commands.literal("off_关闭")
                         .executes(context -> setNonFullBlockPaintAllowed(context.getSource(), false)))
-                .then(CommandManager.argument("allowed", BoolArgumentType.bool())
+                .then(Commands.argument("allowed", BoolArgumentType.bool())
                         .executes(context -> setNonFullBlockPaintAllowed(
                                 context.getSource(),
                                 BoolArgumentType.getBool(context, "allowed"))));
     }
 
-    private static int showNonFullBlockPaintStatus(ServerCommandSource source) {
+    private static int showNonFullBlockPaintStatus(CommandSourceStack source) {
         boolean allowed = PaintOverlayFeature.isNonFullBlockPaintingAllowed();
-        source.sendFeedback(() -> Text.literal("非完整方块绘画: " + (allowed ? "允许" : "禁止")), false);
+        source.sendSuccess(() -> Component.literal("非完整方块绘画: " + (allowed ? "允许" : "禁止")), false);
         return 1;
     }
 
-    private static int setNonFullBlockPaintAllowed(ServerCommandSource source, boolean allowed) {
+    private static int setNonFullBlockPaintAllowed(CommandSourceStack source, boolean allowed) {
         PaintOverlayFeature.setNonFullBlockPaintingAllowed(allowed);
-        source.sendFeedback(() -> Text.literal("非完整方块绘画已" + (allowed ? "开启: 半砖/楼梯等可绘画" : "关闭: 仅完整方块可绘画")), true);
+        source.sendSuccess(() -> Component.literal("非完整方块绘画已" + (allowed ? "开启: 半砖/楼梯等可绘画" : "关闭: 仅完整方块可绘画")), true);
         return 1;
     }
 
-    private static LiteralArgumentBuilder<ServerCommandSource> clearGridCommand(String name) {
-        return CommandManager.literal(name)
-                .then(CommandManager.argument("radius_半径", IntegerArgumentType.integer(0, MAX_GRID_CLEAR_RADIUS))
+    private static LiteralArgumentBuilder<CommandSourceStack> clearGridCommand(String name) {
+        return Commands.literal(name)
+                .then(Commands.argument("radius_半径", IntegerArgumentType.integer(0, MAX_GRID_CLEAR_RADIUS))
                         .executes(context -> clearGrid(context, sourceBlockPos(context.getSource())))
-                        .then(CommandManager.argument("center_中心", BlockPosArgumentType.blockPos())
-                                .executes(context -> clearGrid(context, BlockPosArgumentType.getLoadedBlockPos(context, "center_中心")))));
+                        .then(Commands.argument("center_中心", BlockPosArgument.blockPos())
+                                .executes(context -> clearGrid(context, BlockPosArgument.getLoadedBlockPos(context, "center_中心")))));
     }
 
-    private static LiteralArgumentBuilder<ServerCommandSource> clearChunkCommand(String name) {
-        return CommandManager.literal(name)
-                .then(CommandManager.argument("radius_半径", IntegerArgumentType.integer(0, MAX_CHUNK_CLEAR_RADIUS))
+    private static LiteralArgumentBuilder<CommandSourceStack> clearChunkCommand(String name) {
+        return Commands.literal(name)
+                .then(Commands.argument("radius_半径", IntegerArgumentType.integer(0, MAX_CHUNK_CLEAR_RADIUS))
                         .executes(context -> clearChunk(context, sourceBlockPos(context.getSource())))
-                        .then(CommandManager.argument("center_中心", BlockPosArgumentType.blockPos())
-                                .executes(context -> clearChunk(context, BlockPosArgumentType.getLoadedBlockPos(context, "center_中心")))));
+                        .then(Commands.argument("center_中心", BlockPosArgument.blockPos())
+                                .executes(context -> clearChunk(context, BlockPosArgument.getLoadedBlockPos(context, "center_中心")))));
     }
 
-    private static int clearGrid(CommandContext<ServerCommandSource> context, BlockPos center) {
+    private static int clearGrid(CommandContext<CommandSourceStack> context, BlockPos center) {
         int radius = IntegerArgumentType.getInteger(context, "radius_半径");
-        ServerWorld world = context.getSource().getWorld();
+        ServerLevel world = context.getSource().getLevel();
         int removed = clearStoredFaces(world, face -> isInsideGridRadius(face.pos(), center, radius));
-        context.getSource().sendFeedback(
-                () -> Text.literal("已清除 " + removed + " 个画迹面，网格半径 " + radius
+        context.getSource().sendSuccess(
+                () -> Component.literal("已清除 " + removed + " 个画迹面，网格半径 " + radius
                         + "，中心 " + center.toShortString()),
                 true
         );
         return removed;
     }
 
-    private static int clearChunk(CommandContext<ServerCommandSource> context, BlockPos center) {
+    private static int clearChunk(CommandContext<CommandSourceStack> context, BlockPos center) {
         int radius = IntegerArgumentType.getInteger(context, "radius_半径");
-        ServerWorld world = context.getSource().getWorld();
+        ServerLevel world = context.getSource().getLevel();
         ChunkPos centerChunk = new ChunkPos(center.getX() >> 4, center.getZ() >> 4);
         int removed = clearStoredFaces(world, face -> isInsideChunkRadius(face.pos(), centerChunk, radius));
-        context.getSource().sendFeedback(
-                () -> Text.literal("已清除 " + removed + " 个画迹面，区块半径 " + radius
+        context.getSource().sendSuccess(
+                () -> Component.literal("已清除 " + removed + " 个画迹面，区块半径 " + radius
                         + "，中心区块 [" + centerChunk.x + ", " + centerChunk.z + "]"),
                 true
         );
         return removed;
     }
 
-    private static int clearStoredFaces(ServerWorld world, java.util.function.Predicate<PaintOverlayStore.StoredFace> predicate) {
+    private static int clearStoredFaces(ServerLevel world, java.util.function.Predicate<PaintOverlayStore.StoredFace> predicate) {
         int removed = 0;
         for (PaintOverlayStore.StoredFace face : PaintOverlayStore.get(world).toStoredFaces()) {
             if (!predicate.test(face)) {
@@ -191,28 +190,28 @@ public final class PaintGraffitiCommand {
                 && Math.abs(chunkZ - centerChunk.z) <= radius;
     }
 
-    private static BlockPos sourceBlockPos(ServerCommandSource source) {
-        return BlockPos.ofFloored(source.getPosition());
+    private static BlockPos sourceBlockPos(CommandSourceStack source) {
+        return BlockPos.containing(source.getPosition());
     }
 
-    private static int showFolder(ServerCommandSource source) {
+    private static int showFolder(CommandSourceStack source) {
         Path folder = graffitiFolder(source);
         try {
             Files.createDirectories(folder);
         } catch (IOException e) {
-            source.sendError(Text.literal("创建涂鸦文件夹失败: " + e.getMessage()));
+            source.sendFailure(Component.literal("创建涂鸦文件夹失败: " + e.getMessage()));
             return 0;
         }
-        source.sendFeedback(() -> Text.literal("涂鸦文件夹: " + folder), false);
+        source.sendSuccess(() -> Component.literal("涂鸦文件夹: " + folder), false);
         return 1;
     }
 
-    private static int importImage(ServerCommandSource source, String filename, double scale) {
-        ServerPlayerEntity player;
+    private static int importImage(CommandSourceStack source, String filename, double scale) {
+        ServerPlayer player;
         try {
-            player = source.getPlayerOrThrow();
+            player = source.getPlayerOrException();
         } catch (Exception e) {
-            source.sendError(Text.literal("此命令只能由玩家执行。"));
+            source.sendFailure(Component.literal("此命令只能由玩家执行。"));
             return 0;
         }
 
@@ -220,28 +219,28 @@ public final class PaintGraffitiCommand {
         try {
             Files.createDirectories(folder);
         } catch (IOException e) {
-            source.sendError(Text.literal("创建涂鸦文件夹失败: " + e.getMessage()));
+            source.sendFailure(Component.literal("创建涂鸦文件夹失败: " + e.getMessage()));
             return 0;
         }
         Path imagePath = folder.resolve(filename).normalize();
         if (!imagePath.startsWith(folder)) {
-            source.sendError(Text.literal("图片路径必须位于涂鸦文件夹内。"));
+            source.sendFailure(Component.literal("图片路径必须位于涂鸦文件夹内。"));
             return 0;
         }
         if (!Files.isRegularFile(imagePath)) {
-            source.sendError(Text.literal("找不到图片: " + imagePath));
+            source.sendFailure(Component.literal("找不到图片: " + imagePath));
             return 0;
         }
 
         MinecraftServer server = source.getServer();
-        UUID playerId = player.getUuid();
-        source.sendFeedback(() -> Text.literal("开始导入 " + imagePath.getFileName() + "，缩放 " + formatScale(scale) + "x..."), false);
+        UUID playerId = player.getUUID();
+        source.sendSuccess(() -> Component.literal("开始导入 " + imagePath.getFileName() + "，缩放 " + formatScale(scale) + "x..."), false);
         CompletableFuture.supplyAsync(() -> loadImport(imagePath, scale))
                 .thenAccept(result -> server.execute(() -> finishImport(server, playerId, result)));
         return 1;
     }
 
-    public static void importUploadedImage(ServerPlayerEntity player, String filename, byte[] imageBytes) {
+    public static void importUploadedImage(ServerPlayer player, String filename, byte[] imageBytes) {
         if (player == null) {
             return;
         }
@@ -259,10 +258,10 @@ public final class PaintGraffitiCommand {
             completeUploadedImport(player, false, "Image import server is unavailable.", 0, 0);
             return;
         }
-        UUID playerId = player.getUuid();
+        UUID playerId = player.getUUID();
         String safeFilename = safeFilename(filename);
         byte[] copiedBytes = imageBytes.clone();
-        player.sendMessage(Text.literal("Started importing uploaded " + safeFilename + " at original size..."), false);
+        player.displayClientMessage(Component.literal("Started importing uploaded " + safeFilename + " at original size..."), false);
         CompletableFuture.supplyAsync(() -> loadUploadedOriginal(safeFilename, copiedBytes))
                 .handle((result, error) -> error == null ? result
                         : OriginalImportResult.error("Failed to process uploaded image."))
@@ -293,7 +292,7 @@ public final class PaintGraffitiCommand {
     }
 
     private static void finishOriginalImport(MinecraftServer server, UUID playerId, OriginalImportResult result) {
-        ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerId);
+        ServerPlayer player = server.getPlayerList().getPlayer(playerId);
         if (player == null) {
             return;
         }
@@ -301,17 +300,17 @@ public final class PaintGraffitiCommand {
             completeUploadedImport(player, false, result.error(), 0, 0);
             return;
         }
-        ItemStack paper = PaintPaperItem.createImportedImagePaper(player.getWorld(), baseName(result.filename()),
+        ItemStack paper = PaintPaperItem.createImportedImagePaper(player.level(), baseName(result.filename()),
                 result.width(), result.height(), result.pixels());
-        if (!player.getInventory().insertStack(paper)) {
-            player.dropItem(paper, false);
+        if (!player.getInventory().add(paper)) {
+            player.drop(paper, false);
         }
         completeUploadedImport(player, true, "Imported " + result.filename() + " at original size "
                 + result.width() + "x" + result.height() + ".", result.width(), result.height());
     }
 
-    private static void completeUploadedImport(ServerPlayerEntity player, boolean success, String message, int width, int height) {
-        player.sendMessage(Text.literal(message), false);
+    private static void completeUploadedImport(ServerPlayer player, boolean success, String message, int width, int height) {
+        player.displayClientMessage(Component.literal(message), false);
         ServerPlayNetworking.send(player, new PaintOverlayPackets.ImportPaintPaperResultS2C(success, message, width, height));
     }
 
@@ -418,24 +417,24 @@ public final class PaintGraffitiCommand {
     }
 
     private static void finishImport(MinecraftServer server, UUID playerId, ImportResult result) {
-        ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerId);
+        ServerPlayer player = server.getPlayerList().getPlayer(playerId);
         if (player == null) {
             return;
         }
         if (result.error() != null) {
-            player.sendMessage(Text.literal(result.error()), false);
+            player.displayClientMessage(Component.literal(result.error()), false);
             return;
         }
-        ServerWorld world = player.getWorld();
+        ServerLevel world = player.level();
         int created = 0;
         for (ImportedPaper imported : result.papers()) {
             ItemStack paper = PaintPaperItem.createSavedPaper(world, imported.name(), imported.size(), imported.cells());
-            if (!player.getInventory().insertStack(paper)) {
-                player.dropItem(paper, false);
+            if (!player.getInventory().add(paper)) {
+                player.drop(paper, false);
             }
             created++;
         }
-        player.sendMessage(Text.literal("Imported " + result.filename() + " at " + formatScale(result.scale()) + "x as " + created
+        player.displayClientMessage(Component.literal("Imported " + result.filename() + " at " + formatScale(result.scale()) + "x as " + created
                 + " paint papers from " + result.paperColumns() + "x" + result.paperRows() + " paper pages."), false);
     }
 
@@ -454,7 +453,7 @@ public final class PaintGraffitiCommand {
         return scaled;
     }
 
-    private static Path graffitiFolder(ServerCommandSource source) {
+    private static Path graffitiFolder(CommandSourceStack source) {
         return FabricLoader.getInstance().getGameDir().resolve("graffiti").normalize();
     }
 

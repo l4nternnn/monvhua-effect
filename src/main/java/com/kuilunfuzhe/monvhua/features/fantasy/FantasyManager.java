@@ -5,11 +5,10 @@ import com.kuilunfuzhe.monvhua.config.FantasyStage;
 import com.kuilunfuzhe.monvhua.network.fantasy.FantasyS2CPacket;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import java.util.*;
 
 public class FantasyManager {
@@ -22,7 +21,7 @@ public class FantasyManager {
 
     public static void register() {
         ServerTickEvents.END_SERVER_TICK.register(server -> {
-            for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                 tick(player);
             }
         });
@@ -68,8 +67,8 @@ public class FantasyManager {
         }
     }
 
-    private static void tick(ServerPlayerEntity player) {
-        UUID uuid = player.getUuid();
+    private static void tick(ServerPlayer player) {
+        UUID uuid = player.getUUID();
         int score = getMonvhuaScore(player);
         FantasyStage stage = FantasyStage.fromScore(score);
 
@@ -104,7 +103,7 @@ public class FantasyManager {
         }
     }
 
-    private static void startBurst(ServerPlayerEntity player, FantasyStage stage, PlayerFantasyState state) {
+    private static void startBurst(ServerPlayer player, FantasyStage stage, PlayerFantasyState state) {
         List<List<String>> burstPool = stage.getBurstTexts();
 
         System.out.println("§e[调试] 阶段: " + stage.displayName + ", 爆发池大小: " + burstPool.size());
@@ -142,7 +141,7 @@ public class FantasyManager {
         }
     }
 
-    private static void tickBurst(ServerPlayerEntity player, FantasyStage stage, PlayerFantasyState state) {
+    private static void tickBurst(ServerPlayer player, FantasyStage stage, PlayerFantasyState state) {
         long currentTick = getServerTick(player);
         if (currentTick < state.nextSentenceTick) return;
 
@@ -188,7 +187,7 @@ public class FantasyManager {
         }
     }
 
-    private static void sendEdgeText(ServerPlayerEntity player, FantasyStage stage) {
+    private static void sendEdgeText(ServerPlayer player, FantasyStage stage) {
         List<String> pool = stage.getEdgeTexts();
         if (pool.isEmpty()) return;
 
@@ -228,7 +227,7 @@ public class FantasyManager {
     /**
      * 发送常驻乱码（边缘，不爆发）
      */
-    private static void sendEdgeGlitch(ServerPlayerEntity player, FantasyStage stage) {
+    private static void sendEdgeGlitch(ServerPlayer player, FantasyStage stage) {
         int length = 8 + RANDOM.nextInt(15);
         StringBuilder glitchText = new StringBuilder("§k");
         for (int i = 0; i < length; i++) {
@@ -245,7 +244,7 @@ public class FantasyManager {
         ServerPlayNetworking.send(player, packet);
     }
 
-    private static void sendGlitch(ServerPlayerEntity player, FantasyStage stage) {
+    private static void sendGlitch(ServerPlayer player, FantasyStage stage) {
         int length = 12 + RANDOM.nextInt(20);
         StringBuilder glitchText = new StringBuilder("§k");
         for (int i = 0; i < length; i++) {
@@ -265,37 +264,37 @@ public class FantasyManager {
     /**
      * 根据阶段施加负面效果（魔女阶段不施加）
      */
-    private static void applyStatusEffects(ServerPlayerEntity player, FantasyStage stage) {
+    private static void applyStatusEffects(ServerPlayer player, FantasyStage stage) {
         // 魔女阶段不施加
         if (stage == FantasyStage.WITCH) return;
 
         if (stage == FantasyStage.HIGH) {
-            player.addStatusEffect(new StatusEffectInstance(
-                    StatusEffects.DARKNESS, 100, 0, false, false, true));
+            player.addEffect(new MobEffectInstance(
+                    MobEffects.DARKNESS, 100, 0, false, false, true));
         } else if (stage == FantasyStage.SEVERE || stage == FantasyStage.PRE_WITCH) {
-            player.addStatusEffect(new StatusEffectInstance(
-                    StatusEffects.DARKNESS, 100, 0, false, false, true));
-            player.addStatusEffect(new StatusEffectInstance(
-                    StatusEffects.SLOWNESS, 100, 1, false, false, true));
+            player.addEffect(new MobEffectInstance(
+                    MobEffects.DARKNESS, 100, 0, false, false, true));
+            player.addEffect(new MobEffectInstance(
+                    MobEffects.SLOWNESS, 100, 1, false, false, true));
         }
         // 注意：魔女阶段不施加任何效果
     }
 
-    private static int getMonvhuaScore(ServerPlayerEntity player) {
+    private static int getMonvhuaScore(ServerPlayer player) {
         // ===== 精神治疗：有 Healed 标签则强制分数为 0 =====
-        if (player.getCommandTags().contains("Healed")) {
+        if (player.getTags().contains("Healed")) {
             return 0;
         }
 
-        var objective = player.getScoreboard().getNullableObjective("monvhua");
+        var objective = player.getScoreboard().getObjective("monvhua");
         if (objective == null) return 0;
-        var score = player.getScoreboard().getScore(player, objective);
-        return score == null ? 0 : score.getScore();
+        var score = player.getScoreboard().getPlayerScoreInfo(player, objective);
+        return score == null ? 0 : score.value();
     }
 
-    private static long getServerTick(ServerPlayerEntity player) {
-        if (player.getWorld() instanceof ServerWorld serverWorld) {
-            return serverWorld.getTime();
+    private static long getServerTick(ServerPlayer player) {
+        if (player.level() instanceof ServerLevel serverWorld) {
+            return serverWorld.getGameTime();
         }
         return 0;
     }

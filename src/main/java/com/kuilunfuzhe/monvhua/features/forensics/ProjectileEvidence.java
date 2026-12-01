@@ -4,19 +4,19 @@ import net.minecraft.nbt.*;
 import java.util.*;
 
 public interface ProjectileEvidence {
-    NbtCompound monvhua$getEvidence();
-    default net.minecraft.util.math.Vec3d monvhua$impactVelocity() {
-        return ((net.minecraft.entity.projectile.ProjectileEntity) this).getVelocity();
+    CompoundTag monvhua$getEvidence();
+    default net.minecraft.world.phys.Vec3 monvhua$impactVelocity() {
+        return ((net.minecraft.world.entity.projectile.Projectile) this).getDeltaMovement();
     }
-    static WeaponProfiles.Selection selection(NbtCompound data) {
+    static WeaponProfiles.Selection selection(CompoundTag data) {
         if (!data.contains("profile")) return null;
         List<WeaponProfiles.Component> components = new ArrayList<>();
-        for (NbtElement element : data.getListOrEmpty("components")) if (element instanceof NbtCompound c)
-            components.add(new WeaponProfiles.Component(c.getString("kind", "unknown"), c.getDouble("weight", 1)));
+        for (Tag element : data.getListOrEmpty("components")) if (element instanceof CompoundTag c)
+            components.add(new WeaponProfiles.Component(c.getStringOr("kind", "unknown"), c.getDoubleOr("weight", 1)));
         var defaults = new WeaponProfiles.Mode("projectile", List.copyOf(components));
-        return new WeaponProfiles.Selection(data.getString("profile", ""), data.getString("mode", ""),
+        return new WeaponProfiles.Selection(data.getStringOr("profile", ""), data.getStringOr("mode", ""),
                 new WeaponProfiles.Mode("projectile", List.copyOf(components),
-                        data.getBoolean("external_bleeding", defaults.externalBleeding()),
-                        data.getDouble("bleeding_factor", defaults.bleedingFactor())));
+                        data.getBooleanOr("external_bleeding", defaults.externalBleeding()),
+                        data.getDoubleOr("bleeding_factor", defaults.bleedingFactor())));
     }
 }

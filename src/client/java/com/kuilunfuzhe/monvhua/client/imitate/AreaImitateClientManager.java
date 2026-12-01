@@ -1,16 +1,15 @@
 package com.kuilunfuzhe.monvhua.client.imitate;
 
 import com.kuilunfuzhe.monvhua.network.imitate.AreaImitateSelectPacket;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.phys.Vec3;
 
 public class AreaImitateClientManager {
 
     private static boolean hasAreaImitate = false;
-    private static Vec3d areaCenter = null;
+    private static Vec3 areaCenter = null;
     private static double areaRadius = 5.0;
 
-    public static void setAreaImitate(Vec3d center, double radius) {
+    public static void setAreaImitate(Vec3 center, double radius) {
         hasAreaImitate = true;
         areaCenter = center;
         areaRadius = radius;
@@ -26,7 +25,7 @@ public class AreaImitateClientManager {
         return hasAreaImitate;
     }
 
-    public static Vec3d getAreaCenter() {
+    public static Vec3 getAreaCenter() {
         return areaCenter;
     }
 

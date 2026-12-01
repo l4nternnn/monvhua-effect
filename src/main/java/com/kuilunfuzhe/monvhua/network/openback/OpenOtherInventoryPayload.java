@@ -1,22 +1,22 @@
 package com.kuilunfuzhe.monvhua.network.openback;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.codec.PacketCodecs;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 客户端 -> 服务端：打开其他实体背包。
  * 客户端发送目标实体 ID，请求打开该实体的背包界面（如玩家、可驮运实体等）。
  */
-public record OpenOtherInventoryPayload(int targetEntityId) implements CustomPayload {
-    public static final CustomPayload.Id<OpenOtherInventoryPayload> ID =
-            new CustomPayload.Id<>(Identifier.of("monvhua", "open_other_inv"));
-    public static final PacketCodec<RegistryByteBuf, OpenOtherInventoryPayload> CODEC =
-            PacketCodec.tuple(
-                    PacketCodecs.INTEGER, OpenOtherInventoryPayload::targetEntityId,
+public record OpenOtherInventoryPayload(int targetEntityId) implements CustomPacketPayload {
+    public static final CustomPacketPayload.Type<OpenOtherInventoryPayload> ID =
+            new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "open_other_inv"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, OpenOtherInventoryPayload> CODEC =
+            StreamCodec.composite(
+                    ByteBufCodecs.INT, OpenOtherInventoryPayload::targetEntityId,
                     OpenOtherInventoryPayload::new
             );
 
@@ -33,7 +33,7 @@ public record OpenOtherInventoryPayload(int targetEntityId) implements CustomPay
         }
     }
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 }

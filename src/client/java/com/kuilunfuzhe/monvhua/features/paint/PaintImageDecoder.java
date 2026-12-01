@@ -1,8 +1,7 @@
 package com.kuilunfuzhe.monvhua.features.paint;
 
-import net.minecraft.client.texture.NativeImage;
-
 import javax.imageio.ImageIO;
+import com.mojang.blaze3d.platform.NativeImage;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
@@ -28,7 +27,7 @@ public final class PaintImageDecoder {
         NativeImage image = new NativeImage(buffered.getWidth(), buffered.getHeight(), false);
         for (int y = 0; y < buffered.getHeight(); y++) {
             for (int x = 0; x < buffered.getWidth(); x++) {
-                image.setColorArgb(x, y, buffered.getRGB(x, y));
+                image.setPixel(x, y, buffered.getRGB(x, y));
             }
         }
         return image;

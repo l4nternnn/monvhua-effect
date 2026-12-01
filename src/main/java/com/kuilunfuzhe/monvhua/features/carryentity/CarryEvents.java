@@ -15,22 +15,19 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.damage.DamageTypes;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.entity.effect.StatusEffects;
-import net.minecraft.entity.decoration.DisplayEntity;
-import net.minecraft.entity.mob.MobEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
-import net.minecraft.server.command.CommandManager;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.Vec3d;
-
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 import com.kuilunfuzhe.monvhua.features.block.body.BodyPartManager;
 
 import java.util.Map;
@@ -50,7 +47,7 @@ public class CarryEvents {
         CarryEffort.initialize();
 		// 搬运者和被搬运者之间的摔落伤害共享
 		ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamageTaken, damageTaken, blocked) -> {
-			if (source.isOf(DamageTypes.FALL) && entity instanceof ServerPlayerEntity carrier) {
+			if (source.is(DamageTypes.FALL) && entity instanceof ServerPlayer carrier) {
 				CarryManager.CarriedEntityData data = CarryManager.CARRIED_ENTITIES.get(carrier);
 				if (data != null) {
 					CarryManager.handleFallDamage(carrier, data.entity, damageTaken);
@@ -60,22 +57,22 @@ public class CarryEvents {
 
 		// 服务端刻：搬运位置更新、挣扎、经验消耗
 		ServerTickEvents.END_SERVER_TICK.register(server -> {
-			for (Map.Entry<ServerPlayerEntity, CarryManager.CarriedEntityData> entry : CarryManager.CARRIED_ENTITIES.entrySet()) {
+			for (Map.Entry<ServerPlayer, CarryManager.CarriedEntityData> entry : CarryManager.CARRIED_ENTITIES.entrySet()) {
 				CarryManager.tickCarried(entry.getKey(), entry.getValue());
 			}
 			CarryManager.cleanupCooldowns();
 
 			// 沉重感：持有肢体物品的 kebao 玩家获得缓慢效果
-			for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
-				if (p.getCommandTags().contains("kebao") && !p.isCreative()) {
-					ItemStack held = p.getMainHandStack();
+			for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+				if (p.getTags().contains("kebao") && !p.isCreative()) {
+					ItemStack held = p.getMainHandItem();
 					if (!held.isEmpty() && (
 						BodyPartManager.isCombinedBodyItem(held) ||
 						BodyPartManager.BODY_PART_DISPLAY_ITEMS.contains(held.getItem())
 					)) {
-						if (!p.getCommandTags().contains("qiangzhiai") && !p.getCommandTags().contains("strong_power")) {
-							p.addStatusEffect(new StatusEffectInstance(
-								StatusEffects.SLOWNESS, 40, 0, false, false, true
+						if (!p.getTags().contains("qiangzhiai") && !p.getTags().contains("strong_power")) {
+							p.addEffect(new MobEffectInstance(
+								MobEffects.SLOWNESS, 40, 0, false, false, true
 							));
 						}
 					}
@@ -85,7 +82,7 @@ public class CarryEvents {
 
 		// 断开连接清理
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
-			ServerPlayerEntity player = handler.getPlayer();
+			ServerPlayer player = handler.getPlayer();
 			HoldHandsManager.cleanupForDisconnect(player);
 			CarryManager.cleanupForDisconnect(player);
 		});
@@ -106,73 +103,73 @@ public class CarryEvents {
 		});
 
 		ServerPlayNetworking.registerGlobalReceiver(CarryEntityPayload.ID, (payload, context) -> {
-			ServerPlayerEntity carrier = context.player();
-			if (com.kuilunfuzhe.monvhua.features.forensics.CorpseCarryService.isCarrying(carrier.getUuid())) return;
-			if (!carrier.isSneaking()) return;
-			if (!carrier.getMainHandStack().isEmpty() || !carrier.getOffHandStack().isEmpty()) return;
-			if (!carrier.isCreative() && !carrier.getCommandTags().contains("kebao")) {
-				carrier.sendMessage(Text.literal("§c还无法抱起§k12§r"), false);
+			ServerPlayer carrier = context.player();
+			if (com.kuilunfuzhe.monvhua.features.forensics.CorpseCarryService.isCarrying(carrier.getUUID())) return;
+			if (!carrier.isShiftKeyDown()) return;
+			if (!carrier.getMainHandItem().isEmpty() || !carrier.getOffhandItem().isEmpty()) return;
+			if (!carrier.isCreative() && !carrier.getTags().contains("kebao")) {
+				carrier.displayClientMessage(Component.literal("§c还无法抱起§k12§r"), false);
 				return;
 			}
-			ServerWorld world = (ServerWorld) carrier.getWorld();
-			Entity target = world.getEntityById(payload.entityId());
+			ServerLevel world = (ServerLevel) carrier.level();
+			Entity target = world.getEntity(payload.entityId());
 			if (target == null) return;
-			if (com.kuilunfuzhe.monvhua.features.forensics.CorpseCarryService.isCarrying(target.getUuid())) return;
+			if (com.kuilunfuzhe.monvhua.features.forensics.CorpseCarryService.isCarrying(target.getUUID())) return;
 
 			// 检查冷却
 			Long cooldownEnd = CarryManager.CARRIED_COOLDOWN.get(target);
 			if (cooldownEnd != null && cooldownEnd > System.currentTimeMillis()) {
-				carrier.sendMessage(Text.literal("§c哈..哈~...待会再抱吧，剩余" + ((cooldownEnd - System.currentTimeMillis()) / 1000 + 1) + "秒"), false);
+				carrier.displayClientMessage(Component.literal("§c哈..哈~...待会再抱吧，剩余" + ((cooldownEnd - System.currentTimeMillis()) / 1000 + 1) + "秒"), false);
 				return;
 			}
 
 			CarryManager.CarriedEntityData currentData = CarryManager.CARRIED_ENTITIES.get(carrier);
 			if (currentData != null && currentData.entity == target) {
 				CarryManager.releaseCarried(carrier, target, true);
-				carrier.sendMessage(Text.literal("§a放下了" + tag_pitch.entityDisplayName(target)), false);
+				carrier.displayClientMessage(Component.literal("§a放下了" + tag_pitch.entityDisplayName(target)), false);
 				return;
 			}
 
 			if (CarryManager.CARRIED_ENTITIES.containsKey(carrier)) {
-				carrier.sendMessage(Text.literal("§c已经抱了一个，先放下她"), false);
+				carrier.displayClientMessage(Component.literal("§c已经抱了一个，先放下她"), false);
 				return;
 			}
 			if (CarryManager.isCarried(target)) {
-				carrier.sendMessage(Text.literal("§c§k1234§r已经被别人抱起了"), false);
+				carrier.displayClientMessage(Component.literal("§c§k1234§r已经被别人抱起了"), false);
 				return;
 			}
 
 			if (!(target instanceof LivingEntity)) {
-				carrier.sendMessage(Text.literal("§c只能抱起活物"), false);
+				carrier.displayClientMessage(Component.literal("§c只能抱起活物"), false);
 				return;
 			}
 			if (!CarryManager.hasCarryExperience(carrier)) {
-				carrier.sendMessage(Text.literal("§c体力不足，无法抱起"), false);
+				carrier.displayClientMessage(Component.literal("§c体力不足，无法抱起"), false);
 				return;
 			}
 
-			if (target instanceof ServerPlayerEntity carriedPlayer) {
+			if (target instanceof ServerPlayer carriedPlayer) {
 				if (CarryManager.CARRIED_ENTITIES.containsKey(carriedPlayer)) {
-					carrier.sendMessage(Text.literal("§c§k1§r正在抱起其他存在，无法抱起"), false);
+					carrier.displayClientMessage(Component.literal("§c§k1§r正在抱起其他存在，无法抱起"), false);
 					return;
 				}
 			}
 
 			CarryManager.CarriedEntityData carriedData = CarryManager.CarriedEntityData.capture(target);
-			if (target instanceof ServerPlayerEntity carriedPlayer) {
+			if (target instanceof ServerPlayer carriedPlayer) {
 				carriedPlayer.setNoGravity(true);
 				carriedPlayer.getAbilities().flying = true;
-				carriedPlayer.getAbilities().allowFlying = true;
+				carriedPlayer.getAbilities().mayfly = true;
 				carriedPlayer.getAbilities().invulnerable = true;
-				carriedPlayer.sendAbilitiesUpdate();
-				Vec3d initialPos = CarryManager.findSafeCarryPosition(carrier, carriedPlayer);
-				carriedPlayer.requestTeleport(initialPos.x, initialPos.y, initialPos.z);
+				carriedPlayer.onUpdateAbilities();
+				Vec3 initialPos = CarryManager.findSafeCarryPosition(carrier, carriedPlayer);
+				carriedPlayer.teleportTo(initialPos.x, initialPos.y, initialPos.z);
 
-				carriedPlayer.sendMessage(Text.literal("§e你被 " + tag_pitch.entityDisplayName(carrier) + " 抱起来了，按潜行键挣脱"), false);
+				carriedPlayer.displayClientMessage(Component.literal("§e你被 " + tag_pitch.entityDisplayName(carrier) + " 抱起来了，按潜行键挣脱"), false);
 			}
 
-			if (target instanceof MobEntity mob) {
-				mob.setAiDisabled(true);
+			if (target instanceof Mob mob) {
+				mob.setNoAi(true);
 				mob.getNavigation().stop();
 			}
 			target.stopRiding();
@@ -182,86 +179,86 @@ public class CarryEvents {
 			CarryManager.CARRIED_ENTITIES.put(carrier, carriedData);
 			CarryManager.CARRIED_BY.put(target, carrier);
 			CarryManager.syncCarryPose(carrier, target, true);
-			carrier.sendMessage(Text.literal("§a你抱起了 " + tag_pitch.entityDisplayName(target)), false);
+			carrier.displayClientMessage(Component.literal("§a你抱起了 " + tag_pitch.entityDisplayName(target)), false);
 		});
 
 		// 放下被搬运实体请求
 		ServerPlayNetworking.registerGlobalReceiver(PlaceCarriedEntityPayload.ID, (payload, context) -> {
-			ServerPlayerEntity carrier = context.player();
-            if(com.kuilunfuzhe.monvhua.features.forensics.CorpseCarryService.isCarrying(carrier.getUuid())){com.kuilunfuzhe.monvhua.features.forensics.CorpseCarryService.handle(carrier,-1,true);return;}
+			ServerPlayer carrier = context.player();
+            if(com.kuilunfuzhe.monvhua.features.forensics.CorpseCarryService.isCarrying(carrier.getUUID())){com.kuilunfuzhe.monvhua.features.forensics.CorpseCarryService.handle(carrier,-1,true);return;}
 			CarryManager.CarriedEntityData data = CarryManager.CARRIED_ENTITIES.get(carrier);
 			if (data == null) return;
 			Entity carried = data.entity;
 			CarryManager.releaseCarried(carrier, carried, true);
 			if (carried.isAlive()) {
-				carrier.sendMessage(Text.literal("§a放下了抱起的实体"), false);
+				carrier.displayClientMessage(Component.literal("§a放下了抱起的实体"), false);
 			} else {
-				carrier.sendMessage(Text.literal("§c实体已经死亡，无法放下"), false);
+				carrier.displayClientMessage(Component.literal("§c实体已经死亡，无法放下"), false);
 			}
 		});
 
 		// stamina drain rate commands. carry-xp-rate is kept as a compatibility alias.
 		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
 			registerCarryTransformCommands(dispatcher);
-			dispatcher.register(CommandManager.literal("carry-stamina-rate_搬运耐力倍率")
-					.requires(source -> source.hasPermissionLevel(2))
-					.then(CommandManager.argument("amount", IntegerArgumentType.integer(0, 100))
+			dispatcher.register(Commands.literal("carry-stamina-rate_搬运耐力倍率")
+					.requires(source -> source.hasPermission(2))
+					.then(Commands.argument("amount", IntegerArgumentType.integer(0, 100))
 							.executes(ctx -> setCarryStaminaDrainRate(ctx, IntegerArgumentType.getInteger(ctx, "amount"))))
 					.executes(ctx -> showCarryStaminaDrainRate(ctx)));
-			dispatcher.register(CommandManager.literal("carry-xp-rate_搬运经验倍率")
-					.requires(source -> source.hasPermissionLevel(2))
-					.then(CommandManager.argument("amount", IntegerArgumentType.integer(0, 100))
+			dispatcher.register(Commands.literal("carry-xp-rate_搬运经验倍率")
+					.requires(source -> source.hasPermission(2))
+					.then(Commands.argument("amount", IntegerArgumentType.integer(0, 100))
 							.executes(ctx -> setCarryStaminaDrainRate(ctx, IntegerArgumentType.getInteger(ctx, "amount"))))
 					.executes(ctx -> showCarryStaminaDrainRate(ctx)));
-			dispatcher.register(CommandManager.literal("carry-pose_搬运姿势")
-					.requires(source -> source.getEntity() instanceof ServerPlayerEntity)
-					.then(CommandManager.literal("princess_公主抱")
+			dispatcher.register(Commands.literal("carry-pose_搬运姿势")
+					.requires(source -> source.getEntity() instanceof ServerPlayer)
+					.then(Commands.literal("princess_公主抱")
 							.executes(ctx -> setCarryPoseMode(ctx, CarryManager.CarryPoseMode.PRINCESS)))
-					.then(CommandManager.literal("drag_拖拽")
+					.then(Commands.literal("drag_拖拽")
 							.executes(ctx -> setCarryPoseMode(ctx, CarryManager.CarryPoseMode.DRAG)))
-					.then(CommandManager.literal("toggle_切换")
+					.then(Commands.literal("toggle_切换")
 							.executes(ctx -> toggleCarryPoseMode(ctx)))
 					.executes(ctx -> showCarryPoseMode(ctx)));
 		});
 	}
 
-	private static void registerCarryTransformCommands(CommandDispatcher<ServerCommandSource> dispatcher) {
+	private static void registerCarryTransformCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
 		dispatcher.register(buildCarryTransformCommand("monvhua-carry-pose-transform_搬运姿势变换", CarryTransformPackets.TARGET_POSE));
 		dispatcher.register(buildCarryTransformCommand("monvhua-carry-view-transform_搬运视角变换", CarryTransformPackets.TARGET_VIEW));
 	}
 
-	private static LiteralArgumentBuilder<ServerCommandSource> buildCarryTransformCommand(String name, int target) {
-		LiteralArgumentBuilder<ServerCommandSource> root = addCarryTransformActions(
-				CommandManager.literal(name),
+	private static LiteralArgumentBuilder<CommandSourceStack> buildCarryTransformCommand(String name, int target) {
+		LiteralArgumentBuilder<CommandSourceStack> root = addCarryTransformActions(
+				Commands.literal(name),
 				CarryTransformPackets.POSE_PRINCESS,
 				target
 		);
-		root.then(addCarryTransformActions(CommandManager.literal("princess_公主抱"), CarryTransformPackets.POSE_PRINCESS, target));
-		root.then(addCarryTransformActions(CommandManager.literal("drag_拖拽"), CarryTransformPackets.POSE_DRAG, target));
+		root.then(addCarryTransformActions(Commands.literal("princess_公主抱"), CarryTransformPackets.POSE_PRINCESS, target));
+		root.then(addCarryTransformActions(Commands.literal("drag_拖拽"), CarryTransformPackets.POSE_DRAG, target));
 		return root;
 	}
 
-	private static LiteralArgumentBuilder<ServerCommandSource> addCarryTransformActions(
-			LiteralArgumentBuilder<ServerCommandSource> root,
+	private static LiteralArgumentBuilder<CommandSourceStack> addCarryTransformActions(
+			LiteralArgumentBuilder<CommandSourceStack> root,
 			int poseMode,
 			int target
 	) {
 		return root
 				.then(buildCarryTransformAction("set_设置", poseMode, target, CarryTransformPackets.ACTION_SET))
 				.then(buildCarryTransformAction("add_追加", poseMode, target, CarryTransformPackets.ACTION_ADD))
-				.then(CommandManager.literal("reset_重置")
+				.then(Commands.literal("reset_重置")
 						.executes(ctx -> resetCarryTransform(ctx, poseMode, target)))
 				.executes(ctx -> showCarryTransform(ctx, poseMode, target));
 	}
 
-	private static LiteralArgumentBuilder<ServerCommandSource> buildCarryTransformAction(String name, int poseMode, int target, int action) {
-		return CommandManager.literal(name)
-				.then(CommandManager.argument("x", FloatArgumentType.floatArg())
-						.then(CommandManager.argument("y", FloatArgumentType.floatArg())
-								.then(CommandManager.argument("z", FloatArgumentType.floatArg())
-										.then(CommandManager.argument("pitch", FloatArgumentType.floatArg())
-												.then(CommandManager.argument("yaw", FloatArgumentType.floatArg())
-														.then(CommandManager.argument("roll", FloatArgumentType.floatArg())
+	private static LiteralArgumentBuilder<CommandSourceStack> buildCarryTransformAction(String name, int poseMode, int target, int action) {
+		return Commands.literal(name)
+				.then(Commands.argument("x", FloatArgumentType.floatArg())
+						.then(Commands.argument("y", FloatArgumentType.floatArg())
+								.then(Commands.argument("z", FloatArgumentType.floatArg())
+										.then(Commands.argument("pitch", FloatArgumentType.floatArg())
+												.then(Commands.argument("yaw", FloatArgumentType.floatArg())
+														.then(Commands.argument("roll", FloatArgumentType.floatArg())
 																.executes(ctx -> applyCarryTransformCommand(
 																		ctx,
 																		poseMode,
@@ -276,17 +273,17 @@ public class CarryEvents {
 																))))))));
 	}
 
-	private static void updateCarryTransform(ServerPlayerEntity player, CarryTransformPackets.UpdateC2S packet) {
+	private static void updateCarryTransform(ServerPlayer player, CarryTransformPackets.UpdateC2S packet) {
 		if (player == null || (packet.target() != CarryTransformPackets.TARGET_POSE && packet.target() != CarryTransformPackets.TARGET_VIEW)) {
 			return;
 		}
 		int poseMode = CarryTransformConfig.sanitizePoseMode(packet.poseMode());
 		CarryTransformConfig config = CarryTransformConfig.applyRequest(packet);
 		CarryTransformConfig.syncToAll(player.getServer());
-		player.sendMessage(Text.literal("Carry " + CarryTransformConfig.poseModeName(poseMode) + " " + carryTransformTargetName(packet.target()) + " transform synced: " + carryTransformFormat(config, poseMode, packet.target())), true);
+		player.displayClientMessage(Component.literal("Carry " + CarryTransformConfig.poseModeName(poseMode) + " " + carryTransformTargetName(packet.target()) + " transform synced: " + carryTransformFormat(config, poseMode, packet.target())), true);
 	}
 
-	private static int applyCarryTransformCommand(CommandContext<ServerCommandSource> ctx, int poseMode, int target, int action, float x, float y, float z, float pitch, float yaw, float roll) {
+	private static int applyCarryTransformCommand(CommandContext<CommandSourceStack> ctx, int poseMode, int target, int action, float x, float y, float z, float pitch, float yaw, float roll) {
 		CarryTransformConfig config;
 		if (target == CarryTransformPackets.TARGET_VIEW) {
 			config = action == CarryTransformPackets.ACTION_ADD
@@ -300,21 +297,21 @@ public class CarryEvents {
 		return finishCarryTransformCommand(ctx, poseMode, target, config);
 	}
 
-	private static int resetCarryTransform(CommandContext<ServerCommandSource> ctx, int poseMode, int target) {
+	private static int resetCarryTransform(CommandContext<CommandSourceStack> ctx, int poseMode, int target) {
 		CarryTransformConfig config = target == CarryTransformPackets.TARGET_VIEW
 				? CarryTransformConfig.resetViewTransform(poseMode)
 				: CarryTransformConfig.resetPoseTransform(poseMode);
 		return finishCarryTransformCommand(ctx, poseMode, target, config);
 	}
 
-	private static int showCarryTransform(CommandContext<ServerCommandSource> ctx, int poseMode, int target) {
-		ctx.getSource().sendMessage(Text.literal("Carry " + CarryTransformConfig.poseModeName(poseMode) + " " + carryTransformTargetName(target) + " transform: " + carryTransformFormat(CarryTransformConfig.getInstance(), poseMode, target)));
+	private static int showCarryTransform(CommandContext<CommandSourceStack> ctx, int poseMode, int target) {
+		ctx.getSource().sendSystemMessage(Component.literal("Carry " + CarryTransformConfig.poseModeName(poseMode) + " " + carryTransformTargetName(target) + " transform: " + carryTransformFormat(CarryTransformConfig.getInstance(), poseMode, target)));
 		return 1;
 	}
 
-	private static int finishCarryTransformCommand(CommandContext<ServerCommandSource> ctx, int poseMode, int target, CarryTransformConfig config) {
+	private static int finishCarryTransformCommand(CommandContext<CommandSourceStack> ctx, int poseMode, int target, CarryTransformConfig config) {
 		CarryTransformConfig.syncToAll(ctx.getSource().getServer());
-		ctx.getSource().sendMessage(Text.literal("Carry " + CarryTransformConfig.poseModeName(poseMode) + " " + carryTransformTargetName(target) + " transform synced: " + carryTransformFormat(config, poseMode, target)));
+		ctx.getSource().sendSystemMessage(Component.literal("Carry " + CarryTransformConfig.poseModeName(poseMode) + " " + carryTransformTargetName(target) + " transform synced: " + carryTransformFormat(config, poseMode, target)));
 		return 1;
 	}
 
@@ -326,41 +323,41 @@ public class CarryEvents {
 		return target == CarryTransformPackets.TARGET_VIEW ? config.formatView(poseMode) : config.formatPose(poseMode);
 	}
 
-	private static int setCarryPoseMode(com.mojang.brigadier.context.CommandContext<net.minecraft.server.command.ServerCommandSource> ctx, CarryManager.CarryPoseMode mode) {
-		if (!(ctx.getSource().getEntity() instanceof ServerPlayerEntity player)) {
+	private static int setCarryPoseMode(com.mojang.brigadier.context.CommandContext<net.minecraft.commands.CommandSourceStack> ctx, CarryManager.CarryPoseMode mode) {
+		if (!(ctx.getSource().getEntity() instanceof ServerPlayer player)) {
 			return 0;
 		}
 		CarryManager.setCarryPoseMode(player, mode);
-		ctx.getSource().sendMessage(Text.literal("Carry pose: " + mode.displayName()));
+		ctx.getSource().sendSystemMessage(Component.literal("Carry pose: " + mode.displayName()));
 		return 1;
 	}
 
-	private static int toggleCarryPoseMode(com.mojang.brigadier.context.CommandContext<net.minecraft.server.command.ServerCommandSource> ctx) {
-		if (!(ctx.getSource().getEntity() instanceof ServerPlayerEntity player)) {
+	private static int toggleCarryPoseMode(com.mojang.brigadier.context.CommandContext<net.minecraft.commands.CommandSourceStack> ctx) {
+		if (!(ctx.getSource().getEntity() instanceof ServerPlayer player)) {
 			return 0;
 		}
 		CarryManager.CarryPoseMode mode = CarryManager.toggleCarryPoseMode(player);
-		ctx.getSource().sendMessage(Text.literal("Carry pose: " + mode.displayName()));
+		ctx.getSource().sendSystemMessage(Component.literal("Carry pose: " + mode.displayName()));
 		return 1;
 	}
 
-	private static int showCarryPoseMode(com.mojang.brigadier.context.CommandContext<net.minecraft.server.command.ServerCommandSource> ctx) {
-		if (!(ctx.getSource().getEntity() instanceof ServerPlayerEntity player)) {
+	private static int showCarryPoseMode(com.mojang.brigadier.context.CommandContext<net.minecraft.commands.CommandSourceStack> ctx) {
+		if (!(ctx.getSource().getEntity() instanceof ServerPlayer player)) {
 			return 0;
 		}
 		CarryManager.CarryPoseMode mode = CarryManager.getCarryPoseMode(player);
-		ctx.getSource().sendMessage(Text.literal("Carry pose: " + mode.displayName() + " (/carry-pose_搬运姿势 princess_公主抱|drag_拖拽|toggle_切换)"));
+		ctx.getSource().sendSystemMessage(Component.literal("Carry pose: " + mode.displayName() + " (/carry-pose_搬运姿势 princess_公主抱|drag_拖拽|toggle_切换)"));
 		return 1;
 	}
 
-	private static int setCarryStaminaDrainRate(com.mojang.brigadier.context.CommandContext<net.minecraft.server.command.ServerCommandSource> ctx, int amount) {
+	private static int setCarryStaminaDrainRate(com.mojang.brigadier.context.CommandContext<net.minecraft.commands.CommandSourceStack> ctx, int amount) {
 		CarryManager.CARRY_STAMINA_DRAIN_RATE = amount;
-		ctx.getSource().sendMessage(Text.literal("§a抱人 stamina 消耗已设置为每秒 " + amount + " 分"));
+		ctx.getSource().sendSystemMessage(Component.literal("§a抱人 stamina 消耗已设置为每秒 " + amount + " 分"));
 		return 1;
 	}
 
-	private static int showCarryStaminaDrainRate(com.mojang.brigadier.context.CommandContext<net.minecraft.server.command.ServerCommandSource> ctx) {
-		ctx.getSource().sendMessage(Text.literal("§e当前抱人 stamina 消耗: 每秒 " + CarryManager.CARRY_STAMINA_DRAIN_RATE + " 分"));
+	private static int showCarryStaminaDrainRate(com.mojang.brigadier.context.CommandContext<net.minecraft.commands.CommandSourceStack> ctx) {
+		ctx.getSource().sendSystemMessage(Component.literal("§e当前抱人 stamina 消耗: 每秒 " + CarryManager.CARRY_STAMINA_DRAIN_RATE + " 分"));
 		return 1;
 	}
 }

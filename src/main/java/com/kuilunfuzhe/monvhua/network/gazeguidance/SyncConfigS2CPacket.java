@@ -1,34 +1,34 @@
 package com.kuilunfuzhe.monvhua.network.gazeguidance;
 
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 服务端 -> 客户端：凝视引导配置同步。
  * 服务端将当前玩家的凝视引导配置以 JSON 字符串形式发送给客户端。
  */
-public record SyncConfigS2CPacket(String json) implements CustomPayload {
-    public static final Id<SyncConfigS2CPacket> ID = new Id<>(Identifier.of("monvhua", "sync_config"));
-    public static final PacketCodec<RegistryByteBuf, SyncConfigS2CPacket> CODEC = PacketCodec.of(SyncConfigS2CPacket::write, SyncConfigS2CPacket::new);
+public record SyncConfigS2CPacket(String json) implements CustomPacketPayload {
+    public static final Type<SyncConfigS2CPacket> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "sync_config"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, SyncConfigS2CPacket> CODEC = StreamCodec.ofMember(SyncConfigS2CPacket::write, SyncConfigS2CPacket::new);
 
     /**
      * 从网络缓冲区读取 JSON 字符串构造数据包。
      */
-    private SyncConfigS2CPacket(RegistryByteBuf buf) {
-        this(buf.readString());
+    private SyncConfigS2CPacket(RegistryFriendlyByteBuf buf) {
+        this(buf.readUtf());
     }
 
     /**
      * 将 JSON 字符串写入网络缓冲区。
      */
-    private void write(RegistryByteBuf buf) {
-        buf.writeString(json);
+    private void write(RegistryFriendlyByteBuf buf) {
+        buf.writeUtf(json);
     }
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 

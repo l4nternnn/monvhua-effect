@@ -1,7 +1,7 @@
 package com.kuilunfuzhe.monvhua.features.gravity;
 
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.util.math.ColorHelper;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.util.ARGB;
 
 public final class InvertedBedVertexConsumer implements VertexConsumer {
     private static final int QUAD_VERTICES = 4;
@@ -26,7 +26,7 @@ public final class InvertedBedVertexConsumer implements VertexConsumer {
     }
 
     @Override
-    public VertexConsumer vertex(float x, float y, float z) {
+    public VertexConsumer addVertex(float x, float y, float z) {
         this.x = x;
         this.y = y;
         this.z = z;
@@ -35,32 +35,32 @@ public final class InvertedBedVertexConsumer implements VertexConsumer {
     }
 
     @Override
-    public VertexConsumer color(int red, int green, int blue, int alpha) {
-        this.color = ColorHelper.getArgb(alpha, red, green, blue);
+    public VertexConsumer setColor(int red, int green, int blue, int alpha) {
+        this.color = ARGB.color(alpha, red, green, blue);
         return this;
     }
 
     @Override
-    public VertexConsumer texture(float u, float v) {
+    public VertexConsumer setUv(float u, float v) {
         this.u = u;
         this.v = v;
         return this;
     }
 
     @Override
-    public VertexConsumer overlay(int u, int v) {
+    public VertexConsumer setUv1(int u, int v) {
         this.overlay = pack(u, v);
         return this;
     }
 
     @Override
-    public VertexConsumer light(int u, int v) {
+    public VertexConsumer setUv2(int u, int v) {
         this.light = pack(u, v);
         return this;
     }
 
     @Override
-    public VertexConsumer normal(float x, float y, float z) {
+    public VertexConsumer setNormal(float x, float y, float z) {
         if (buildingVertex) {
             buffer(new BedVertex(this.x, this.y, this.z, color, u, v, overlay, light,
                     x, y, z));
@@ -68,12 +68,12 @@ public final class InvertedBedVertexConsumer implements VertexConsumer {
             return this;
         }
 
-        delegate.normal(x, y, z);
+        delegate.setNormal(x, y, z);
         return this;
     }
 
     @Override
-    public void vertex(float x, float y, float z, int color, float u, float v, int overlay, int light, float normalX, float normalY, float normalZ) {
+    public void addVertex(float x, float y, float z, int color, float u, float v, int overlay, int light, float normalX, float normalY, float normalZ) {
         buffer(new BedVertex(x, y, z, color, u, v, overlay, light, normalX, normalY, normalZ));
     }
 
@@ -87,7 +87,7 @@ public final class InvertedBedVertexConsumer implements VertexConsumer {
     private void flushQuad() {
         for (int source : REVERSED_WINDING) {
             BedVertex vertex = quad[source];
-            delegate.vertex(vertex.x, vertex.y, vertex.z, vertex.color, vertex.u, vertex.v, vertex.overlay, vertex.light,
+            delegate.addVertex(vertex.x, vertex.y, vertex.z, vertex.color, vertex.u, vertex.v, vertex.overlay, vertex.light,
                     vertex.normalX, vertex.normalY, vertex.normalZ);
             quad[source] = null;
         }

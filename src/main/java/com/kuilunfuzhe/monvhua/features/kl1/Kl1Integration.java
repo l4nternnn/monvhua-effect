@@ -8,13 +8,12 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.ResourcePackActivationType;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.entity.ItemEntity;
-import net.minecraft.network.packet.c2s.common.CustomClickActionC2SPacket;
+import net.minecraft.network.protocol.common.ServerboundCustomClickActionPacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Identifier;
-
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.item.ItemEntity;
 import java.util.IdentityHashMap;
 import java.util.Map;
 
@@ -24,7 +23,7 @@ public final class Kl1Integration {
     public static void initialize() {
         var mod = FabricLoader.getInstance().getModContainer("monvhua").orElseThrow();
         ResourceManagerHelper.registerBuiltinResourcePack(
-                Identifier.of("monvhua", "kl1-integration"), mod, ResourcePackActivationType.DEFAULT_ENABLED);
+                ResourceLocation.fromNamespaceAndPath("monvhua", "kl1-integration"), mod, ResourcePackActivationType.DEFAULT_ENABLED);
         ServerLifecycleEvents.SERVER_STARTED.register(Kl1Integration::reload);
         ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resources, success) -> {
             if (success) {
@@ -46,13 +45,13 @@ public final class Kl1Integration {
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             var state = SERVERS.get(server);
             if (state != null) {
-                state.remove(handler.getPlayer().getUuid());
+                state.remove(handler.getPlayer().getUUID());
             }
         });
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, player, alive) -> {
             var state = state(player);
             if (state != null) {
-                state.remove(player.getUuid());
+                state.remove(player.getUUID());
                 state.add(player);
             }
         });
@@ -80,31 +79,31 @@ public final class Kl1Integration {
         }
         var state = new Kl1Players(rules);
         SERVERS.put(server, state);
-        server.getPlayerManager().getPlayerList().forEach(state::add);
-        for (var world : server.getWorlds()) {
-            for (var entity : world.iterateEntities()) {
+        server.getPlayerList().getPlayers().forEach(state::add);
+        for (var world : server.getAllLevels()) {
+            for (var entity : world.getAllEntities()) {
                 if (entity instanceof ItemEntity item) {
                     MagicReplacements.discardDrop(item);
                 }
             }
         }
-        server.getCommandManager().executeWithPrefix(server.getCommandSource().withSilent(),
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
                 "schedule clear manosaba:holding_check");
     }
 
-    private static Kl1Players state(ServerPlayerEntity player) {
+    private static Kl1Players state(ServerPlayer player) {
         var server = player.getServer();
-        return server != null && server.isOnThread() ? SERVERS.get(server) : null;
+        return server != null && server.isSameThread() ? SERVERS.get(server) : null;
     }
 
-    public static void inventoryChanged(ServerPlayerEntity player) {
+    public static void inventoryChanged(ServerPlayer player) {
         var state = state(player);
         if (state != null) {
             state.changed(player);
         }
     }
 
-    public static void tagsChanged(ServerPlayerEntity player) {
+    public static void tagsChanged(ServerPlayer player) {
         var state = state(player);
         if (state != null) {
             state.tagsChanged(player);
@@ -112,13 +111,13 @@ public final class Kl1Integration {
     }
 
     public static void itemStackChanged(ItemEntity item) {
-        if (item.getWorld() instanceof ServerWorld world && world.getServer().isOnThread()
+        if (item.level() instanceof ServerLevel world && world.getServer().isSameThread()
                 && SERVERS.containsKey(world.getServer())) {
             MagicReplacements.discardDrop(item);
         }
     }
 
-    public static boolean openPhone(ServerPlayerEntity player) {
+    public static boolean openPhone(ServerPlayer player) {
         var state = state(player);
         if (state == null) {
             return false;
@@ -127,11 +126,11 @@ public final class Kl1Integration {
         return true;
     }
 
-    public static boolean handles(Identifier id) {
+    public static boolean handles(ResourceLocation id) {
         return Kl1Communications.handles(id);
     }
 
-    public static void handle(ServerPlayerEntity player, CustomClickActionC2SPacket packet, int receivedTick) {
+    public static void handle(ServerPlayer player, ServerboundCustomClickActionPacket packet, int receivedTick) {
         var state = state(player);
         if (state != null) {
             state.dialog(player, packet, receivedTick);

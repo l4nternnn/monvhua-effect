@@ -6,16 +6,16 @@ import com.kuilunfuzhe.monvhua.features.carryentity.CarryAttachmentRenderState;
 import com.kuilunfuzhe.monvhua.features.carryentity.CarryPoseClientState;
 import com.kuilunfuzhe.monvhua.features.carryentity.CarryPoseModelApplier;
 import com.kuilunfuzhe.monvhua.features.hold_hands.HoldHandsSkeletalArmRenderer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.entity.LivingEntityRenderer;
-import net.minecraft.client.render.entity.model.EntityModel;
-import net.minecraft.client.render.entity.model.PlayerEntityModel;
-import net.minecraft.client.render.entity.state.LivingEntityRenderState;
-import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.player.PlayerEntity;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.EntityModel;
+import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.entity.LivingEntityRenderer;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.entity.state.PlayerRenderState;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -43,24 +43,24 @@ public abstract class PlayerEntityRendererCarryPoseMixin {
 	@Unique
 	private static boolean hiddenFirstPersonCarriedHatVisible;
 
-	@Inject(method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V", at = @At("HEAD"))
-	private void monvhua$lockAttachedCarriedEntityRotation(LivingEntityRenderState state, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light, CallbackInfo ci) {
+	@Inject(method = "render(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V", at = @At("HEAD"))
+	private void monvhua$lockAttachedCarriedEntityRotation(LivingEntityRenderState state, PoseStack matrices, MultiBufferSource vertexConsumers, int light, CallbackInfo ci) {
 		if (!CarryAttachmentRenderState.isRenderingAttachedCarriedEntity()) {
 			return;
 		}
 
 		lockedAttachedCarriedRotation = true;
-		lockedAttachedCarriedBodyYaw = state.bodyYaw;
-		lockedAttachedCarriedRelativeHeadYaw = state.relativeHeadYaw;
-		lockedAttachedCarriedPitch = state.pitch;
+		lockedAttachedCarriedBodyYaw = state.bodyRot;
+		lockedAttachedCarriedRelativeHeadYaw = state.yRot;
+		lockedAttachedCarriedPitch = state.xRot;
 
-		state.bodyYaw = 0.0F;
-		state.relativeHeadYaw = 0.0F;
-		state.pitch = 0.0F;
+		state.bodyRot = 0.0F;
+		state.yRot = 0.0F;
+		state.xRot = 0.0F;
 	}
 
-	@Inject(method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V", at = @At("RETURN"))
-	private void monvhua$restoreAttachedCarriedEntityRotation(LivingEntityRenderState state, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light, CallbackInfo ci) {
+	@Inject(method = "render(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V", at = @At("RETURN"))
+	private void monvhua$restoreAttachedCarriedEntityRotation(LivingEntityRenderState state, PoseStack matrices, MultiBufferSource vertexConsumers, int light, CallbackInfo ci) {
 		monvhua$endCarryPoseRenderContext(state);
 		monvhua$restoreFirstPersonCarriedPlayerHead();
 
@@ -68,35 +68,35 @@ public abstract class PlayerEntityRendererCarryPoseMixin {
 			return;
 		}
 
-		state.bodyYaw = lockedAttachedCarriedBodyYaw;
-		state.relativeHeadYaw = lockedAttachedCarriedRelativeHeadYaw;
-		state.pitch = lockedAttachedCarriedPitch;
+		state.bodyRot = lockedAttachedCarriedBodyYaw;
+		state.yRot = lockedAttachedCarriedRelativeHeadYaw;
+		state.xRot = lockedAttachedCarriedPitch;
 		lockedAttachedCarriedRotation = false;
 	}
 
-	@Inject(method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
-			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/util/math/MatrixStack;translate(FFF)V", ordinal = 1, shift = At.Shift.AFTER))
-	private void monvhua$applyCarriedPlayerTransform(LivingEntityRenderState state, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light, CallbackInfo ci) {
+	@Inject(method = "render(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+			at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;translate(FFF)V", ordinal = 1, shift = At.Shift.AFTER))
+	private void monvhua$applyCarriedPlayerTransform(LivingEntityRenderState state, PoseStack matrices, MultiBufferSource vertexConsumers, int light, CallbackInfo ci) {
 		if (!monvhua$shouldUseCarriedTransform(state)) {
 			return;
 		}
 
-		matrices.push();
-		CarryAttachedRenderMath.applyCarriedModelHorizontalTransform(matrices, state.baseScale, monvhua$isDragCarriedTransform(state));
+		matrices.pushPose();
+		CarryAttachedRenderMath.applyCarriedModelHorizontalTransform(matrices, state.scale, monvhua$isDragCarriedTransform(state));
 	}
 
-	@Inject(method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
-			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/util/math/MatrixStack;pop()V"))
-	private void monvhua$restoreCarriedPlayerTransform(LivingEntityRenderState state, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light, CallbackInfo ci) {
+	@Inject(method = "render(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+			at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;popPose()V"))
+	private void monvhua$restoreCarriedPlayerTransform(LivingEntityRenderState state, PoseStack matrices, MultiBufferSource vertexConsumers, int light, CallbackInfo ci) {
 		if (monvhua$shouldUseCarriedTransform(state)) {
-			matrices.pop();
+			matrices.popPose();
 		}
 	}
 
-	@Inject(method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
-			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/entity/model/EntityModel;render(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumer;III)V", shift = At.Shift.BEFORE), require = 1)
-	private void monvhua$reapplyCarryPoseBeforeModelRender(LivingEntityRenderState state, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light, CallbackInfo ci) {
-		if (!(state instanceof PlayerEntityRenderState playerState) || !(getModel() instanceof PlayerEntityModel playerModel)) {
+	@Inject(method = "render(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/model/EntityModel;renderToBuffer(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V", shift = At.Shift.BEFORE), require = 1)
+	private void monvhua$reapplyCarryPoseBeforeModelRender(LivingEntityRenderState state, PoseStack matrices, MultiBufferSource vertexConsumers, int light, CallbackInfo ci) {
+		if (!(state instanceof PlayerRenderState playerState) || !(getModel() instanceof PlayerModel playerModel)) {
 			return;
 		}
 
@@ -107,37 +107,37 @@ public abstract class PlayerEntityRendererCarryPoseMixin {
 		monvhua$hideFirstPersonCarriedPlayerHead(state);
 	}
 
-	@Inject(method = "render(Lnet/minecraft/client/render/entity/state/LivingEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
-			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/entity/model/EntityModel;render(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumer;III)V", shift = At.Shift.AFTER), require = 1)
-	private void monvhua$renderHoldHandsSkeletalArm(LivingEntityRenderState state, MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light, CallbackInfo ci) {
-		if (!(state instanceof PlayerEntityRenderState playerState) || !(getModel() instanceof PlayerEntityModel playerModel)) {
+	@Inject(method = "render(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/model/EntityModel;renderToBuffer(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V", shift = At.Shift.AFTER), require = 1)
+	private void monvhua$renderHoldHandsSkeletalArm(LivingEntityRenderState state, PoseStack matrices, MultiBufferSource vertexConsumers, int light, CallbackInfo ci) {
+		if (!(state instanceof PlayerRenderState playerState) || !(getModel() instanceof PlayerModel playerModel)) {
 			return;
 		}
 		HoldHandsSkeletalArmRenderer.renderHeldArmAndRestore(playerState, playerModel, matrices, vertexConsumers, light);
 	}
 
 	@Unique
-	private void monvhua$syncEmfCarrierUpperBodyAnimationState(PlayerEntityRenderState playerState, PlayerEntityModel playerModel) {
-		PlayerEntity player = monvhua$getRenderedPlayer(playerState.id);
+	private void monvhua$syncEmfCarrierUpperBodyAnimationState(PlayerRenderState playerState, PlayerModel playerModel) {
+		Player player = monvhua$getRenderedPlayer(playerState.id);
 		if (player != null) {
 			EmfCompat.resumeCarrierAnimations(player);
 		}
 	}
 
 	@Unique
-	private static PlayerEntity monvhua$getRenderedPlayer(int entityId) {
-		MinecraftClient client = MinecraftClient.getInstance();
-		if (client.world == null) {
+	private static Player monvhua$getRenderedPlayer(int entityId) {
+		Minecraft client = Minecraft.getInstance();
+		if (client.level == null) {
 			return null;
 		}
 
-		Entity entity = client.world.getEntityById(entityId);
-		return entity instanceof PlayerEntity player ? player : null;
+		Entity entity = client.level.getEntity(entityId);
+		return entity instanceof Player player ? player : null;
 	}
 
 	@Unique
 	private void monvhua$endCarryPoseRenderContext(LivingEntityRenderState state) {
-		if (state instanceof PlayerEntityRenderState playerState && getModel() instanceof PlayerEntityModel playerModel) {
+		if (state instanceof PlayerRenderState playerState && getModel() instanceof PlayerModel playerModel) {
 			HoldHandsSkeletalArmRenderer.restoreVanillaArm(playerModel);
 			CarryPoseModelApplier.endRenderContext(playerModel, playerState);
 		}
@@ -145,7 +145,7 @@ public abstract class PlayerEntityRendererCarryPoseMixin {
 
 	@Unique
 	private void monvhua$hideFirstPersonCarriedPlayerHead(LivingEntityRenderState state) {
-		if (hiddenFirstPersonCarriedHead || !CarryAttachmentRenderState.isRenderingFirstPersonSelfCarriedEntity() || !(state instanceof PlayerEntityRenderState) || !(getModel() instanceof PlayerEntityModel playerModel)) {
+		if (hiddenFirstPersonCarriedHead || !CarryAttachmentRenderState.isRenderingFirstPersonSelfCarriedEntity() || !(state instanceof PlayerRenderState) || !(getModel() instanceof PlayerModel playerModel)) {
 			return;
 		}
 
@@ -158,7 +158,7 @@ public abstract class PlayerEntityRendererCarryPoseMixin {
 
 	@Unique
 	private void monvhua$restoreFirstPersonCarriedPlayerHead() {
-		if (!hiddenFirstPersonCarriedHead || !(getModel() instanceof PlayerEntityModel playerModel)) {
+		if (!hiddenFirstPersonCarriedHead || !(getModel() instanceof PlayerModel playerModel)) {
 			return;
 		}
 
@@ -172,7 +172,7 @@ public abstract class PlayerEntityRendererCarryPoseMixin {
 		if (CarryAttachmentRenderState.isRenderingAttachedCarriedEntity()) {
 			return true;
 		}
-		return state instanceof PlayerEntityRenderState playerState && CarryPoseClientState.isCarried(playerState.id);
+		return state instanceof PlayerRenderState playerState && CarryPoseClientState.isCarried(playerState.id);
 	}
 
 	@Unique
@@ -181,6 +181,6 @@ public abstract class PlayerEntityRendererCarryPoseMixin {
 			int entityId = CarryAttachmentRenderState.getRenderingAttachedCarriedEntityId();
 			return entityId >= 0 && CarryPoseClientState.isDragCarried(entityId);
 		}
-		return state instanceof PlayerEntityRenderState playerState && CarryPoseClientState.isDragCarried(playerState.id);
+		return state instanceof PlayerRenderState playerState && CarryPoseClientState.isDragCarried(playerState.id);
 	}
 }

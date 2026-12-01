@@ -2,12 +2,12 @@ package com.kuilunfuzhe.monvhua.features.gravity;
 
 import com.kuilunfuzhe.monvhua.item.gravity.GravityItems;
 import com.kuilunfuzhe.monvhua.network.SafeClientNetworking;
-import com.kuilunfuzhe.monvhua.network.gravity.GravityPackets;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.text.Text;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
+import com.kuilunfuzhe.monvhua.features.gravity.network.GravityPackets;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import org.lwjgl.glfw.GLFW;
 
 public final class GravityDebugClient {
@@ -34,19 +34,19 @@ public final class GravityDebugClient {
     private GravityDebugClient() {
     }
 
-    public static void tick(MinecraftClient client) {
+    public static void tick(Minecraft client) {
         if (client.player == null || !isHoldingDebugStick(client)) {
             previewVisible = false;
             resetKeyEdges();
             return;
         }
-        if (client.currentScreen != null) {
+        if (client.screen != null) {
             resetKeyEdges();
             return;
         }
 
-        boolean usePressed = client.options.useKey.isPressed();
-        boolean attackPressed = client.options.attackKey.isPressed();
+        boolean usePressed = client.options.keyUse.isDown();
+        boolean attackPressed = client.options.keyAttack.isDown();
         boolean deletePressed = isKeyPressed(client, GLFW.GLFW_KEY_DELETE);
         boolean ctrl = isCtrlDown(client);
         boolean ctrlZPressed = ctrl && isKeyPressed(client, GLFW.GLFW_KEY_Z);
@@ -56,14 +56,14 @@ public final class GravityDebugClient {
 
         if (usePressed && !lastUsePressed) {
             handleRightClick(client);
-            client.options.useKey.setPressed(false);
+            client.options.keyUse.setDown(false);
         }
         if (attackPressed && !lastAttackPressed) {
             if (previewVisible) {
                 previewVisible = false;
-                client.player.sendMessage(Text.literal("\u00a7e[Gravity Debug] Preview cancelled"), true);
+                client.player.displayClientMessage(Component.literal("\u00a7e[Gravity Debug] Preview cancelled"), true);
             }
-            client.options.attackKey.setPressed(false);
+            client.options.keyAttack.setDown(false);
         }
         if (deletePressed && !lastDeletePressed) {
             sendAction(client, 2, currentConfig());
@@ -76,7 +76,7 @@ public final class GravityDebugClient {
         }
         if (ctrlCPressed && !lastCtrlCPressed) {
             clipboard = currentConfig().copy();
-            client.player.sendMessage(Text.literal("\u00a7e[Gravity Debug] Copied current " + mode.displayName + " config"), true);
+            client.player.displayClientMessage(Component.literal("\u00a7e[Gravity Debug] Copied current " + mode.displayName + " config"), true);
         }
         if (ctrlVPressed && !lastCtrlVPressed && clipboard != null) {
             sendAction(client, 0, clipboard);
@@ -91,7 +91,7 @@ public final class GravityDebugClient {
         lastCtrlVPressed = ctrlVPressed;
     }
 
-    public static boolean tryOpenConfig(MinecraftClient client) {
+    public static boolean tryOpenConfig(Minecraft client) {
         if (client.player == null || !isHoldingDebugStick(client)) {
             return false;
         }
@@ -99,8 +99,8 @@ public final class GravityDebugClient {
         return true;
     }
 
-    public static boolean isHoldingDebugStick(MinecraftClient client) {
-        return client.player != null && client.player.getMainHandStack().getItem() == GravityItems.GRAVITY_DEBUG_STICK;
+    public static boolean isHoldingDebugStick(Minecraft client) {
+        return client.player != null && client.player.getMainHandItem().getItem() == GravityItems.GRAVITY_DEBUG_STICK;
     }
 
     public static ToolMode mode() {
@@ -161,7 +161,7 @@ public final class GravityDebugClient {
         return config.spec();
     }
 
-    public static BlockPos previewCenter(MinecraftClient client) {
+    public static BlockPos previewCenter(Minecraft client) {
         if (!previewVisible) {
             return null;
         }
@@ -172,7 +172,7 @@ public final class GravityDebugClient {
         return previewVisible;
     }
 
-    private static void handleRightClick(MinecraftClient client) {
+    private static void handleRightClick(Minecraft client) {
         BlockPos center = targetBlock(client);
         if (center == null) {
             return;
@@ -183,17 +183,17 @@ public final class GravityDebugClient {
         }
         if (mode == ToolMode.SELECTION) {
             if (client.player != null) {
-                client.player.sendMessage(Text.literal("\u00a7e[Gravity Debug] Selection anchored"), true);
+                client.player.displayClientMessage(Component.literal("\u00a7e[Gravity Debug] Selection anchored"), true);
             }
             return;
         }
         sendAction(client, operation() == Operation.MOVE_NEAREST ? 1 : 0, currentConfig());
     }
 
-    private static void sendAction(MinecraftClient client, int action, Config config) {
+    private static void sendAction(Minecraft client, int action, Config config) {
         BlockPos center = previewCenter(client);
         if (center == null && (action == 3 || action == 4)) {
-            center = client.player == null ? null : client.player.getBlockPos();
+            center = client.player == null ? null : client.player.blockPosition();
         }
         if (center == null) {
             return;
@@ -212,23 +212,23 @@ public final class GravityDebugClient {
         ));
     }
 
-    private static BlockPos targetBlock(MinecraftClient client) {
+    private static BlockPos targetBlock(Minecraft client) {
         if (client.player == null) {
             return null;
         }
-        HitResult hit = client.player.raycast(PREVIEW_REACH, 0.0F, false);
+        HitResult hit = client.player.pick(PREVIEW_REACH, 0.0F, false);
         if (hit instanceof BlockHitResult blockHit && hit.getType() == HitResult.Type.BLOCK) {
-            return blockHit.getBlockPos().toImmutable();
+            return blockHit.getBlockPos().immutable();
         }
         return null;
     }
 
-    private static boolean isCtrlDown(MinecraftClient client) {
+    private static boolean isCtrlDown(Minecraft client) {
         return isKeyPressed(client, GLFW.GLFW_KEY_LEFT_CONTROL) || isKeyPressed(client, GLFW.GLFW_KEY_RIGHT_CONTROL);
     }
 
-    private static boolean isKeyPressed(MinecraftClient client, int key) {
-        return GLFW.glfwGetKey(client.getWindow().getHandle(), key) == GLFW.GLFW_PRESS;
+    private static boolean isKeyPressed(Minecraft client, int key) {
+        return GLFW.glfwGetKey(client.getWindow().getWindow(), key) == GLFW.GLFW_PRESS;
     }
 
     private static void resetKeyEdges() {

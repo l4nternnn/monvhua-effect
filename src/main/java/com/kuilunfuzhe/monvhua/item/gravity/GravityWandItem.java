@@ -1,81 +1,81 @@
 package com.kuilunfuzhe.monvhua.item.gravity;
 
 import com.kuilunfuzhe.monvhua.features.gravity.GravityMagic;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemUsageContext;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Hand;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.world.World;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.BlockHitResult;
 
 public class GravityWandItem extends Item {
     private static final String SILENCED_TAG = "Silenced";
 
-    public GravityWandItem(Settings settings) {
+    public GravityWandItem(Properties settings) {
         super(settings);
     }
 
     @Override
-    public ActionResult use(World world, PlayerEntity user, Hand hand) {
-        if (hand != Hand.MAIN_HAND) {
-            return ActionResult.PASS;
+    public InteractionResult use(Level world, Player user, InteractionHand hand) {
+        if (hand != InteractionHand.MAIN_HAND) {
+            return InteractionResult.PASS;
         }
-        if (!world.isClient && user instanceof ServerPlayerEntity player) {
+        if (!world.isClientSide && user instanceof ServerPlayer player) {
             if (isSilenced(player)) {
-                return ActionResult.FAIL;
+                return InteractionResult.FAIL;
             }
-            ActionResult surfaceResult = GravityMagic.useGravityWand(player, null);
-            if (surfaceResult != ActionResult.PASS) {
+            InteractionResult surfaceResult = GravityMagic.useGravityWand(player, null);
+            if (surfaceResult != InteractionResult.PASS) {
                 return surfaceResult;
             }
-            if (player.isSneaking()) {
-                return GravityMagic.applySelfGravityForce(player) ? ActionResult.SUCCESS_SERVER : ActionResult.FAIL;
+            if (player.isShiftKeyDown()) {
+                return GravityMagic.applySelfGravityForce(player) ? InteractionResult.SUCCESS_SERVER : InteractionResult.FAIL;
             }
             if (!GravityMagic.throwHeldBlocks(player)) {
-                player.sendMessage(Text.literal("\u00a7c[重力] 请先按住控制键并用鼠标中键选中方块"), true);
-                return ActionResult.FAIL;
+                player.displayClientMessage(Component.literal("\u00a7c[重力] 请先按住控制键并用鼠标中键选中方块"), true);
+                return InteractionResult.FAIL;
             }
-            return ActionResult.SUCCESS_SERVER;
+            return InteractionResult.SUCCESS_SERVER;
         }
-        return ActionResult.SUCCESS;
+        return InteractionResult.SUCCESS;
     }
 
     @Override
-    public ActionResult useOnBlock(ItemUsageContext context) {
-        World world = context.getWorld();
-        PlayerEntity user = context.getPlayer();
-        if (context.getHand() != Hand.MAIN_HAND) {
-            return ActionResult.PASS;
+    public InteractionResult useOn(UseOnContext context) {
+        Level world = context.getLevel();
+        Player user = context.getPlayer();
+        if (context.getHand() != InteractionHand.MAIN_HAND) {
+            return InteractionResult.PASS;
         }
-        if (!world.isClient && user instanceof ServerPlayerEntity player) {
+        if (!world.isClientSide && user instanceof ServerPlayer player) {
             if (isSilenced(player)) {
-                return ActionResult.FAIL;
+                return InteractionResult.FAIL;
             }
-            BlockHitResult hit = new BlockHitResult(context.getHitPos(), context.getSide(), context.getBlockPos(), context.hitsInsideBlock());
-            ActionResult surfaceResult = GravityMagic.useGravityWand(player, hit);
-            if (surfaceResult != ActionResult.PASS) {
+            BlockHitResult hit = new BlockHitResult(context.getClickLocation(), context.getClickedFace(), context.getClickedPos(), context.isInside());
+            InteractionResult surfaceResult = GravityMagic.useGravityWand(player, hit);
+            if (surfaceResult != InteractionResult.PASS) {
                 return surfaceResult;
             }
-            if (player.isSneaking()) {
-                return GravityMagic.applySelfGravityForce(player) ? ActionResult.SUCCESS_SERVER : ActionResult.FAIL;
+            if (player.isShiftKeyDown()) {
+                return GravityMagic.applySelfGravityForce(player) ? InteractionResult.SUCCESS_SERVER : InteractionResult.FAIL;
             }
             if (!GravityMagic.throwHeldBlocks(player)) {
-                player.sendMessage(Text.literal("\u00a7c[重力] 请先按住控制键并用鼠标中键选中方块"), true);
-                return ActionResult.FAIL;
+                player.displayClientMessage(Component.literal("\u00a7c[重力] 请先按住控制键并用鼠标中键选中方块"), true);
+                return InteractionResult.FAIL;
             }
-            return ActionResult.SUCCESS_SERVER;
+            return InteractionResult.SUCCESS_SERVER;
         }
-        return ActionResult.SUCCESS;
+        return InteractionResult.SUCCESS;
     }
 
-    private boolean isSilenced(ServerPlayerEntity player) {
-        if (!player.getCommandTags().contains(SILENCED_TAG)) {
+    private boolean isSilenced(ServerPlayer player) {
+        if (!player.getTags().contains(SILENCED_TAG)) {
             return false;
         }
-        player.sendMessage(Text.literal("\u00a7c你无法集中精神使用重力魔法"), true);
+        player.displayClientMessage(Component.literal("\u00a7c你无法集中精神使用重力魔法"), true);
         return true;
     }
 }

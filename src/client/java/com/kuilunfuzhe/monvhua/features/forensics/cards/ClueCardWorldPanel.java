@@ -1,14 +1,14 @@
 package com.kuilunfuzhe.monvhua.features.forensics.cards;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.text.Text;
 import java.util.*;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.network.chat.Component;
 
 /** Viewer-local navigation on the existing private 320x180 world anchor. */
 public final class ClueCardWorldPanel {
-    private final List<ButtonWidget> buttons=new ArrayList<>();
+    private final List<Button> buttons=new ArrayList<>();
     private final Runnable back;
     private ClueCardPackets.State seen;
     private String a="",b="",armed="",expanded="",notice="";
@@ -16,7 +16,7 @@ public final class ClueCardWorldPanel {
     private boolean itemInfo;
     private boolean manual,model,loaded;
     public ClueCardWorldPanel(Runnable back){this.back=back;ClueCardClient.request("list","");}
-    private ButtonWidget button(String label,int x,int y,int w,Runnable action){var button=new ClueFolioScreen.SealButton(label,x,y,w,action);buttons.add(button);return button;}
+    private Button button(String label,int x,int y,int w,Runnable action){var button=new ClueFolioScreen.SealButton(label,x,y,w,action);buttons.add(button);return button;}
     private List<ClueCardStore.Summary> cards(int filter){return ClueCardClient.state==null?List.of():ClueCardClient.state.cards().stream().filter(c->filter==0||(filter==1?c.owned():c.published())).toList();}
     private String filterLabel(int filter){return filter==1?"自有":filter==2?"已出示":"全部";}
     private void publish(String id){String key="publish:"+id;if(!key.equals(armed)){armed=key;rebuild();return;}ClueCardClient.request("publish",id);armed="";rebuild();}
@@ -66,37 +66,37 @@ public final class ClueCardWorldPanel {
     }
     private String shortTitle(ClueCardStore.Summary c){return (c.published()?"公 ":"私 ")+c.fields().title();}
     private void detail(String id){if(ClueCardClient.find(id)!=null){expanded=id;armed="";textPage=0;model=false;itemInfo=false;fetch(id);rebuild();}}
-    private List<net.minecraft.text.OrderedText> textLines(){var card=ClueCardClient.find(expanded);if(card==null)return List.of();
+    private List<net.minecraft.util.FormattedCharSequence> textLines(){var card=ClueCardClient.find(expanded);if(card==null)return List.of();
         if(itemInfo)return ClueCardItemPreview.lines(expanded,206);
-        return MinecraftClient.getInstance().textRenderer.wrapLines(Text.literal("事件描述："+ClueCardClient.eventText(card)+"\n\n补充判断："+card.fields().inference()),294);
+        return Minecraft.getInstance().font.split(Component.literal("事件描述："+ClueCardClient.eventText(card)+"\n\n补充判断："+card.fields().inference()),294);
     }
     private int textPages(){return Math.max(1,(textLines().size()+6)/7);}
     private String itemAt(double x,double y){if(!expanded.isEmpty())return model&&ClueCardItemPreview.isItem(expanded)&&x>=10&&x<310&&y>=60&&y<157?expanded:"";if(y<69||y>=105)return "";if(x>=62&&x<148&&ClueCardItemPreview.isItem(a))return a;if(x>=168&&x<254&&ClueCardItemPreview.isItem(b))return b;return "";}
     public String hover(double x,double y){if(!itemAt(x,y).isEmpty())return "查看记录时的物品信息";for(var button:buttons)if(button.active&&button.isMouseOver(x,y))return button.getMessage().getString();return "";}
     public boolean click(double x,double y){String item=itemAt(x,y);if(!item.isEmpty()){detail(item);itemInfo=true;rebuild();return true;}for(var button:List.copyOf(buttons))if(button.active&&button.isMouseOver(x,y)){button.onPress();return true;}return false;}
-    public void render(DrawContext c,int mx,int my,float delta){
+    public void render(GuiGraphics c,int mx,int my,float delta){
         var current=ClueCardClient.state;if(current!=seen){if(current!=null&&seen!=null&&!current.session().equals(seen.session())){loaded=false;manual=false;expanded=armed="";leftPage=rightPage=textPage=0;}
             boolean changed=current!=null&&seen!=null&&!current.history().isEmpty()&&(seen.history().isEmpty()||current.history().getLast().number()>seen.history().getLast().number());seen=current;
             if(current!=null&&!current.notice().isEmpty())notice=current.notice();if(current!=null&&!loaded)latest();else if(changed)showComparison(current.latestA(),current.latestB());rebuild();}
         ClueFolioScreen.paper(c,2,2,316,176);
         if(expanded.isEmpty()){drawCard(c,a,58);drawCard(c,b,164);}else drawExpanded(c);
-        for(var button:buttons){button.render(c,mx,my,delta);if(button.active&&button.isMouseOver(mx,my)){c.fill(button.getX(),button.getY(),button.getX()+button.getWidth(),button.getY()+button.getHeight(),0x206d3326);c.drawBorder(button.getX(),button.getY(),button.getWidth(),button.getHeight(),ClueFolioScreen.RED);}}
+        for(var button:buttons){button.render(c,mx,my,delta);if(button.active&&button.isMouseOver(mx,my)){c.fill(button.getX(),button.getY(),button.getX()+button.getWidth(),button.getY()+button.getHeight(),0x206d3326);c.renderOutline(button.getX(),button.getY(),button.getWidth(),button.getHeight(),ClueFolioScreen.RED);}}
         String label=!armed.isEmpty()?(armed.startsWith("publish:")?"再次点击对应出示按钮，公开并锁定该卡":"再次确认将公开两卡，并锁定未出示版本"):!expanded.isEmpty()?(itemInfo?"记录时的物品状态 · 信息 "+(textPage+1)+" / "+textPages():model?"固定记录预览":"正文 "+(textPage+1)+" / "+textPages()):!notice.isEmpty()?notice:manual?"个人比较 · 选择不会自动公开":"最新公开比较 · 各自独立浏览";
         line(c,label,6,166,308,ClueFolioScreen.RED);
-        if(!hover(mx,my).isEmpty())c.drawBorder(mx-4,my-4,9,9,ClueFolioScreen.RED);
+        if(!hover(mx,my).isEmpty())c.renderOutline(mx-4,my-4,9,9,ClueFolioScreen.RED);
     }
-    private void line(DrawContext c,String value,int x,int y,int width,int color){var font=MinecraftClient.getInstance().textRenderer;c.drawText(font,font.trimToWidth(value,width),x,y,color,false);}
-    private void drawExpanded(DrawContext c){var card=ClueCardClient.find(expanded);if(card==null)return;
+    private void line(GuiGraphics c,String value,int x,int y,int width,int color){var font=Minecraft.getInstance().font;c.drawString(font,font.plainSubstrByWidth(value,width),x,y,color,false);}
+    private void drawExpanded(GuiGraphics c){var card=ClueCardClient.find(expanded);if(card==null)return;
         line(c,card.fields().title(),10,30,300,ClueFolioScreen.INK);
         line(c,"时间："+card.fields().time()+"    地点："+card.fields().place(),10,44,300,ClueFolioScreen.MUTED);
         if(model)ClueCardScreen.drawSnapshot(c,ClueCardClient.DETAILS.get(expanded),10,60,300,97);
-        else {int x=itemInfo?104:12,w=itemInfo?206:294;if(itemInfo)ClueCardScreen.drawSnapshot(c,ClueCardClient.DETAILS.get(expanded),10,64,84,84);if(itemInfo)c.fill(x-2,60,x+w,157,0xff302a22);var lines=textLines();textPage=Math.min(textPage,textPages()-1);ClueFolioScreen.rules(c,x,64,w,Math.min(7,lines.size()-textPage*7),13);for(int i=0;i<7&&textPage*7+i<lines.size();i++)c.drawText(MinecraftClient.getInstance().textRenderer,lines.get(textPage*7+i),x,64+i*13,itemInfo?0xffeee0bd:ClueFolioScreen.INK,false);}
+        else {int x=itemInfo?104:12,w=itemInfo?206:294;if(itemInfo)ClueCardScreen.drawSnapshot(c,ClueCardClient.DETAILS.get(expanded),10,64,84,84);if(itemInfo)c.fill(x-2,60,x+w,157,0xff302a22);var lines=textLines();textPage=Math.min(textPage,textPages()-1);ClueFolioScreen.rules(c,x,64,w,Math.min(7,lines.size()-textPage*7),13);for(int i=0;i<7&&textPage*7+i<lines.size();i++)c.drawString(Minecraft.getInstance().font,lines.get(textPage*7+i),x,64+i*13,itemInfo?0xffeee0bd:ClueFolioScreen.INK,false);}
     }
-    private void drawCard(DrawContext c,String id,int x){var text=MinecraftClient.getInstance().textRenderer;var card=ClueCardClient.find(id);ClueFolioScreen.paper(c,x,27,94,109);
+    private void drawCard(GuiGraphics c,String id,int x){var text=Minecraft.getInstance().font;var card=ClueCardClient.find(id);ClueFolioScreen.paper(c,x,27,94,109);
         if(card==null){line(c,"选择记录",x+4,34,86,ClueFolioScreen.MUTED);return;}
         String[] lines={card.fields().title(),"时间 "+card.fields().time(),"地点 "+card.fields().place()};int y=31;
         ClueFolioScreen.rules(c,x+4,31,86,3,12);for(String line:lines){line(c,line,x+4,y,86,ClueFolioScreen.INK);y+=12;}
         ClueCardScreen.drawSnapshot(c,ClueCardClient.DETAILS.get(id),x+4,69,86,36);
-        var wrapped=text.wrapLines(Text.literal(ClueCardClient.eventText(card)),86);for(int i=0;i<Math.min(2,wrapped.size());i++)c.drawText(text,wrapped.get(i),x+4,109+i*11,ClueFolioScreen.INK,false);
+        var wrapped=text.split(Component.literal(ClueCardClient.eventText(card)),86);for(int i=0;i<Math.min(2,wrapped.size());i++)c.drawString(text,wrapped.get(i),x+4,109+i*11,ClueFolioScreen.INK,false);
     }
 }

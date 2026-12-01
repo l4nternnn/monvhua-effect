@@ -1,16 +1,16 @@
 package com.kuilunfuzhe.monvhua.network.imitate;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.codec.PacketCodecs;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
-public record RequestSilenceTargetsC2SPacket(double radius) implements CustomPayload {
-    public static final Id<RequestSilenceTargetsC2SPacket> ID = new Id<>(Identifier.of("monvhua", "request_silence_targets"));
-    public static final PacketCodec<RegistryByteBuf, RequestSilenceTargetsC2SPacket> CODEC = PacketCodec.tuple(
-            PacketCodecs.DOUBLE, RequestSilenceTargetsC2SPacket::radius,
+public record RequestSilenceTargetsC2SPacket(double radius) implements CustomPacketPayload {
+    public static final Type<RequestSilenceTargetsC2SPacket> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "request_silence_targets"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, RequestSilenceTargetsC2SPacket> CODEC = StreamCodec.composite(
+            ByteBufCodecs.DOUBLE, RequestSilenceTargetsC2SPacket::radius,
             RequestSilenceTargetsC2SPacket::new
     );
 
@@ -24,7 +24,7 @@ public record RequestSilenceTargetsC2SPacket(double radius) implements CustomPay
     }
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 }

@@ -9,17 +9,16 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.ItemStack;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Style;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.math.BlockPos;
-
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import java.util.HashSet;
 import java.util.HashMap;
 import java.util.List;
@@ -98,13 +97,13 @@ public final class AreaTipFeature {
 
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             syncTo(handler.getPlayer());
-            UUID playerId = handler.getPlayer().getUuid();
+            UUID playerId = handler.getPlayer().getUUID();
             PLAYER_SCANS.remove(playerId);
             SCAN_SCHEDULE.schedule(playerId, scanTick + 1 + joinPhase);
             joinPhase = (joinPhase + 1) % AreaTipPlayerScan.MIN_INTERVAL;
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
-            UUID playerId = handler.getPlayer().getUuid();
+            UUID playerId = handler.getPlayer().getUUID();
             PLAYER_SCANS.remove(playerId);
             SCAN_SCHEDULE.cancel(playerId);
         });
@@ -118,13 +117,13 @@ public final class AreaTipFeature {
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             tickSelectionMergeJobs(server);
             tickScheduledAreaTips(server);
-            for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                 tickResourceDownload(player);
             }
         });
     }
 
-    public static void syncTo(ServerPlayerEntity player) {
+    public static void syncTo(ServerPlayer player) {
         if (player == null) {
             return;
         }
@@ -133,7 +132,7 @@ public final class AreaTipFeature {
         syncAreasTo(player);
     }
 
-    private static void updateConfig(ServerPlayerEntity player, String json) {
+    private static void updateConfig(ServerPlayer player, String json) {
         if (player == null || !canUseAreaTip(player)) {
             return;
         }
@@ -141,16 +140,16 @@ public final class AreaTipFeature {
         Set<UUID> validGroupIds = groupIds(config);
         AreaTipConfig.setInstance(config);
         PLAYER_SCANS.values().forEach(scan -> scan.retainGroups(validGroupIds));
-        for (ServerWorld world : player.getServer().getWorlds()) {
+        for (ServerLevel world : player.getServer().getAllLevels()) {
             if (AreaTipAreaStore.get(world).removeGroupsNotIn(validGroupIds) > 0) {
                 broadcastFullSync(world);
             }
         }
-        for (ServerPlayerEntity target : player.getServer().getPlayerManager().getPlayerList()) {
+        for (ServerPlayer target : player.getServer().getPlayerList().getPlayers()) {
             ServerPlayNetworking.send(target, new AreaTipPackets.ConfigS2C(config.toJson()));
             queueConfigResources(target, config);
         }
-        player.sendMessage(Text.literal("\u00a7aArea tip config updated"), true);
+        player.displayClientMessage(Component.literal("\u00a7aArea tip config updated"), true);
     }
 
     private static Set<UUID> groupIds(AreaTipConfig config) {
@@ -161,8 +160,8 @@ public final class AreaTipFeature {
         return ids;
     }
 
-    private static void placeArea(ServerPlayerEntity player, AreaTipPackets.PlaceAreaC2S packet) {
-        if (player == null || !(player.getWorld() instanceof ServerWorld world) || !isHoldingAreaTipStick(player)) {
+    private static void placeArea(ServerPlayer player, AreaTipPackets.PlaceAreaC2S packet) {
+        if (player == null || !(player.level() instanceof ServerLevel world) || !isHoldingAreaTipStick(player)) {
             return;
         }
         GravityAreaSpec spec = new GravityAreaSpec(
@@ -184,11 +183,11 @@ public final class AreaTipFeature {
                 packet.color()
         ));
         broadcastFullSync(world);
-        player.sendMessage(Text.literal("\u00a7aArea tip placed"), true);
+        player.displayClientMessage(Component.literal("\u00a7aArea tip placed"), true);
     }
 
-    private static void placeBounds(ServerPlayerEntity player, AreaTipPackets.PlaceBoundsC2S packet) {
-        if (player == null || !(player.getWorld() instanceof ServerWorld world) || !canUseAreaTip(player)) {
+    private static void placeBounds(ServerPlayer player, AreaTipPackets.PlaceBoundsC2S packet) {
+        if (player == null || !(player.level() instanceof ServerLevel world) || !canUseAreaTip(player)) {
             return;
         }
         BlockPos min = min(packet.min(), packet.max());
@@ -212,29 +211,29 @@ public final class AreaTipFeature {
                 max
         ));
         broadcastFullSync(world);
-        player.sendMessage(Text.literal("\u00a7aArea tip placed from Axiom selection"), true);
+        player.displayClientMessage(Component.literal("\u00a7aArea tip placed from Axiom selection"), true);
         sendGroupMessage(player, packet.groupId());
     }
 
-    private static void placeSelection(ServerPlayerEntity player, AreaTipPackets.PlaceSelectionC2S packet) {
-        if (player == null || !(player.getWorld() instanceof ServerWorld world) || !canUseAreaTip(player) || packet.blocks().isEmpty()) {
+    private static void placeSelection(ServerPlayer player, AreaTipPackets.PlaceSelectionC2S packet) {
+        if (player == null || !(player.level() instanceof ServerLevel world) || !canUseAreaTip(player) || packet.blocks().isEmpty()) {
             return;
         }
         AreaTipAreaStore.StoredArea area = addSelectionArea(world, packet.groupId(), packet.color(), packet.blocks());
         broadcastFullSync(world);
-        player.sendMessage(Text.literal("\u00a7aArea tip filled " + area.blocks().size() + " selected block(s)"), true);
+        player.displayClientMessage(Component.literal("\u00a7aArea tip filled " + area.blocks().size() + " selected block(s)"), true);
         sendGroupMessage(player, packet.groupId());
     }
 
-    private static void placeSelectionChunk(ServerPlayerEntity player, AreaTipPackets.PlaceSelectionChunkC2S packet) {
-        if (player == null || !(player.getWorld() instanceof ServerWorld world) || !canUseAreaTip(player)
+    private static void placeSelectionChunk(ServerPlayer player, AreaTipPackets.PlaceSelectionChunkC2S packet) {
+        if (player == null || !(player.level() instanceof ServerLevel world) || !canUseAreaTip(player)
                 || packet.blocks().isEmpty() || packet.totalChunks() <= 0 || packet.totalChunks() > MAX_SELECTION_BATCH_CHUNKS
                 || packet.chunkIndex() < 0 || packet.chunkIndex() >= packet.totalChunks()) {
             return;
         }
         SelectionPlacementState state = SELECTION_PLACEMENTS.computeIfAbsent(packet.batchId(), ignored ->
                 new SelectionPlacementState(
-                        player.getUuid(),
+                        player.getUUID(),
                         world,
                         packet.groupId(),
                         packet.min(),
@@ -252,7 +251,7 @@ public final class AreaTipFeature {
         }
         SELECTION_PLACEMENTS.remove(packet.batchId());
         SELECTION_MERGE_JOBS.add(new SelectionMergeJob(
-                player.getUuid(),
+                player.getUUID(),
                 world,
                 packet.groupId(),
                 packet.color(),
@@ -261,37 +260,37 @@ public final class AreaTipFeature {
                 packet.max(),
                 packet.totalBlocks()
         ));
-        player.sendMessage(Text.literal("\u00a7eQueued " + packet.totalBlocks()
+        player.displayClientMessage(Component.literal("\u00a7eQueued " + packet.totalBlocks()
                 + " Axiom selected block(s) for async text area merge"), true);
     }
 
-    private static void deleteBounds(ServerPlayerEntity player, AreaTipPackets.DeleteBoundsC2S packet) {
-        if (player == null || !(player.getWorld() instanceof ServerWorld world) || !canUseAreaTip(player)) {
+    private static void deleteBounds(ServerPlayer player, AreaTipPackets.DeleteBoundsC2S packet) {
+        if (player == null || !(player.level() instanceof ServerLevel world) || !canUseAreaTip(player)) {
             return;
         }
         int removed = AreaTipAreaStore.get(world).removeIntersecting(packet.groupId(), packet.min(), packet.max());
         if (removed > 0) {
             broadcastFullSync(world);
-            player.sendMessage(Text.literal("\u00a7eDeleted " + removed + " area tip range(s)"), true);
+            player.displayClientMessage(Component.literal("\u00a7eDeleted " + removed + " area tip range(s)"), true);
         } else {
-            player.sendMessage(Text.literal("\u00a7cNo area tip ranges intersect the Axiom selection"), true);
+            player.displayClientMessage(Component.literal("\u00a7cNo area tip ranges intersect the Axiom selection"), true);
         }
     }
 
-    private static void deleteSelection(ServerPlayerEntity player, AreaTipPackets.DeleteSelectionC2S packet) {
-        if (player == null || !(player.getWorld() instanceof ServerWorld world) || !canUseAreaTip(player) || packet.blocks().isEmpty()) {
+    private static void deleteSelection(ServerPlayer player, AreaTipPackets.DeleteSelectionC2S packet) {
+        if (player == null || !(player.level() instanceof ServerLevel world) || !canUseAreaTip(player) || packet.blocks().isEmpty()) {
             return;
         }
         int removed = AreaTipAreaStore.get(world).removeIntersectingBlocks(packet.groupId(), packet.blocks());
         if (removed > 0) {
             broadcastFullSync(world);
-            player.sendMessage(Text.literal("\u00a7eDeleted " + removed + " area tip block(s)"), true);
+            player.displayClientMessage(Component.literal("\u00a7eDeleted " + removed + " area tip block(s)"), true);
         } else {
-            player.sendMessage(Text.literal("\u00a7cNo area tip blocks intersect the Axiom selection"), true);
+            player.displayClientMessage(Component.literal("\u00a7cNo area tip blocks intersect the Axiom selection"), true);
         }
     }
 
-    private static AreaTipAreaStore.StoredArea addSelectionArea(ServerWorld world, UUID groupId, int color, List<BlockPos> blocks) {
+    private static AreaTipAreaStore.StoredArea addSelectionArea(ServerLevel world, UUID groupId, int color, List<BlockPos> blocks) {
         BlockPos min = minOf(blocks);
         BlockPos max = maxOf(blocks);
         BlockPos center = new BlockPos(
@@ -326,9 +325,9 @@ public final class AreaTipFeature {
             if (job.process(SELECTION_MERGE_CHUNKS_PER_TICK, SELECTION_MERGE_AREAS_PER_TICK)) {
                 SELECTION_MERGE_JOBS.poll();
                 broadcastFullSync(job.world());
-                ServerPlayerEntity player = server.getPlayerManager().getPlayer(job.playerId());
+                ServerPlayer player = server.getPlayerList().getPlayer(job.playerId());
                 if (player != null) {
-                    player.sendMessage(Text.literal("\u00a7aArea tip filled " + job.addedBlocks()
+                    player.displayClientMessage(Component.literal("\u00a7aArea tip filled " + job.addedBlocks()
                             + " selected block(s) across " + job.addedAreas() + " compressed area(s)"), true);
                     sendGroupMessage(player, job.groupId());
                 }
@@ -337,7 +336,7 @@ public final class AreaTipFeature {
         }
     }
 
-    private static void startResourceUpload(ServerPlayerEntity player, AreaTipPackets.ResourceUploadStartC2S packet) {
+    private static void startResourceUpload(ServerPlayer player, AreaTipPackets.ResourceUploadStartC2S packet) {
         if (player == null || !canUseAreaTip(player) || packet.totalBytes() <= 0 || packet.totalBytes() > MAX_RESOURCE_BYTES || packet.totalChunks() <= 0) {
             return;
         }
@@ -345,22 +344,22 @@ public final class AreaTipFeature {
             Files.createDirectories(resourceDir());
             Path temp = resourceTempPath(player, packet.filename());
             Files.deleteIfExists(temp);
-            RESOURCE_UPLOADS.put(player.getUuid(), new ResourceUploadState(packet.filename(), packet.totalBytes(), packet.totalChunks(), temp, 0, 0));
+            RESOURCE_UPLOADS.put(player.getUUID(), new ResourceUploadState(packet.filename(), packet.totalBytes(), packet.totalChunks(), temp, 0, 0));
         } catch (IOException ignored) {
         }
     }
 
-    private static void receiveResourceChunk(ServerPlayerEntity player, AreaTipPackets.ResourceUploadChunkC2S packet) {
+    private static void receiveResourceChunk(ServerPlayer player, AreaTipPackets.ResourceUploadChunkC2S packet) {
         if (player == null || !canUseAreaTip(player)) {
             return;
         }
-        ResourceUploadState state = RESOURCE_UPLOADS.get(player.getUuid());
+        ResourceUploadState state = RESOURCE_UPLOADS.get(player.getUUID());
         if (state == null || !state.filename().equals(packet.filename()) || packet.chunkIndex() != state.nextChunk()) {
             return;
         }
         byte[] bytes = packet.bytes();
         if (bytes.length == 0 || state.receivedBytes() + bytes.length > state.totalBytes()) {
-            RESOURCE_UPLOADS.remove(player.getUuid());
+            RESOURCE_UPLOADS.remove(player.getUUID());
             deleteQuietly(state.tempPath());
             return;
         }
@@ -376,33 +375,33 @@ public final class AreaTipFeature {
                 Path target = resolveResource(packet.filename());
                 Files.createDirectories(target.getParent());
                 Files.move(state.tempPath(), target, StandardCopyOption.REPLACE_EXISTING);
-                RESOURCE_UPLOADS.remove(player.getUuid());
-                for (ServerPlayerEntity targetPlayer : player.getServer().getPlayerManager().getPlayerList()) {
-                    if (!targetPlayer.getUuid().equals(player.getUuid())) {
+                RESOURCE_UPLOADS.remove(player.getUUID());
+                for (ServerPlayer targetPlayer : player.getServer().getPlayerList().getPlayers()) {
+                    if (!targetPlayer.getUUID().equals(player.getUUID())) {
                         queueResourceSync(targetPlayer, packet.filename());
                     }
                 }
-                player.sendMessage(Text.literal("\u00a7aArea tip background synced: " + packet.filename()), true);
+                player.displayClientMessage(Component.literal("\u00a7aArea tip background synced: " + packet.filename()), true);
             } else {
-                RESOURCE_UPLOADS.put(player.getUuid(), new ResourceUploadState(state.filename(), state.totalBytes(), state.totalChunks(), state.tempPath(), nextChunk, received));
+                RESOURCE_UPLOADS.put(player.getUUID(), new ResourceUploadState(state.filename(), state.totalBytes(), state.totalChunks(), state.tempPath(), nextChunk, received));
             }
         } catch (IOException ignored) {
-            RESOURCE_UPLOADS.remove(player.getUuid());
+            RESOURCE_UPLOADS.remove(player.getUUID());
             deleteQuietly(state.tempPath());
         }
     }
 
-    private static void deleteResource(ServerPlayerEntity player, String filename) {
+    private static void deleteResource(ServerPlayer player, String filename) {
         if (player == null || !canUseAreaTip(player) || filename == null || filename.isBlank()) {
             return;
         }
         deleteQuietly(resolveResource(filename));
-        for (ServerPlayerEntity target : player.getServer().getPlayerManager().getPlayerList()) {
+        for (ServerPlayer target : player.getServer().getPlayerList().getPlayers()) {
             ServerPlayNetworking.send(target, new AreaTipPackets.ResourceDeleteS2C(filename));
         }
     }
 
-    private static void queueConfigResources(ServerPlayerEntity player, AreaTipConfig config) {
+    private static void queueConfigResources(ServerPlayer player, AreaTipConfig config) {
         if (player == null || config == null || config.groups == null) {
             return;
         }
@@ -418,7 +417,7 @@ public final class AreaTipFeature {
         }
     }
 
-    private static void queueResourceSync(ServerPlayerEntity player, String filename) {
+    private static void queueResourceSync(ServerPlayer player, String filename) {
         if (player == null || filename == null || filename.isBlank()) {
             return;
         }
@@ -432,15 +431,15 @@ public final class AreaTipFeature {
                 return;
             }
             int chunks = Math.max(1, (int) Math.ceil(bytes.length / (double) RESOURCE_BYTES_PER_TICK));
-            Queue<ResourceDownloadJob> queue = RESOURCE_DOWNLOADS.computeIfAbsent(player.getUuid(), ignored -> new ArrayDeque<>());
+            Queue<ResourceDownloadJob> queue = RESOURCE_DOWNLOADS.computeIfAbsent(player.getUUID(), ignored -> new ArrayDeque<>());
             queue.removeIf(job -> job.filename().equals(safeResourceName(filename)));
             queue.add(new ResourceDownloadJob(safeResourceName(filename), bytes, chunks, -1));
         } catch (IOException ignored) {
         }
     }
 
-    private static void tickResourceDownload(ServerPlayerEntity player) {
-        Queue<ResourceDownloadJob> queue = RESOURCE_DOWNLOADS.get(player.getUuid());
+    private static void tickResourceDownload(ServerPlayer player) {
+        Queue<ResourceDownloadJob> queue = RESOURCE_DOWNLOADS.get(player.getUUID());
         if (queue == null || queue.isEmpty()) {
             return;
         }
@@ -467,19 +466,19 @@ public final class AreaTipFeature {
         }
     }
 
-    private static void broadcastArea(ServerWorld world, AreaTipAreaStore.StoredArea area) {
+    private static void broadcastArea(ServerLevel world, AreaTipAreaStore.StoredArea area) {
         AreaTipPackets.AreaUpdateS2C update = new AreaTipPackets.AreaUpdateS2C(AreaTipPackets.AreaData.fromStored(area));
-        for (ServerPlayerEntity target : world.getPlayers()) {
+        for (ServerPlayer target : world.players()) {
             ServerPlayNetworking.send(target, update);
         }
     }
 
-    private static void broadcastFullSync(ServerWorld world) {
+    private static void broadcastFullSync(ServerLevel world) {
         List<AreaTipPackets.AreaData> areas = AreaTipAreaStore.get(world).toAreas().stream()
                 .map(AreaTipPackets.AreaData::fromStored)
                 .toList();
         AreaTipPackets.FullSyncS2C packet = new AreaTipPackets.FullSyncS2C(areas);
-        for (ServerPlayerEntity target : world.getPlayers()) {
+        for (ServerPlayer target : world.players()) {
             ServerPlayNetworking.send(target, packet);
         }
     }
@@ -524,8 +523,8 @@ public final class AreaTipFeature {
         return new BlockPos(x, y, z);
     }
 
-    private static void syncAreasTo(ServerPlayerEntity player) {
-        if (player == null || !(player.getWorld() instanceof ServerWorld world)) {
+    private static void syncAreasTo(ServerPlayer player) {
+        if (player == null || !(player.level() instanceof ServerLevel world)) {
             return;
         }
         List<AreaTipPackets.AreaData> areas = AreaTipAreaStore.get(world).toAreas().stream()
@@ -537,7 +536,7 @@ public final class AreaTipFeature {
     private static void tickScheduledAreaTips(MinecraftServer server) {
         scanTick++;
         for (UUID playerId : SCAN_SCHEDULE.takeDue(scanTick)) {
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerId);
+            ServerPlayer player = server.getPlayerList().getPlayer(playerId);
             if (player == null) {
                 PLAYER_SCANS.remove(playerId);
                 continue;
@@ -547,45 +546,45 @@ public final class AreaTipFeature {
         }
     }
 
-    private static int tickPlayerAreaTip(ServerPlayerEntity player) {
-        if (!(player.getWorld() instanceof ServerWorld world)) {
+    private static int tickPlayerAreaTip(ServerPlayer player) {
+        if (!(player.level() instanceof ServerLevel world)) {
             return AreaTipPlayerScan.MIN_INTERVAL;
         }
-        AreaTipPlayerScan scan = PLAYER_SCANS.get(player.getUuid());
+        AreaTipPlayerScan scan = PLAYER_SCANS.get(player.getUUID());
         if (scan == null || !scan.belongsTo(player)) {
             scan = new AreaTipPlayerScan(player);
-            PLAYER_SCANS.put(player.getUuid(), scan);
+            PLAYER_SCANS.put(player.getUUID(), scan);
         }
-        AreaTipPlayerScan.Result result = scan.sample(AreaTipAreaStore.get(world), player.getPos(), player.getBoundingBox(), scanTick);
+        AreaTipPlayerScan.Result result = scan.sample(AreaTipAreaStore.get(world), player.position(), player.getBoundingBox(), scanTick);
         if (result.triggeredGroup().isPresent()) {
             sendGroupMessage(player, result.triggeredGroup().get());
         }
         return result.nextInterval();
     }
 
-    private static void sendGroupMessage(ServerPlayerEntity player, UUID groupId) {
+    private static void sendGroupMessage(ServerPlayer player, UUID groupId) {
         String message = AreaTipConfig.getInstance().findGroup(groupId)
                 .map(group -> group.message)
                 .orElse("");
         if (!message.isBlank()) {
-            player.sendMessage(parseLegacyText(message), false);
+            player.displayClientMessage(parseLegacyText(message), false);
         }
     }
 
-    private static Text parseLegacyText(String message) {
-        MutableText result = Text.empty();
+    private static Component parseLegacyText(String message) {
+        MutableComponent result = Component.empty();
         Style style = Style.EMPTY;
         StringBuilder segment = new StringBuilder();
         for (int i = 0; i < message.length(); i++) {
             char c = message.charAt(i);
             if (c == '\u00a7' && i + 1 < message.length()) {
-                Formatting formatting = Formatting.byCode(message.charAt(i + 1));
+                ChatFormatting formatting = ChatFormatting.getByCode(message.charAt(i + 1));
                 if (formatting != null) {
                     appendSegment(result, segment, style);
-                    if (formatting == Formatting.RESET) {
+                    if (formatting == ChatFormatting.RESET) {
                         style = Style.EMPTY;
                     } else {
-                        style = style.withFormatting(formatting);
+                        style = style.applyFormat(formatting);
                     }
                     i++;
                     continue;
@@ -597,20 +596,20 @@ public final class AreaTipFeature {
         return result;
     }
 
-    private static void appendSegment(MutableText result, StringBuilder segment, Style style) {
+    private static void appendSegment(MutableComponent result, StringBuilder segment, Style style) {
         if (segment.isEmpty()) {
             return;
         }
-        result.append(Text.literal(segment.toString()).setStyle(style));
+        result.append(Component.literal(segment.toString()).setStyle(style));
         segment.setLength(0);
     }
 
-    private static boolean canUseAreaTip(ServerPlayerEntity player) {
-        return player.isCreative() || player.hasPermissionLevel(2) || isHoldingAreaTipStick(player);
+    private static boolean canUseAreaTip(ServerPlayer player) {
+        return player.isCreative() || player.hasPermissions(2) || isHoldingAreaTipStick(player);
     }
 
-    private static boolean isHoldingAreaTipStick(PlayerEntity player) {
-        return isAreaTipStick(player.getMainHandStack()) || isAreaTipStick(player.getOffHandStack());
+    private static boolean isHoldingAreaTipStick(Player player) {
+        return isAreaTipStick(player.getMainHandItem()) || isAreaTipStick(player.getOffhandItem());
     }
 
     private static boolean isAreaTipStick(ItemStack stack) {
@@ -627,8 +626,8 @@ public final class AreaTipFeature {
         return path.startsWith(root) ? path : root.resolve("background.png");
     }
 
-    private static Path resourceTempPath(ServerPlayerEntity player, String filename) {
-        return resourceDir().resolve(".upload_" + player.getUuid() + "_" + safeResourceName(filename) + ".tmp").normalize();
+    private static Path resourceTempPath(ServerPlayer player, String filename) {
+        return resourceDir().resolve(".upload_" + player.getUUID() + "_" + safeResourceName(filename) + ".tmp").normalize();
     }
 
     private static String safeResourceName(String filename) {
@@ -676,7 +675,7 @@ public final class AreaTipFeature {
 
     private static final class SelectionPlacementState {
         private final UUID playerId;
-        private final ServerWorld world;
+        private final ServerLevel world;
         private final UUID groupId;
         private final BlockPos min;
         private final BlockPos max;
@@ -685,20 +684,20 @@ public final class AreaTipFeature {
         private final int totalBlocks;
         private final Map<Integer, List<BlockPos>> chunks = new HashMap<>();
 
-        private SelectionPlacementState(UUID playerId, ServerWorld world, UUID groupId, BlockPos min, BlockPos max,
+        private SelectionPlacementState(UUID playerId, ServerLevel world, UUID groupId, BlockPos min, BlockPos max,
                                         int color, int totalChunks, int totalBlocks) {
             this.playerId = playerId;
             this.world = world;
             this.groupId = groupId;
-            this.min = min.toImmutable();
-            this.max = max.toImmutable();
+            this.min = min.immutable();
+            this.max = max.immutable();
             this.color = color;
             this.totalChunks = totalChunks;
             this.totalBlocks = totalBlocks;
         }
 
-        private boolean accepts(ServerPlayerEntity player, ServerWorld world, AreaTipPackets.PlaceSelectionChunkC2S packet) {
-            return player.getUuid().equals(playerId)
+        private boolean accepts(ServerPlayer player, ServerLevel world, AreaTipPackets.PlaceSelectionChunkC2S packet) {
+            return player.getUUID().equals(playerId)
                     && this.world == world
                     && groupId.equals(packet.groupId())
                     && min.equals(packet.min())
@@ -733,7 +732,7 @@ public final class AreaTipFeature {
 
     private static final class SelectionMergeJob {
         private final UUID playerId;
-        private final ServerWorld world;
+        private final ServerLevel world;
         private final UUID groupId;
         private final int color;
         private final Queue<List<BlockPos>> chunks;
@@ -745,15 +744,15 @@ public final class AreaTipFeature {
         private int addedBlocks;
         private int addedAreas;
 
-        private SelectionMergeJob(UUID playerId, ServerWorld world, UUID groupId, int color,
+        private SelectionMergeJob(UUID playerId, ServerLevel world, UUID groupId, int color,
                                   Queue<List<BlockPos>> chunks, BlockPos min, BlockPos max, int totalBlocks) {
             this.playerId = playerId;
             this.world = world;
             this.groupId = groupId;
             this.color = color;
             this.chunks = new ArrayDeque<>(chunks);
-            this.min = min.toImmutable();
-            this.max = max.toImmutable();
+            this.min = min.immutable();
+            this.max = max.immutable();
             this.totalBlocks = totalBlocks;
         }
 
@@ -766,7 +765,7 @@ public final class AreaTipFeature {
                         if (block != null && block.getX() >= min.getX() && block.getX() <= max.getX()
                                 && block.getY() >= min.getY() && block.getY() <= max.getY()
                                 && block.getZ() >= min.getZ() && block.getZ() <= max.getZ()) {
-                            selectedBlocks.add(block.toImmutable());
+                            selectedBlocks.add(block.immutable());
                         }
                     }
                 }
@@ -902,7 +901,7 @@ public final class AreaTipFeature {
             return new SelectionBox(min, max, volume > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) volume);
         }
 
-        private static void addSelectionBox(ServerWorld world, UUID groupId, int color, SelectionBox box) {
+        private static void addSelectionBox(ServerLevel world, UUID groupId, int color, SelectionBox box) {
             BlockPos min = box.min();
             BlockPos max = box.max();
             BlockPos center = new BlockPos(
@@ -929,7 +928,7 @@ public final class AreaTipFeature {
             return playerId;
         }
 
-        private ServerWorld world() {
+        private ServerLevel world() {
             return world;
         }
 

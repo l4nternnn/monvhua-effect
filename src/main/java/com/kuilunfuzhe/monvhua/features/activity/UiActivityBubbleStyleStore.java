@@ -1,14 +1,14 @@
 package com.kuilunfuzhe.monvhua.features.activity;
 
 import com.mojang.serialization.Codec;
-import net.minecraft.datafixer.DataFixTypes;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.world.PersistentState;
-import net.minecraft.world.PersistentStateType;
+import net.minecraft.util.datafix.DataFixTypes;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
 
 /** Persisted server-wide style choice, shared by every activity bubble. */
-public final class UiActivityBubbleStyleStore extends PersistentState {
-    public static final PersistentStateType<UiActivityBubbleStyleStore> TYPE = new PersistentStateType<>(
+public final class UiActivityBubbleStyleStore extends SavedData {
+    public static final SavedDataType<UiActivityBubbleStyleStore> TYPE = new SavedDataType<>(
             "monvhua_bubble_style",
             UiActivityBubbleStyleStore::new,
             Codec.INT.xmap(UiActivityBubbleStyleStore::new, store -> store.style.ordinal()),
@@ -30,7 +30,7 @@ public final class UiActivityBubbleStyleStore extends PersistentState {
     }
 
     public static UiActivityBubbleStyleStore get(MinecraftServer server) {
-        return server.getOverworld().getPersistentStateManager().getOrCreate(TYPE);
+        return server.overworld().getDataStorage().computeIfAbsent(TYPE);
     }
 
     public UiActivityBubbleStyle style() {
@@ -41,7 +41,7 @@ public final class UiActivityBubbleStyleStore extends PersistentState {
         UiActivityBubbleStyle resolved = style == null ? UiActivityBubbleStyle.DEFAULT : style;
         if (this.style != resolved) {
             this.style = resolved;
-            markDirty();
+            setDirty();
         }
     }
 }

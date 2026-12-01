@@ -1,11 +1,7 @@
 package com.kuilunfuzhe.monvhua.util;
 
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.texture.AbstractTexture;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.util.Identifier;
+import com.mojang.blaze3d.platform.NativeImage;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,6 +9,10 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.ResourceLocation;
 
 /**
  * 皮肤纹理像素采样工具。
@@ -22,9 +22,9 @@ import java.util.Map;
 public class SkinColorSampler {
     private static final Logger LOGGER = LoggerFactory.getLogger("monvhua-skin-color");
     /** 采样结果缓存：纹理ID → 外层各区域平均颜色 */
-    private static final Map<Identifier, OuterLayerColors> colorCache = new HashMap<>();
+    private static final Map<ResourceLocation, OuterLayerColors> colorCache = new HashMap<>();
     /** 原版白色占位纹理，对此纹理跳过采样 */
-    private static final Identifier VANILLA_WHITE = Identifier.ofVanilla("textures/block/torso.png");
+    private static final ResourceLocation VANILLA_WHITE = ResourceLocation.withDefaultNamespace("textures/block/torso.png");
 
     /**
      * 皮肤外层各区域平均颜色记录。
@@ -43,7 +43,7 @@ public class SkinColorSampler {
      * @return 各区域平均颜色，若纹理无效或为占位纹理则返回null
      */
     @Nullable
-    public static OuterLayerColors getOrSample(Identifier skinTexture) {
+    public static OuterLayerColors getOrSample(ResourceLocation skinTexture) {
         if (skinTexture == null || skinTexture.equals(VANILLA_WHITE)) {
             return null;
         }
@@ -72,14 +72,14 @@ public class SkinColorSampler {
      *   右裤 (rightPants) : (0,32)  到 (16,48)
      */
     @Nullable
-    private static OuterLayerColors sampleColors(Identifier textureId) {
+    private static OuterLayerColors sampleColors(ResourceLocation textureId) {
         NativeImage ownedImage = null;
         NativeImage image = null;
 
         try {
-            AbstractTexture tex = MinecraftClient.getInstance().getTextureManager().getTexture(textureId);
-            if (tex instanceof NativeImageBackedTexture nib) {
-                image = nib.getImage();
+            AbstractTexture tex = Minecraft.getInstance().getTextureManager().getTexture(textureId);
+            if (tex instanceof DynamicTexture nib) {
+                image = nib.getPixels();
             }
         } catch (Exception e) {
             // Not in TextureManager, will try resource system
@@ -87,9 +87,9 @@ public class SkinColorSampler {
 
         if (image == null) {
             try {
-                var resourceOpt = MinecraftClient.getInstance().getResourceManager().getResource(textureId);
+                var resourceOpt = Minecraft.getInstance().getResourceManager().getResource(textureId);
                 if (resourceOpt.isPresent()) {
-                    ownedImage = NativeImage.read(resourceOpt.get().getInputStream());
+                    ownedImage = NativeImage.read(resourceOpt.get().open());
                     image = ownedImage;
                 }
             } catch (IOException e) {
@@ -136,7 +136,7 @@ public class SkinColorSampler {
 
         for (int y = y1; y < y2; y++) {
             for (int x = x1; x < x2; x++) {
-                int argb = image.getColorArgb(x, y);
+                int argb = image.getPixel(x, y);
                 int a = (argb >> 24) & 0xFF;
                 if (a < 128) continue;
                 r += (argb >> 16) & 0xFF;

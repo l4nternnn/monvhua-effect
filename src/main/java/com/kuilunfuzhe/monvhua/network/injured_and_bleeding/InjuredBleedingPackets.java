@@ -2,11 +2,11 @@ package com.kuilunfuzhe.monvhua.network.injured_and_bleeding;
 
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.phys.Vec3;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -28,7 +28,7 @@ public final class InjuredBleedingPackets {
 
     public record BloodDropData(float angleRadians, float radius,
                                 float rotationDegrees, int delayTicks, int flightTicks, int shapeSeed) {
-        private BloodDropData(RegistryByteBuf buf) {
+        private BloodDropData(RegistryFriendlyByteBuf buf) {
             this(
                     buf.readFloat(),
                     buf.readFloat(),
@@ -39,7 +39,7 @@ public final class InjuredBleedingPackets {
             );
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeFloat(angleRadians);
             buf.writeFloat(radius);
             buf.writeFloat(rotationDegrees);
@@ -52,16 +52,16 @@ public final class InjuredBleedingPackets {
     public record BloodEffectS2C(int entityId, double originX, double originY, double originZ,
                                  double emitterOffsetX, double emitterOffsetY, double emitterOffsetZ,
                                  int scale, int fadeTicks, double butterflyChancePercent, double butterflyLifetimeSeconds,
-                                 List<BloodDropData> drops) implements CustomPayload {
-        public static final Id<BloodEffectS2C> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "injured_bleeding_effect"));
-        public static final PacketCodec<RegistryByteBuf, BloodEffectS2C> CODEC = PacketCodec.of(BloodEffectS2C::write, BloodEffectS2C::new);
+                                 List<BloodDropData> drops) implements CustomPacketPayload {
+        public static final Type<BloodEffectS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "injured_bleeding_effect"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, BloodEffectS2C> CODEC = StreamCodec.ofMember(BloodEffectS2C::write, BloodEffectS2C::new);
         private static boolean registered = false;
 
         public BloodEffectS2C {
             drops = List.copyOf(drops.size() > MAX_DROPS ? drops.subList(0, MAX_DROPS) : drops);
         }
 
-        private BloodEffectS2C(RegistryByteBuf buf) {
+        private BloodEffectS2C(RegistryFriendlyByteBuf buf) {
             this(
                     buf.readVarInt(),
                     buf.readDouble(),
@@ -78,7 +78,7 @@ public final class InjuredBleedingPackets {
             );
         }
 
-        private void write(RegistryByteBuf buf) {
+        private void write(RegistryFriendlyByteBuf buf) {
             buf.writeVarInt(entityId);
             buf.writeDouble(originX);
             buf.writeDouble(originY);
@@ -96,7 +96,7 @@ public final class InjuredBleedingPackets {
             }
         }
 
-        private static List<BloodDropData> readDrops(RegistryByteBuf buf) {
+        private static List<BloodDropData> readDrops(RegistryFriendlyByteBuf buf) {
             int count = Math.min(Math.max(0, buf.readVarInt()), MAX_DROPS);
             List<BloodDropData> drops = new ArrayList<>(count);
             for (int i = 0; i < count; i++) {
@@ -105,38 +105,12 @@ public final class InjuredBleedingPackets {
             return drops;
         }
 
-        public Vec3d origin() {
-            return new Vec3d(originX, originY, originZ);
+        public Vec3 origin() {
+            return new Vec3(originX, originY, originZ);
         }
 
-        public Vec3d emitterOffset() {
-            return new Vec3d(emitterOffsetX, emitterOffsetY, emitterOffsetZ);
-        }
-
-        public static void register() {
-            if (!registered) {
-                PayloadTypeRegistry.playS2C().register(ID, CODEC);
-                registered = true;
-            }
-        }
-
-        @Override
-        public Id<? extends CustomPayload> getId() {
-            return ID;
-        }
-    }
-
-    public record ConfigS2C(String json) implements CustomPayload {
-        public static final Id<ConfigS2C> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "injured_bleeding_config"));
-        public static final PacketCodec<RegistryByteBuf, ConfigS2C> CODEC = PacketCodec.of(ConfigS2C::write, ConfigS2C::new);
-        private static boolean registered = false;
-
-        private ConfigS2C(RegistryByteBuf buf) {
-            this(buf.readString());
-        }
-
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(json);
+        public Vec3 emitterOffset() {
+            return new Vec3(emitterOffsetX, emitterOffsetY, emitterOffsetZ);
         }
 
         public static void register() {
@@ -147,14 +121,40 @@ public final class InjuredBleedingPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record RequestConfigC2S() implements CustomPayload {
-        public static final Id<RequestConfigC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "request_injured_bleeding_config"));
-        public static final PacketCodec<RegistryByteBuf, RequestConfigC2S> CODEC = PacketCodec.unit(new RequestConfigC2S());
+    public record ConfigS2C(String json) implements CustomPacketPayload {
+        public static final Type<ConfigS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "injured_bleeding_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, ConfigS2C> CODEC = StreamCodec.ofMember(ConfigS2C::write, ConfigS2C::new);
+        private static boolean registered = false;
+
+        private ConfigS2C(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf());
+        }
+
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(json);
+        }
+
+        public static void register() {
+            if (!registered) {
+                PayloadTypeRegistry.playS2C().register(ID, CODEC);
+                registered = true;
+            }
+        }
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return ID;
+        }
+    }
+
+    public record RequestConfigC2S() implements CustomPacketPayload {
+        public static final Type<RequestConfigC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "request_injured_bleeding_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, RequestConfigC2S> CODEC = StreamCodec.unit(new RequestConfigC2S());
         private static boolean registered = false;
 
         public static void register() {
@@ -165,22 +165,22 @@ public final class InjuredBleedingPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }
 
-    public record UpdateConfigC2S(String json) implements CustomPayload {
-        public static final Id<UpdateConfigC2S> ID = new Id<>(Identifier.of(MonvhuaMod.MOD_ID, "update_injured_bleeding_config"));
-        public static final PacketCodec<RegistryByteBuf, UpdateConfigC2S> CODEC = PacketCodec.of(UpdateConfigC2S::write, UpdateConfigC2S::new);
+    public record UpdateConfigC2S(String json) implements CustomPacketPayload {
+        public static final Type<UpdateConfigC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(MonvhuaMod.MOD_ID, "update_injured_bleeding_config"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, UpdateConfigC2S> CODEC = StreamCodec.ofMember(UpdateConfigC2S::write, UpdateConfigC2S::new);
         private static boolean registered = false;
 
-        private UpdateConfigC2S(RegistryByteBuf buf) {
-            this(buf.readString());
+        private UpdateConfigC2S(RegistryFriendlyByteBuf buf) {
+            this(buf.readUtf());
         }
 
-        private void write(RegistryByteBuf buf) {
-            buf.writeString(json);
+        private void write(RegistryFriendlyByteBuf buf) {
+            buf.writeUtf(json);
         }
 
         public static void register() {
@@ -191,7 +191,7 @@ public final class InjuredBleedingPackets {
         }
 
         @Override
-        public Id<? extends CustomPayload> getId() {
+        public Type<? extends CustomPacketPayload> type() {
             return ID;
         }
     }

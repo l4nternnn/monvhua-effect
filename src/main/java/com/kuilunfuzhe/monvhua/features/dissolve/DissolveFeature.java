@@ -1,9 +1,8 @@
 package com.kuilunfuzhe.monvhua.features.dissolve;
 
 import com.kuilunfuzhe.monvhua.features.dissolve.server.DissolveServerController;
-import net.minecraft.server.network.ServerPlayerEntity;
-
 import java.util.UUID;
+import net.minecraft.server.level.ServerPlayer;
 
 public final class DissolveFeature {
     private static boolean serverInitialized;
@@ -20,7 +19,7 @@ public final class DissolveFeature {
         DissolveServerController.initialize();
     }
 
-    public static boolean start(ServerPlayerEntity target, DissolveProfile profile) {
+    public static boolean start(ServerPlayer target, DissolveProfile profile) {
         return DissolveServerController.start(target, profile == null ? DissolveProfile.DEFAULT : profile);
     }
 

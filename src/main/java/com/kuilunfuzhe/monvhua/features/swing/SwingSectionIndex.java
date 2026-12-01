@@ -1,21 +1,21 @@
 package com.kuilunfuzhe.monvhua.features.swing;
 
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.AABB;
 
 /** Registers every covered 16-block section, including those far below the entity pivot. */
 final class SwingSectionIndex<T> {
     private final Map<T, Set<Long>> membership = new WeakHashMap<>();
     private final Map<Long, Set<T>> sections = new HashMap<>();
 
-    void update(T value, Box bounds) {
+    void update(T value, AABB bounds) {
         // Weak keys avoid retaining unloaded entities. Also discard vacated sections.
         sections.values().removeIf(Set::isEmpty);
         Set<Long> keys = keys(bounds);
@@ -36,7 +36,7 @@ final class SwingSectionIndex<T> {
         }
     }
 
-    Set<T> query(Box bounds) {
+    Set<T> query(AABB bounds) {
         Set<T> found = new HashSet<>();
         for (long key : keys(bounds)) {
             Set<T> bucket = sections.get(key);
@@ -48,11 +48,11 @@ final class SwingSectionIndex<T> {
         return found;
     }
 
-    private static Set<Long> keys(Box box) {
+    private static Set<Long> keys(AABB box) {
         Set<Long> keys = new HashSet<>();
-        for (int x = MathHelper.floor(box.minX) >> 4; x <= MathHelper.floor(box.maxX) >> 4; x++)
-            for (int y = MathHelper.floor(box.minY) >> 4; y <= MathHelper.floor(box.maxY) >> 4; y++)
-                for (int z = MathHelper.floor(box.minZ) >> 4; z <= MathHelper.floor(box.maxZ) >> 4; z++)
+        for (int x = Mth.floor(box.minX) >> 4; x <= Mth.floor(box.maxX) >> 4; x++)
+            for (int y = Mth.floor(box.minY) >> 4; y <= Mth.floor(box.maxY) >> 4; y++)
+                for (int z = Mth.floor(box.minZ) >> 4; z <= Mth.floor(box.maxZ) >> 4; z++)
                     keys.add(BlockPos.asLong(x, y, z));
         return keys;
     }
