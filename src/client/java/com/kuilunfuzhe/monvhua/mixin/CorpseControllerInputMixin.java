@@ -13,5 +13,5 @@ public abstract class CorpseControllerInputMixin {
     @Inject(method="startAttack",at=@At("HEAD"),cancellable=true)
     private void monvhua$corpseAttack(CallbackInfoReturnable<Boolean> cir){if(com.kuilunfuzhe.monvhua.features.physics_preview.CorpseGrabClient.holding()||CorpseControllerClient.attack())cir.setReturnValue(false);}
     @Inject(method="startUseItem",at=@At("HEAD"),cancellable=true)
-    private void monvhua$corpseUse(CallbackInfo ci){if(com.kuilunfuzhe.monvhua.features.physics_preview.RemoteCorpsePhysics.rescueDowned()||com.kuilunfuzhe.monvhua.features.physics_preview.CorpseGrabClient.holding()||CorpseControllerClient.use()){rightClickDelay=4;ci.cancel();}}
+    private void monvhua$corpseUse(CallbackInfo ci){if(com.kuilunfuzhe.monvhua.features.physics_preview.RemoteCorpsePhysics.rescueDowned()||com.kuilunfuzhe.monvhua.features.physics_preview.CorpseGrabClient.holding()||com.kuilunfuzhe.monvhua.features.binding.PlayerBindingClient.tryBindCorpse()||CorpseControllerClient.use()){rightClickDelay=4;ci.cancel();}}
 }

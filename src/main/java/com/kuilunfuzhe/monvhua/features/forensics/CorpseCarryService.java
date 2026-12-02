@@ -91,6 +91,7 @@ public final class CorpseCarryService {
         }
         if (!(target instanceof ItemDisplay display) || !Forensics.hasBinding(display.getItemStack())) return "这不是可搬运的遗体";
         if (!(display.level() instanceof ServerLevel world) || !Forensics.valid(world, display.getItemStack(), display.getUUID().toString())) return "遗体载体已失效";
+        if (com.kuilunfuzhe.monvhua.features.binding.PlayerBindingFeature.isCorpseBound(display.getUUID())) return "请先解开尸体拴绳";
         UUID linked = BodyPartManager.DISPLAY_TO_INTERACTION.get(display.getUUID());
         if (linked == null || !(world.getEntity(linked) instanceof Interaction)) return "遗体交互载体尚未加载，请稍后重试";
         if(com.kuilunfuzhe.monvhua.features.forensics.physics.CorpsePhysicsCoordinator.pending(display))return "姿态正在生成，请稍候再搬运";

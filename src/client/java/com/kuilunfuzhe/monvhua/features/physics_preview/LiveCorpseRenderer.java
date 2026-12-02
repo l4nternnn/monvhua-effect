@@ -158,6 +158,7 @@ public final class LiveCorpseRenderer {
                     if(box!=null&&predictionClear(client,v.origin(),box,shift))offset=shift;
                 }
             }
+            com.kuilunfuzhe.monvhua.features.binding.PlayerBindingClient.renderLiveCorpse(context, v.display(), v.origin().add(offset), pose);
             motion.shown(root,offset);
             if(DIAGNOSTICS){
                 var samples=diagnostics.computeIfAbsent(v.display(),id->new ArrayDeque<>());

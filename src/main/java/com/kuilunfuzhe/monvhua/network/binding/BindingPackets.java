@@ -14,6 +14,7 @@ public final class BindingPackets {
     public static void registerC2S() {
         AdjustLengthC2S.register();
         StruggleC2S.register();
+        BindCorpseC2S.register();
     }
 
     public static void registerS2C() {
@@ -64,13 +65,30 @@ public final class BindingPackets {
         }
     }
 
-    public record StateS2C(UUID holderUuid, UUID targetUuid, int holderId, int targetId, double length, boolean active) implements CustomPacketPayload {
-        public static final Type<StateS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "binding_state"));
+    public record BindCorpseC2S(UUID target, boolean offhand) implements CustomPacketPayload {
+        public static final Type<BindCorpseC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "binding_corpse"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, BindCorpseC2S> CODEC = StreamCodec.ofMember(
+                (packet, buf) -> { buf.writeUUID(packet.target()); buf.writeBoolean(packet.offhand()); },
+                buf -> new BindCorpseC2S(buf.readUUID(), buf.readBoolean()));
+        private static boolean registered;
+        private static void register() {
+            if (!registered) {
+                PayloadTypeRegistry.playC2S().register(ID, CODEC);
+                registered = true;
+            }
+        }
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+
+    public record StateS2C(UUID holderUuid, UUID targetUuid, int holderId, int targetId, double length,
+                           boolean active, boolean fence, boolean corpse, ResourceLocation dimension) implements CustomPacketPayload {
+        public static final Type<StateS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "binding_state_v2"));
         public static final StreamCodec<RegistryFriendlyByteBuf, StateS2C> CODEC = StreamCodec.ofMember(StateS2C::write, StateS2C::new);
         private static boolean registered = false;
 
         private StateS2C(RegistryFriendlyByteBuf buf) {
-            this(buf.readUUID(), buf.readUUID(), buf.readInt(), buf.readInt(), buf.readDouble(), buf.readBoolean());
+            this(buf.readUUID(), buf.readUUID(), buf.readInt(), buf.readInt(), buf.readDouble(), buf.readBoolean(),
+                    buf.readBoolean(), buf.readBoolean(), buf.readResourceLocation());
         }
 
         private void write(RegistryFriendlyByteBuf buf) {
@@ -80,6 +98,9 @@ public final class BindingPackets {
             buf.writeInt(targetId);
             buf.writeDouble(length);
             buf.writeBoolean(active);
+            buf.writeBoolean(fence);
+            buf.writeBoolean(corpse);
+            buf.writeResourceLocation(dimension);
         }
 
         @Override

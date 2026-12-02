@@ -48,7 +48,7 @@ public final class CorpseTransportController {
         if(!(entity instanceof ItemDisplay d)||!Forensics.valid(p.level(),d.getItemStack(),d.getUUID().toString()))return "请选择规范遗体或离体肢体";
         var record=CorpsePoseRecord.read(CorpsePoseRecord.data(d.getItemStack())).orElse(null);
         if(record==null||!permits(mode,requested,record.parts().keySet()))return "拾起仅适用于独立头部或四肢；完整遗体请使用抱起或拖拽";
-        if(CorpseCarryService.isCarried(d)||CorpseGrabController.held(d.getUUID())||CorpsePhysicsCoordinator.preparing(d))return "尸体正在生成姿态、分离或被其他玩家操作";
+        if(com.kuilunfuzhe.monvhua.features.binding.PlayerBindingFeature.isCorpseBound(d.getUUID())||CorpseCarryService.isCarried(d)||CorpseGrabController.held(d.getUUID())||CorpsePhysicsCoordinator.preparing(d))return "尸体正在生成姿态、分离或被其他玩家操作";
         var selection=CorpseInspectionContext.find(p,d,requested);
         if(selection==null)return "本次部位选择已失效，请重新打开检查轮盘";
         var eye=selection.eye();

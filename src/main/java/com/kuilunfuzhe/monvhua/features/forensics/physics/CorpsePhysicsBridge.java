@@ -41,7 +41,13 @@ public interface CorpsePhysicsBridge extends AutoCloseable {
         public Transfer {velocities=java.util.Map.copyOf(velocities);if(!velocities.keySet().equals(pose.poses().keySet()))throw new IllegalArgumentException("Incomplete transfer velocities");}
     }
     default Session prepare(Request request,Transfer state){throw new UnsupportedOperationException("Subset transfer core unavailable");}
+    record Rope(float x, float y, float z, float length, boolean fixed) {}
+
     interface Session extends AutoCloseable {
+        default boolean supportsRopeAndImpulse(){return false;}
+        default void rope(Rope rope){throw new UnsupportedOperationException("Rope core unavailable");}
+        default int ropeQuietSteps(){return 0;}
+        default boolean impulse(float x,float y,float z){return false;}
         default CompletableFuture<Void> ready(){return CompletableFuture.completedFuture(null);}
         default CompletableFuture<Transfer> captureForTransfer(){return CompletableFuture.failedFuture(new UnsupportedOperationException("Frame transfer unavailable"));}
         default void releaseTransfer(){}

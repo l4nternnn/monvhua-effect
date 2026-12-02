@@ -147,10 +147,34 @@ public final class CorpsePhysicsCoordinator {
             var mode=literal("mode");
             for(boolean value:new boolean[]{true,false})mode.then(literal(value?"continuous":"one-shot").executes(c->{continuous=value;c.getSource().sendSuccess(()->Component.literal("新请求模式："+(value?"持续模拟":"一次性倒地")+"；已有对象保持原模式"),false);return 1;}));
             root.then(mode);
-            root.then(literal("wake").then(argument("target",EntityArgument.entity()).executes(c->{
-                var entity=EntityArgument.getEntity(c,"target");var id=entity.getUUID();if(entity instanceof Interaction)id=BodyPartManager.INTERACTION_TO_DISPLAY.get(id);
-                boolean ok=id!=null&&CorpseResidentManager.wake(id);c.getSource().sendSuccess(()->Component.literal(ok?"已请求在完整帧边界唤醒；手动冻结时等待解冻":"目标不是有效持续对象"),false);return ok?1:0;
+            root.then(literal("wake").then(argument("target",EntityArgument.entity()).executes(c -> {
+                var display = commandCorpse(c);
+                return commandResult(c.getSource(), display != null && CorpseResidentManager.wake(display),
+                        "已请求唤醒尸体", "尸体当前无法唤醒");
             })));
+            root.then(literal("freeze").then(argument("target",EntityArgument.entity()).executes(c -> {
+                var display = commandCorpse(c);
+                return commandResult(c.getSource(), display != null && CorpseResidentManager.freeze(display),
+                        "已请求在完整物理帧定格，结果见 /mvcorpse physics status", "尸体当前无法定格");
+            })));
+            var target = argument("target",EntityArgument.entity());
+            target.then(literal("random").then(argument("strength",com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(.01, 20))
+                    .executes(c -> {
+                        var random = c.getSource().getLevel().getRandom();
+                        double y = random.nextDouble() * 2 - 1;
+                        double azimuth = random.nextDouble() * Math.PI * 2;
+                        double horizontal = Math.sqrt(1 - y * y);
+                        return commandImpulse(c, new Vec3(horizontal * Math.cos(azimuth), y, horizontal * Math.sin(azimuth)));
+                    })));
+            var strength = argument("strength", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(.01, 20))
+                    .executes(c -> commandImpulse(c, new Vec3(
+                            com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(c, "dx"),
+                            com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(c, "dy"),
+                            com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(c, "dz"))));
+            var coordinate = com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(-1_000_000, 1_000_000);
+            target.then(literal("direction").then(argument("dx", coordinate)
+                    .then(argument("dy", coordinate).then(argument("dz", coordinate).then(strength)))));
+            root.then(literal("force").then(target));
             root.then(auto).then(literal("test").executes(c->{
                 if(!local(c.getSource()))return 0;
                 var display=CorpsePoseCommands.createPhysicsTest(c.getSource());if(display==null)return 0;
@@ -182,6 +206,43 @@ public final class CorpsePhysicsCoordinator {
             dispatcher.register(literal("mvcorpse").then(root));
         });
     }
+    private static ItemDisplay commandCorpse(com.mojang.brigadier.context.CommandContext<CommandSourceStack> context)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        var entity = EntityArgument.getEntity(context, "target");
+        if (entity instanceof Interaction) {
+            var id = BodyPartManager.INTERACTION_TO_DISPLAY.get(entity.getUUID());
+            entity = id == null ? null : context.getSource().getLevel().getEntity(id);
+        }
+        return entity instanceof ItemDisplay display ? display : null;
+    }
+
+    private static int commandImpulse(com.mojang.brigadier.context.CommandContext<CommandSourceStack> context, Vec3 direction)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        var source = context.getSource();
+        if (!local(source)) return 0;
+        if (!Double.isFinite(direction.lengthSqr()) || direction.lengthSqr() < 1e-12) {
+            source.sendFailure(Component.literal("施力方向必须是非零向量"));
+            return 0;
+        }
+        direction = direction.normalize();
+        double strength = com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(context, "strength");
+        if (!Double.isFinite(strength) || strength < .01 || strength > 20) {
+            source.sendFailure(Component.literal("力度必须在 0.01 到 20 之间"));
+            return 0;
+        }
+        var display = commandCorpse(context);
+        String feedback = String.format(java.util.Locale.ROOT, "已提交力度 %.2f，方向 (%.4f, %.4f, %.4f)",
+                strength, direction.x, direction.y, direction.z);
+        return commandResult(source, display != null && CorpseResidentManager.impulse(display, direction.scale(strength)),
+                feedback, "尸体当前无法施力，可能正在冻结、被操作或物理核心不支持");
+    }
+
+    private static int commandResult(CommandSourceStack source, boolean result, String success, String failure) {
+        if (result) source.sendSuccess(() -> Component.literal(success), false);
+        else source.sendFailure(Component.literal(failure));
+        return result ? 1 : 0;
+    }
+
     private static boolean local(CommandSourceStack source) {
         if(source.getServer()!=owner||provider==null) {
             source.sendFailure(Component.literal("服务器物理核心不可用；"+status()));return false;

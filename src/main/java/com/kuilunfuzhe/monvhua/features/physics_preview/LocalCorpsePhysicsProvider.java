@@ -9,6 +9,7 @@ import java.util.concurrent.CompletableFuture;
 
 /** Side-independent physics adapter. Loaded reflectively when the compatible physics core is present. */
 public final class LocalCorpsePhysicsProvider implements CorpsePhysicsBridge {
+    private static final RopeApi ROPE_API = RopeApi.load();
     private volatile long lastNativeNanos;
     private final PhysicsService service=new PhysicsService();
     public LocalCorpsePhysicsProvider(){
@@ -65,7 +66,14 @@ public final class LocalCorpsePhysicsProvider implements CorpsePhysicsBridge {
         var requestInput=input(request,definition,terrain(request.terrain()));
         if(seed!=null)requestInput=RagdollRequest.explicit(definition,terrain(request.terrain()),new RagdollDefinition.V3(0,0,0),RagdollInitialMotion.directed(0,0,0,1,new RagdollDefinition.V3(0,0,0),0));
         var session=transfer==null?service.openContinuous(requestInput,seed):service.prepareContinuous(requestInput,nativeState(transfer,definition));
+        // Older optional cores can still simulate corpses without the rope/impulse capability.
         return new Session(){
+            public boolean supportsRopeAndImpulse(){return ROPE_API != null;}
+            public void rope(Rope value){ROPE_API.setRope(session,value);}
+            public int ropeQuietSteps(){return (int)ROPE_API.invoke(ROPE_API.quiet(),session);}
+            public boolean impulse(float x,float y,float z){
+                return (boolean)ROPE_API.invoke(ROPE_API.impulse(),session,new RagdollDefinition.V3(x,y,z));
+            }
             public CompletableFuture<Void> ready(){return session.ready();}
             public void releaseTransfer(){session.releaseTransfer();}
             public CompletableFuture<Transfer> captureForTransfer(){return session.captureForTransfer().thenApply(value->{
@@ -110,6 +118,42 @@ public final class LocalCorpsePhysicsProvider implements CorpsePhysicsBridge {
             public void close(){session.close();}
         };
     }
+    private record RopeApi(java.lang.reflect.Constructor<?> ropeType, java.lang.reflect.Method rope,
+                           java.lang.reflect.Method quiet, java.lang.reflect.Method impulse) {
+        static RopeApi load() {
+            try {
+                var session = com.klfz.simplephysics.backend.ContinuousRagdollSession.class;
+                var type = Class.forName(session.getName() + "$Rope", false, session.getClassLoader());
+                return new RopeApi(type.getConstructor(RagdollDefinition.V3.class, float.class, boolean.class),
+                        session.getMethod("rope", type), session.getMethod("ropeQuietSteps"),
+                        session.getMethod("impulse", RagdollDefinition.V3.class));
+            } catch (ReflectiveOperationException | LinkageError unavailable) {
+                return null;
+            }
+        }
+
+        void setRope(Object session, Rope value) {
+            try {
+                Object nativeRope = value == null ? null : ropeType.newInstance(
+                        new RagdollDefinition.V3(value.x(), value.y(), value.z()), value.length(), value.fixed());
+                invoke(rope, session, nativeRope);
+            } catch (ReflectiveOperationException error) {
+                throw new IllegalStateException("Cannot create native rope", error);
+            }
+        }
+
+        Object invoke(java.lang.reflect.Method method, Object session, Object... args) {
+            try {
+                return method.invoke(session, args);
+            } catch (java.lang.reflect.InvocationTargetException error) {
+                if (error.getCause() instanceof RuntimeException runtime) throw runtime;
+                throw new IllegalStateException("Native rope operation failed", error.getCause());
+            } catch (IllegalAccessException error) {
+                throw new IllegalStateException("Cannot access native rope operation", error);
+            }
+        }
+    }
+
     private static RagdollMotionState nativeState(Transfer transfer,RagdollDefinition definition){
         var velocities=new LinkedHashMap<String,RagdollMotionState.Velocity>();transfer.velocities().forEach((id,v)->velocities.put(id,new RagdollMotionState.Velocity(new RagdollDefinition.V3(v.vx(),v.vy(),v.vz()),new RagdollDefinition.V3(v.wx(),v.wy(),v.wz()))));
         var parts=definition.parts().stream().map(part->{var p=transfer.pose().poses().get(part.id());return new RagdollResult.Pose(part.id(),new BoxTrace.Frame(p.x(),p.y(),p.z(),p.qx(),p.qy(),p.qz(),p.qw()));}).toList();

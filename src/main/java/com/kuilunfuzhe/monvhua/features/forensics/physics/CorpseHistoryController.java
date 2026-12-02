@@ -155,6 +155,7 @@ public final class CorpseHistoryController {
             var mapped=BodyPartManager.INTERACTION_TO_DISPLAY.get(target);entity=mapped==null?null:player.level().getEntity(mapped);
         }
         if(!(entity instanceof ItemDisplay display)||!Forensics.valid(player.level(),display.getItemStack(),display.getUUID().toString()))throw new IllegalArgumentException("尸体已失效");
+        if(com.kuilunfuzhe.monvhua.features.binding.PlayerBindingFeature.isCorpseBound(display.getUUID()))throw new IllegalArgumentException("请先解开尸体拴绳");
         if(CorpseSeparationService.busy(display.getUUID()))throw new IllegalArgumentException("正在分离肢体");
         if(CorpseResidentManager.relocating(display.getUUID())||CorpseResidentManager.recovering(display.getUUID()))throw new IllegalArgumentException("正在更新遗体物理位置");
         var e=entries.get(display.getUUID());

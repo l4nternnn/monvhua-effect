@@ -81,7 +81,7 @@ public final class CorpseSeparationService {
             var p=CorpsePoseRecord.read(CorpsePoseRecord.data(display.getItemStack())).orElseThrow(()->new IllegalArgumentException("请先生成规范遗体物理姿态"));
             if(!p.parts().containsKey("torso")||p.parts().size()<2||!p.parts().containsKey(part))throw new IllegalArgumentException("该对象不包含可分离的指定部位");
             if(display.getYRot()!=0||display.getXRot()!=0||display.getItemTransform()!=ItemDisplayContext.NONE||!com.kuilunfuzhe.monvhua.mixin.forensics.CorpseDisplayAccessor.monvhua$transform(display.getEntityData()).getMatrix().equals(new org.joml.Matrix4f(),1e-6f))throw new IllegalArgumentException("不支持额外载体变换");
-            if(CorpseCarryService.isCarried(display)||CorpseGrabController.held(display.getUUID())||CorpseTransportController.held(display.getUUID()))throw new IllegalArgumentException("请先放下或松开遗体");
+            if(com.kuilunfuzhe.monvhua.features.binding.PlayerBindingFeature.isCorpseBound(display.getUUID())||CorpseCarryService.isCarried(display)||CorpseGrabController.held(display.getUUID())||CorpseTransportController.held(display.getUUID()))throw new IllegalArgumentException("请先放下或松开遗体");
             var old=CorpseHistoryController.get(display.getUUID());
             if(!CorpseResidentManager.contains(display.getUUID())){
                 if(old!=null&&old.frozen())throw new IllegalArgumentException("请先结束时间轴/冻结操作");old=null;

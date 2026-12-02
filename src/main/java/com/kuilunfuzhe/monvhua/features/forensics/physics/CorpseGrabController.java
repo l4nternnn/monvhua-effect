@@ -54,7 +54,7 @@ public final class CorpseGrabController {
         }
         return best;
     }
-    private static Hit pickPose(UUID id,Vec3 origin,boolean slim,PhysicsPoseDocument pose,Vec3 from,Vec3 to){
+    static Hit pickPose(UUID id,Vec3 origin,boolean slim,PhysicsPoseDocument pose,Vec3 from,Vec3 to){
         Hit best=null;
         for(var part:pose.poses().entrySet()){
             var p=part.getValue();var inverse=p.rotation().conjugate();
@@ -86,9 +86,9 @@ public final class CorpseGrabController {
             ItemDisplay nearest=null;double d=Double.POSITIVE_INFINITY;
             for(var entity:p.level().getEntitiesOfClass(ItemDisplay.class,new AABB(from,to).inflate(3),e->Forensics.hasBinding(e.getItemStack()))){var h=CorpsePoseGeometry.pick(entity,from,to);if(h!=null&&h.position().distanceTo(from)<d){d=h.position().distanceTo(from);nearest=entity;}}
             if(nearest==null)throw new IllegalArgumentException("请瞄准完整尸体的表面");
-            if(CorpseSeparationService.busy(nearest.getUUID())||CorpseTransportController.held(nearest.getUUID())||held(nearest.getUUID()))
+            if(com.kuilunfuzhe.monvhua.features.binding.PlayerBindingFeature.isCorpseBound(nearest.getUUID())||CorpseSeparationService.busy(nearest.getUUID())||CorpseTransportController.held(nearest.getUUID())||held(nearest.getUUID()))
                 throw new IllegalArgumentException("遗体正在被其他操作占用");
-            var record=seedRecord(p,nearest);
+            var record=seedRecord(p.level(),nearest);
             var pose=seedPose(record);
             var slim=record.armModel().equals("slim");
             var seedHit=pickPose(nearest.getUUID(),nearest.position(),slim,pose,from,to);
@@ -103,6 +103,7 @@ public final class CorpseGrabController {
             }
             return;
         }
+        if(com.kuilunfuzhe.monvhua.features.binding.PlayerBindingFeature.isCorpseBound(hit.id()))throw new IllegalArgumentException("请先解开尸体拴绳");
         if(CorpseSeparationService.busy(hit.id()))throw new IllegalArgumentException("正在分离肢体");
         var e=CorpseHistoryController.get(hit.id());
         if(e!=null&&e.manual&&!e.timeline){pinFrozen(p,e);return;}
@@ -136,11 +137,11 @@ public final class CorpseGrabController {
         publish(g,hit.world(),"已抓取");
     }
     static void seed(ServerPlayer p,ItemDisplay d){
-        var record=seedRecord(p,d);
+        var record=seedRecord(p.level(),d);
         openSeed(p,d,seedPose(record),record.armModel().equals("slim"));
     }
-    private static CorpsePoseRecord seedRecord(ServerPlayer p,ItemDisplay d){
-        if(CorpsePhysicsCoordinator.pending(d)||CorpseResidentManager.contains(d.getUUID())||CorpseCarryService.isCarried(d)||!Forensics.valid(p.level(),d.getItemStack(),d.getUUID().toString())||!CorpsePoseRecord.present(d.getItemStack()))throw new IllegalArgumentException("尸体暂不可接管");
+    static CorpsePoseRecord seedRecord(net.minecraft.server.level.ServerLevel world,ItemDisplay d){
+        if(CorpsePhysicsCoordinator.pending(d)||CorpseResidentManager.contains(d.getUUID())||CorpseCarryService.isCarried(d)||!Forensics.valid(world,d.getItemStack(),d.getUUID().toString())||!CorpsePoseRecord.present(d.getItemStack()))throw new IllegalArgumentException("尸体暂不可接管");
         var data=CorpsePoseRecord.data(d.getItemStack());
         com.kuilunfuzhe.monvhua.features.physics_preview.CorpseScale.require(data.getFloatOr("corpse_scale",1));
         if(data.getStringOr("body_pose_mode","").equals("true_skeletal"))throw new IllegalArgumentException("非标准模型暂不支持抓取");
@@ -150,7 +151,7 @@ public final class CorpseGrabController {
         if(d.getYRot()!=0||d.getXRot()!=0||!matrix.equals(new org.joml.Matrix4f(),1e-6f)||d.getItemTransform()!=ItemDisplayContext.NONE)throw new IllegalArgumentException("该载体有额外模型变换，暂不支持抓取");
         return record;
     }
-    private static PhysicsPoseDocument seedPose(CorpsePoseRecord record){
+    static PhysicsPoseDocument seedPose(CorpsePoseRecord record){
         return new PhysicsPoseDocument("SETTLED",0,record.parts(),0,"static seed",record.definition(),record.scale());
     }
     private static void openSeed(ServerPlayer p,ItemDisplay d,PhysicsPoseDocument pose,boolean slim){

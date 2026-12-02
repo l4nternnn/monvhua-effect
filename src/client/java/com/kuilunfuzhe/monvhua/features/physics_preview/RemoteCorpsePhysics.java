@@ -66,7 +66,8 @@ public final class RemoteCorpsePhysics {
         var result=new ArrayList<>(views());var c=Minecraft.getInstance();
         if(!remote()){
             for(var e:CorpseHistoryController.entries())if(e.valid&&e.view!=null&&result.stream().noneMatch(v->v.display().equals(e.id)))result.add(e.view);
-        }else if(c.level!=null&&c.player!=null){
+        }
+        if(c.level!=null&&c.player!=null){
             for(var entity:c.level.entitiesForRendering())if(entity instanceof ItemDisplay display&&display.distanceToSqr(c.player)<=16*16&&result.stream().noneMatch(v->v.display().equals(display.getUUID()))){
                 // Only the neutral canonical carrier can be reconstituted directly from its persisted six-body pose.
                 if(display.getYRot()!=0||display.getXRot()!=0||display.getItemTransform()!=net.minecraft.world.item.ItemDisplayContext.NONE

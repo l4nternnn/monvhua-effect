@@ -1,10 +1,13 @@
 package com.kuilunfuzhe.monvhua.features.forensics.physics;
 import com.kuilunfuzhe.monvhua.features.forensics.*;
+import com.kuilunfuzhe.monvhua.features.binding.PlayerBindingFeature;
 import com.kuilunfuzhe.monvhua.features.physics_preview.PhysicsPoseDocument;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Display.ItemDisplay;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import java.util.concurrent.CompletableFuture;
 
@@ -18,6 +21,10 @@ public final class CorpseResidentManager {
         long referenceTime, recoveryAfter=Long.MIN_VALUE, lastTrackTime=Long.MIN_VALUE;
         boolean wasHeld, pendingPlacement, waitingTerrain;
         Rebase rebase;
+        Freeze freeze;
+        long retryFreezeAt;
+        CorpsePhysicsBridge.Session ropeSession;
+        CorpsePhysicsBridge.Rope appliedRope;
         Iterator<CorpseRollingHistory.Frame> recovery;
         Vec3 region=Vec3.ZERO;boolean manipulated;List<CorpsePhysicsBridge.Box> terrain;long terrainRevision,generation,progressTime,clock,sampledTick=Long.MIN_VALUE;boolean dirty;
         net.minecraft.nbt.CompoundTag visual;Vec3 position;String token;float yaw,pitch;org.joml.Matrix4f root;String context;
@@ -26,6 +33,9 @@ public final class CorpseResidentManager {
         boolean valid(){return !display.isRemoved()&&world.getEntity(display.getUUID())==display&&(!CorpseCarryService.isCarried(display)||CorpseTransportController.owns(display.getUUID(),session))&&position.equals(display.position())&&yaw==display.getYRot()&&pitch==display.getXRot()&&context.equals(display.getItemTransform().name())&&root.equals(com.kuilunfuzhe.monvhua.mixin.forensics.CorpseDisplayAccessor.monvhua$transform(display.getEntityData()).getMatrix(),1e-6f)&&visual.equals(EvidenceSnapshots.visualOnly(CorpsePoseRecord.data(display.getItemStack())))&&token.equals(Forensics.binding(display.getItemStack()).getStringOr("token",""))&&Forensics.valid(world,display.getItemStack(),display.getUUID().toString());}
         boolean moving(){var s=session.residentState();return dirty||s==null||!s.phase().equals("SLEEPING");}
     }
+    private record Freeze(CompletableFuture<CorpsePhysicsBridge.Transfer> capture, boolean manual,
+                          PlayerBindingFeature.CorpseRope rope) {}
+
     private static final class Rebase {
         final CompletableFuture<CorpsePhysicsBridge.Transfer> captured;
         final long started;
@@ -137,6 +147,160 @@ public final class CorpseResidentManager {
         var terrain=CorpseTerrainSnapshot.capture(r.world,r.origin.add(center));r.sampledTick=r.world.getGameTime();r.waitingTerrain=false;
         if(!terrain.equals(r.terrain)||!center.equals(r.region)){r.terrain=terrain;r.region=center;r.dirty=true;r.session.region(terrain,++r.terrainRevision,(float)center.x,(float)center.y,(float)center.z);}
     }
+    public static ItemDisplay leashTarget(ServerPlayer player, UUID id) {
+        var resident = objects.get(id);
+        if (occupied(id)) return null;
+        var world = player.level();
+        if (resident != null) {
+            if (!availableForRope(resident) || resident.world != world) return null;
+            var hit = CorpseGrabController.pick(player);
+            return hit != null && hit.id().equals(id) ? resident.display : null;
+        }
+        if (!(world.getEntity(id) instanceof ItemDisplay display)) return null;
+        try {
+            var record = CorpseGrabController.seedRecord(world, display);
+            var from = player.getEyePosition();
+            var to = from.add(player.getViewVector(1).scale(Math.min(6, player.entityInteractionRange())));
+            var wall = world.clip(new net.minecraft.world.level.ClipContext(from, to,
+                    net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, player));
+            if (wall.getType() != net.minecraft.world.phys.HitResult.Type.MISS) to = wall.getLocation();
+            var pose = CorpseGrabController.seedPose(record);
+            if (CorpseGrabController.pickPose(id, display.position(), record.armModel().equals("slim"), pose, from, to) == null
+                    || !reopen(display, record)) return null;
+            if (availableForRope(objects.get(id))) return display;
+            remove(id);
+        } catch (IllegalArgumentException unavailable) {
+            return null;
+        }
+        return null;
+    }
+
+    public static boolean leashAvailable(Entity entity) {
+        if (!(entity instanceof ItemDisplay display) || !(display.level() instanceof ServerLevel world)
+                || CorpseCarryService.isCarried(display)) return false;
+        UUID id = display.getUUID();
+        var resident = objects.get(id);
+        if (resident != null) return resident.display == display && resident.recovery == null;
+        return CorpsePoseRecord.read(CorpsePoseRecord.data(display.getItemStack()))
+                .filter(pose -> pose.source().equals("frozen_static")).isPresent()
+                && Forensics.valid(world, display.getItemStack(), id.toString());
+    }
+
+    private static boolean occupied(UUID id) {
+        return CorpseGrabController.held(id) || CorpseTransportController.held(id)
+                || CorpseHistoryController.locked(id) || CorpseSeparationService.busy(id);
+    }
+
+    private static boolean availableForRope(Resident resident) {
+        return resident != null && resident.recovery == null && resident.rebase == null && resident.freeze == null
+                && resident.valid() && resident.session.continuous() && resident.session.supportsRopeAndImpulse()
+                && resident.session.dynamicPart() == null && !resident.session.paused();
+    }
+
+    public static boolean wake(ItemDisplay display) {
+        UUID id = display.getUUID();
+        if (objects.containsKey(id)) return wake(id);
+        return reopenFrozen(display);
+    }
+
+    private static boolean reopenFrozen(ItemDisplay display) {
+        var world = (ServerLevel)display.level();
+        if (display.isRemoved()) return false;
+        try {
+            var record = CorpseGrabController.seedRecord(world, display);
+            return record.source().equals("frozen_static") && reopen(display, record);
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    private static boolean reopen(ItemDisplay display, CorpsePoseRecord record) {
+        var world = (ServerLevel) display.level();
+        var backend = CorpsePhysicsCoordinator.diagnosticProvider(world.getServer());
+        if (backend == null) return false;
+        try {
+            var pose = CorpseGrabController.seedPose(record);
+            var input = new CorpsePhysicsBridge.Request(record.armModel().equals("slim"), 0, 0,
+                    CorpseTerrainSnapshot.capture(world, display.position()), null, null, pose.scale(), pose.poses().keySet());
+            return open(display, display.position(), input, backend, null, pose);
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    public static boolean impulse(ItemDisplay display, Vec3 impulse) {
+        UUID id = display.getUUID();
+        if (occupied(id)) return false;
+        boolean reopened = !objects.containsKey(id);
+        if (reopened && !reopenFrozen(display)) return false;
+        var resident = objects.get(id);
+        boolean accepted = false;
+        if (availableForRope(resident)) {
+            updateRope(resident, PlayerBindingFeature.corpseRope(id));
+            accepted = resident.session.impulse((float)impulse.x, (float)impulse.y, (float)impulse.z);
+            if (accepted) {
+                resident.manipulated = true;
+                resident.referenceTime = 0;
+            }
+        }
+        if (!accepted && reopened) remove(id);
+        return accepted;
+    }
+
+    public static boolean freeze(ItemDisplay display) {
+        UUID id = display.getUUID();
+        var resident = objects.get(id);
+        if (resident == null || resident.recovery != null || resident.rebase != null || resident.freeze != null
+                || resident.session.paused() || occupied(id) || !resident.valid() || resident.session.frames().isEmpty()) return false;
+        return requestFreeze(resident, true, PlayerBindingFeature.corpseRope(id));
+    }
+
+    private static boolean requestFreeze(Resident resident, boolean manual, PlayerBindingFeature.CorpseRope rope) {
+        var capture = resident.session.captureForTransfer();
+        if (capture.isCompletedExceptionally()) return false;
+        resident.freeze = new Freeze(capture, manual, rope);
+        return true;
+    }
+
+    private static void updateRope(Resident resident, PlayerBindingFeature.CorpseRope rope) {
+        if (!resident.session.supportsRopeAndImpulse()) return;
+        Vec3 local = rope == null ? null : rope.anchor().subtract(resident.origin);
+        var next = local == null ? null : new CorpsePhysicsBridge.Rope(
+                (float)local.x, (float)local.y, (float)local.z, (float)rope.length(), rope.fixed());
+        if (resident.ropeSession != resident.session || !Objects.equals(next, resident.appliedRope)) {
+            resident.session.rope(next);
+            resident.ropeSession = resident.session;
+            resident.appliedRope = next;
+        }
+    }
+
+    private static boolean finishFreeze(Resident resident, PlayerBindingFeature.CorpseRope rope) {
+        var freeze = resident.freeze;
+        if (!freeze.capture().isDone()) return true;
+        resident.freeze = null;
+        try {
+            var captured = freeze.capture().join();
+            if (!freeze.manual() && (!Objects.equals(rope, freeze.rope()) || resident.session.ropeQuietSteps() < 60)) return false;
+            var frame = new CorpseRollingHistory.Frame(resident.world.getGameTime() * 3, resident.origin, captured.pose());
+            var anchor = floor(frame.origin().add(localRoot(frame.pose())));
+            var record = staticRecord(resident, frame, anchor, false);
+            CorpsePoseService.applyFrozen(resident.display, record, anchor);
+            var id = resident.display.getUUID();
+            remove(id);
+            CorpsePhysicsCoordinator.publish(new CorpsePhysicsCoordinator.LiveView(id,
+                    resident.world.dimension().location().toString(), resident.origin,
+                    resident.display.getItemStack().copy(), resident.slim, resident.session, resident.victim, record.revision()));
+            last = "已定格尸体 " + id;
+            return true;
+        } catch (IllegalArgumentException | java.util.concurrent.CompletionException rejected) {
+            last = "无法定格尸体：" + rejected.getMessage();
+            resident.retryFreezeAt = resident.world.getGameTime() + 20;
+            return false;
+        } finally {
+            if (objects.get(resident.display.getUUID()) == resident) resident.session.releaseTransfer();
+        }
+    }
+
     public static boolean wake(UUID id){
         var r=objects.get(id);if(r==null||r.recovery!=null||r.rebase!=null)return false;
         try{
@@ -317,7 +481,7 @@ public final class CorpseResidentManager {
         if(all.isEmpty())return;long currentTick=all.getFirst().world.getGameTime();if(currentTick==lastTick)return;lastTick=currentTick;
         for(int i=0;i<Math.min(2,all.size());i++){
             var r=all.get(Math.floorMod(cursor++,all.size()));
-            if(r.recovery!=null||r.rebase!=null||CorpseSeparationService.busy(r.display.getUUID()))continue;
+            if(r.recovery!=null||r.rebase!=null||r.freeze!=null||CorpseSeparationService.busy(r.display.getUUID()))continue;
             try{if(r.valid())sample(r);}
             catch(CorpseTerrainSnapshot.Unloaded e){r.waitingTerrain=true;}
             catch(RuntimeException e){fail(r,e.getMessage());}
@@ -343,7 +507,13 @@ public final class CorpseResidentManager {
                 }
                 entry.rolling.expire(now*3);r.progressTime=now;continue;
             }
+            var rope = PlayerBindingFeature.corpseRope(id);
+            if (r.freeze != null && finishFreeze(r, rope)) continue;
+            updateRope(r, rope);
             boolean held=CorpseGrabController.held(id)||CorpseTransportController.held(id);
+            if (rope != null && rope.fixed() && r.session.supportsRopeAndImpulse()
+                    && !r.waitingTerrain && !r.dirty && now >= r.retryFreezeAt
+                    && r.session.ropeQuietSteps() >= 60 && requestFreeze(r, false, rope)) continue;
             var state=r.session.residentState();
             if(state.phase().equals("FAILED")||state.phase().equals("CLOSED")){fail(r,state.failure());continue;}
             record(r,entry,held,state.phase().equals("SLEEPING"),now);
@@ -364,7 +534,7 @@ public final class CorpseResidentManager {
             if(!r.dirty&&CorpseIdlePolicy.advance(state,held,false)){
                 r.session.advanceClock(state.tick()+3);CorpsePerformance.count(CorpsePerformance.Counter.PHYSICS_ADVANCED);
             }else if(CorpseIdlePolicy.resting(state))CorpsePerformance.count(CorpsePerformance.Counter.PHYSICS_IDLE_SKIPPED);
-            if(!r.moving()&&state.generation()>r.generation){
+            if(rope==null&&!r.moving()&&state.generation()>r.generation){
                 // Commit only on this object's scheduled capture tick, within the two-captures budget.
                 if(r.sampledTick!=now||r.dirty)continue;
                 var pose=state.stable();var normalized=new java.util.LinkedHashMap<String,com.kuilunfuzhe.monvhua.features.physics_preview.PhysicsPoseDocument.Pose>();

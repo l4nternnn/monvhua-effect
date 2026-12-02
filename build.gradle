@@ -254,6 +254,10 @@ loom.runs.client {
         vmArg '-Dmonvhua.physicsG4GameTest=true'
     if (providers.gradleProperty('physicsPlaybackDiagnostics').getOrElse('false') == 'true')
         vmArg '-Dmonvhua.physicsPlaybackDiagnostics=true'
+    if (providers.gradleProperty('bindingPhysicsGameTest').getOrElse('false') == 'true') {
+        vmArg '-Dfabric.client.gametest=true'
+        vmArg '-Dmonvhua.bindingPhysicsGameTest=true'
+    }
     if (providers.gradleProperty('physicsPreviewGameTest').getOrElse('false') == 'true')
         vmArg '-Dfabric.client.gametest=true'
     if (providers.gradleProperty('butterflyGameTest').getOrElse('false') == 'true') {
