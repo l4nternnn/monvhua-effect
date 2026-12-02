@@ -18,7 +18,7 @@ import java.util.function.Consumer;
 public final class CorpseGrabClient {
     private static KeyMapping freeze,range,toStatic;
     private static boolean staticDown;
-    private static boolean left,right,partial,pending;
+    private static boolean left,right,partial=true,pending;
     private static final java.util.concurrent.atomic.AtomicBoolean inputPending=new java.util.concurrent.atomic.AtomicBoolean();
     private static double scroll,dx,dy;
     private static UUID lastPlayer;private static net.minecraft.server.MinecraftServer lastServer;
@@ -28,7 +28,7 @@ public final class CorpseGrabClient {
         toStatic=KeyBindingHelper.registerKeyBinding(new KeyMapping("key.monvhua.grab_static",InputConstants.Type.KEYSYM,GLFW.GLFW_KEY_H,"category.monvhua"));
         HudRenderCallback.EVENT.register((draw,tick)->{
             if(!holding())return;var c=Minecraft.getInstance();var s=RemoteCorpsePhysics.status(c.player.getUUID());
-            String text=s==null?"物理抓取器 · "+(partial?"单肢体":"整体")+" · 右键抓取": "抓取 "+partName(s.part())+" · "+(s.local()?"单肢体":"整体")+" · "+String.format(java.util.Locale.ROOT,"%.2f 格",s.distance())+(s.frozen()?" · 已冻结":"");
+            String text=s==null?"物理抓取器 · "+(partial?"局部（躯干整体）":"整体")+" · 右键抓取": "抓取 "+partName(s.part())+" · "+(s.local()?"局部":"整体")+" · "+String.format(java.util.Locale.ROOT,"%.2f 格",s.distance())+(s.frozen()?" · 已冻结":"");
             if(s==null){var hit=RemoteCorpsePhysics.pick(c.player);
                 if(hit!=null&&RemoteCorpsePhysics.pinned(hit.id()))text+=" · 空中姿态已固定，直接右键肢体调姿 / 双击 H 转静态";
             }
@@ -60,7 +60,17 @@ public final class CorpseGrabClient {
             return true;
         }
         boolean f=freeze.matches(key,scan),r=range.matches(key,scan);if(!f&&!r)return false;
-        if(action==GLFW.GLFW_PRESS){if(f){boolean mode=partial;request("freeze",mode,p->CorpseGrabController.freeze(p,mode));}else{partial=!partial;request("range",partial,CorpseGrabController::range);}}return true;
+        if(action==GLFW.GLFW_PRESS){
+            if(f){
+                boolean mode=partial;
+                request("freeze",mode,p->CorpseGrabController.freeze(p,mode));
+            }else{
+                var player=Minecraft.getInstance().player;
+                if(RemoteCorpsePhysics.status(player.getUUID())==null)partial=!partial;
+                else request("range",partial,CorpseGrabController::range);
+            }
+        }
+        return true;
     }
     private static void request(String action,boolean partial,Consumer<net.minecraft.server.level.ServerPlayer> operation){
         var c=Minecraft.getInstance();var server=c.getSingleplayerServer();if(c.player==null)return;if(server==null){RemoteCorpsePhysics.action(action,partial,0,Vec3.ZERO,false);return;}if(pending)return;pending=true;var id=c.player.getUUID();

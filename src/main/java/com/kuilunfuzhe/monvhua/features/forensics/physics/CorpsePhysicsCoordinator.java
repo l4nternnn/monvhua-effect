@@ -73,7 +73,7 @@ public final class CorpsePhysicsCoordinator {
     public static boolean simulating(ItemDisplay display){return display!=null&&(CorpseSeparationService.busy(display.getUUID())||jobs.containsKey(display.getUUID())||CorpseResidentManager.moving(display.getUUID()));}
     public static boolean pending(ItemDisplay display){return display!=null&&(CorpseSeparationService.busy(display.getUUID())||jobs.containsKey(display.getUUID())||CorpseResidentManager.moving(display.getUUID())||CorpseHistoryController.locked(display.getUUID()));}
     /** A live resident can be manipulated while moving; topology and first-pose jobs cannot. */
-    public static boolean preparing(ItemDisplay display){return display!=null&&(CorpseSeparationService.busy(display.getUUID())||jobs.containsKey(display.getUUID()));}
+    public static boolean preparing(ItemDisplay display){return display!=null&&(CorpseSeparationService.busy(display.getUUID())||jobs.containsKey(display.getUUID())||CorpseResidentManager.relocating(display.getUUID())||CorpseResidentManager.recovering(display.getUUID()));}
     public static boolean automaticEnabled(){return automatic;}
     public static boolean localControl(MinecraftServer server){return server==owner&&provider!=null;}
     public static boolean validateResume(UUID id){

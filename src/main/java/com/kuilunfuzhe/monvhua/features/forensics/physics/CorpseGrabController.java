@@ -47,16 +47,29 @@ public final class CorpseGrabController {
         var wall=player.level().clip(new ClipContext(from,to,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,player));if(wall.getType()!=HitResult.Type.MISS)to=wall.getLocation();
         Hit best=null;
         for(var e:CorpseHistoryController.entries()){
-            if(!e.valid||e.view==null||!e.view.dimension().equals(player.level().dimension().location().toString()))continue;
+            if(!e.valid||e.view==null||e.session==null||!e.view.dimension().equals(player.level().dimension().location().toString()))continue;
             var frames=e.session.frames();if(frames.isEmpty())continue;var pose=frames.getLast();
-            for(var part:pose.poses().entrySet()){
-                var p=part.getValue();var inv=p.rotation().conjugate();var a=from.subtract(e.view.origin()).subtract(p.x(),p.y(),p.z());var b=to.subtract(e.view.origin()).subtract(p.x(),p.y(),p.z());
-                var aa=inv.transform(new Vector3f((float)a.x,(float)a.y,(float)a.z));var bb=inv.transform(new Vector3f((float)b.x,(float)b.y,(float)b.z));
-                var size=StandardBodyPhysicsAdapter.size(part.getKey(),e.view.slim()).mul(.5f*pose.scale());var box=new AABB(-size.x,-size.y,-size.z,size.x,size.y,size.z);
-                var la=new Vec3(aa.x,aa.y,aa.z);var hit=box.contains(la)?Optional.of(la):box.clip(la,new Vec3(bb.x,bb.y,bb.z));
-                if(hit.isEmpty())continue;double distance=la.distanceTo(hit.get());
-                if(best==null||distance<best.distance())best=new Hit(e.id,part.getKey(),hit.get(),from.add(to.subtract(from).normalize().scale(distance)),distance);
-            }
+            var hit=pickPose(e.id,e.view.origin(),e.view.slim(),pose,from,to);
+            if(hit!=null&&(best==null||hit.distance()<best.distance()))best=hit;
+        }
+        return best;
+    }
+    private static Hit pickPose(UUID id,Vec3 origin,boolean slim,PhysicsPoseDocument pose,Vec3 from,Vec3 to){
+        Hit best=null;
+        for(var part:pose.poses().entrySet()){
+            var p=part.getValue();var inverse=p.rotation().conjugate();
+            var offset=origin.add(p.x(),p.y(),p.z());
+            var a=from.subtract(offset);var b=to.subtract(offset);
+            var aa=inverse.transform(new Vector3f((float)a.x,(float)a.y,(float)a.z));
+            var bb=inverse.transform(new Vector3f((float)b.x,(float)b.y,(float)b.z));
+            var size=StandardBodyPhysicsAdapter.size(part.getKey(),slim).mul(.5f*pose.scale());
+            var box=new AABB(-size.x,-size.y,-size.z,size.x,size.y,size.z);
+            var start=new Vec3(aa.x,aa.y,aa.z);
+            var hit=box.contains(start)?Optional.of(start):box.clip(start,new Vec3(bb.x,bb.y,bb.z));
+            if(hit.isEmpty())continue;
+            double distance=start.distanceTo(hit.get());
+            if(best==null||distance<best.distance())
+                best=new Hit(id,part.getKey(),hit.get(),from.add(to.subtract(from).normalize().scale(distance)),distance);
         }
         return best;
     }
@@ -73,14 +86,30 @@ public final class CorpseGrabController {
             ItemDisplay nearest=null;double d=Double.POSITIVE_INFINITY;
             for(var entity:p.level().getEntitiesOfClass(ItemDisplay.class,new AABB(from,to).inflate(3),e->Forensics.hasBinding(e.getItemStack()))){var h=CorpsePoseGeometry.pick(entity,from,to);if(h!=null&&h.position().distanceTo(from)<d){d=h.position().distanceTo(from);nearest=entity;}}
             if(nearest==null)throw new IllegalArgumentException("请瞄准完整尸体的表面");
-            seed(p,nearest);throw new IllegalArgumentException("已接入当前姿态，待稳定后再次右键抓取");
+            if(CorpseSeparationService.busy(nearest.getUUID())||CorpseTransportController.held(nearest.getUUID())||held(nearest.getUUID()))
+                throw new IllegalArgumentException("遗体正在被其他操作占用");
+            var record=seedRecord(p,nearest);
+            var pose=seedPose(record);
+            var slim=record.armModel().equals("slim");
+            var seedHit=pickPose(nearest.getUUID(),nearest.position(),slim,pose,from,to);
+            if(seedHit==null)throw new IllegalArgumentException("请瞄准遗体的物理部位");
+            openSeed(p,nearest,pose,slim);
+            try{
+                // Submit the grab before the resident tick can advance the seeded pose.
+                begin(p,nearest,CorpseHistoryController.get(nearest.getUUID()),seedHit,pose,partial);
+            }catch(RuntimeException error){
+                CorpseResidentManager.remove(nearest.getUUID());
+                throw error;
+            }
+            return;
         }
         if(CorpseSeparationService.busy(hit.id()))throw new IllegalArgumentException("正在分离肢体");
         var e=CorpseHistoryController.get(hit.id());
         if(e!=null&&e.manual&&!e.timeline){pinFrozen(p,e);return;}
         if(e==null||!e.session.continuous()||e.frozen()||e.timeline)throw new IllegalArgumentException("请先结束冻结/时间轴并等待尸体稳定");
         var phase=e.session.residentState().phase();
-        if(pinPending(e))throw new IllegalArgumentException("正在固定肢体，请稍候再次抓取");
+        if(pinPending(e)||CorpseResidentManager.relocating(e.id)||CorpseResidentManager.recovering(e.id))
+            throw new IllegalArgumentException("正在更新遗体物理位置");
         if(!phase.equals("SLEEPING")&&!phase.equals("SUPPORTED")&&!phase.equals("PINNED"))throw new IllegalArgumentException("尸体仍在运动，请先冻结当前肢体");
         String slot=e.session.dynamicPart();
         partial=localSelection(partial,slot,hit.part(),e.session.frames().getLast().poses().size());
@@ -89,10 +118,28 @@ public final class CorpseGrabController {
         if(grabs.values().stream().anyMatch(g->g.id.equals(e.id)))throw new IllegalArgumentException("尸体已被抓取");
         var entity=p.level().getEntity(e.id);
         if(!(entity instanceof ItemDisplay display)||!Forensics.valid(p.level(),display.getItemStack(),e.id.toString())||CorpseCarryService.isCarried(display)||!CorpsePoseRecord.present(display.getItemStack()))throw new IllegalArgumentException("尸体载体不可用");
-        var g=new Grab();g.player=p.getUUID();g.id=e.id;g.display=display;g.part=hit.part();g.local=hit.local();g.distance=hit.distance();g.target=hit.world();g.entry=e;g.partial=partial&&!g.part.equals("torso")&&e.session.frames().getLast().poses().size()>1;g.sequence=e.session.controlSequence();g.lastInput=p.level().getGameTime();
-        g.previousTorso=torso(g);com.kuilunfuzhe.monvhua.features.forensics.blood.BloodTraceService.beginPhysicsMove(display);grabs.put(g.player,g);CorpseResidentManager.manipulated(g.id);send(g,true);publish(g,hit.world(),"已抓取");
+        begin(p,display,e,hit,e.session.frames().getLast(),partial);
+    }
+    private static void begin(ServerPlayer p,ItemDisplay display,CorpseHistoryController.Entry entry,
+                              Hit hit,PhysicsPoseDocument pose,boolean partial){
+        var g=new Grab();
+        g.player=p.getUUID();g.id=hit.id();g.display=display;g.entry=entry;
+        g.part=hit.part();g.local=hit.local();g.distance=hit.distance();g.target=hit.world();
+        g.partial=localSelection(partial,entry.session.dynamicPart(),g.part,pose.poses().size());
+        g.sequence=entry.session.controlSequence();g.lastInput=p.level().getGameTime();
+        var root=pose.poses().get(pose.rootPart());
+        g.previousTorso=entry.view.origin().add(root.x(),root.y(),root.z());
+        send(g,true);
+        com.kuilunfuzhe.monvhua.features.forensics.blood.BloodTraceService.beginPhysicsMove(display);
+        grabs.put(g.player,g);
+        CorpseResidentManager.manipulated(g.id);
+        publish(g,hit.world(),"已抓取");
     }
     static void seed(ServerPlayer p,ItemDisplay d){
+        var record=seedRecord(p,d);
+        openSeed(p,d,seedPose(record),record.armModel().equals("slim"));
+    }
+    private static CorpsePoseRecord seedRecord(ServerPlayer p,ItemDisplay d){
         if(CorpsePhysicsCoordinator.pending(d)||CorpseResidentManager.contains(d.getUUID())||CorpseCarryService.isCarried(d)||!Forensics.valid(p.level(),d.getItemStack(),d.getUUID().toString())||!CorpsePoseRecord.present(d.getItemStack()))throw new IllegalArgumentException("尸体暂不可接管");
         var data=CorpsePoseRecord.data(d.getItemStack());
         com.kuilunfuzhe.monvhua.features.physics_preview.CorpseScale.require(data.getFloatOr("corpse_scale",1));
@@ -101,8 +148,13 @@ public final class CorpseGrabController {
         var record=CorpsePoseRecord.read(CorpsePoseRecord.data(d.getItemStack())).orElseThrow(()->new IllegalArgumentException("该尸体没有六部位物理姿态，请先生成物理姿态"));
         var matrix=com.kuilunfuzhe.monvhua.mixin.forensics.CorpseDisplayAccessor.monvhua$transform(d.getEntityData()).getMatrix();
         if(d.getYRot()!=0||d.getXRot()!=0||!matrix.equals(new org.joml.Matrix4f(),1e-6f)||d.getItemTransform()!=ItemDisplayContext.NONE)throw new IllegalArgumentException("该载体有额外模型变换，暂不支持抓取");
-        var request=new CorpsePhysicsBridge.Request(record.armModel().equals("slim"),0,0,CorpseTerrainSnapshot.capture(p.level(),d.position()),null,null,record.scale(),record.parts().keySet());
-        var pose=new PhysicsPoseDocument("SETTLED",0,record.parts(),0,"static seed",record.definition(),record.scale());
+        return record;
+    }
+    private static PhysicsPoseDocument seedPose(CorpsePoseRecord record){
+        return new PhysicsPoseDocument("SETTLED",0,record.parts(),0,"static seed",record.definition(),record.scale());
+    }
+    private static void openSeed(ServerPlayer p,ItemDisplay d,PhysicsPoseDocument pose,boolean slim){
+        var request=new CorpsePhysicsBridge.Request(slim,0,0,CorpseTerrainSnapshot.capture(p.level(),d.position()),null,null,pose.scale(),pose.poses().keySet());
         if(!CorpseResidentManager.open(d,d.position(),request,CorpsePhysicsCoordinator.diagnosticProvider(p.getServer()),null,pose))throw new IllegalArgumentException("接入失败，保留旧姿态");
     }
     public static void input(ServerPlayer p,double scroll,Vec3 angular,boolean rotating){
@@ -119,9 +171,13 @@ public final class CorpseGrabController {
     public static void range(ServerPlayer p){
         clearStaticConfirmation(p.getUUID());require(p);var g=grabs.get(p.getUUID());
         if(g!=null){
-            // Changing range may not silently unfreeze all other bodies during local adjustment.
-            if(g.entry.session.dynamicPart()!=null){p.displayClientMessage(net.minecraft.network.chat.Component.literal("正在局部调姿；按 F 固定当前部位，瞄准躯干可重新整体抓取"),true);return;}
-            g.partial=!g.partial&&!g.part.equals("torso")&&g.entry.session.frames().getLast().poses().size()>1;send(g,true);
+            if(CorpseResidentManager.relocating(g.id)||CorpseResidentManager.recovering(g.id)||g.entry.frozen())return;
+            var frames=g.entry.session.frames();
+            if(frames.isEmpty()||frames.getLast().poses().size()<2)return;
+            g.partial=!g.partial;
+            try{send(g,true);}
+            catch(RuntimeException error){g.partial=!g.partial;throw error;}
+            publish(g,actual(g),g.partial?"局部":"整体");
         }
     }
     /** Each call represents a distinct key-down edge, not key repeat. */
@@ -190,6 +246,8 @@ public final class CorpseGrabController {
     }
     private static void pin(ServerPlayer p,CorpseHistoryController.Entry e,long sequence){pin(p,e,sequence,false);}
     private static void pin(ServerPlayer p,CorpseHistoryController.Entry e,long sequence,boolean resume){
+        if(CorpseResidentManager.relocating(e.id)||CorpseResidentManager.recovering(e.id))
+            throw new IllegalArgumentException("正在更新遗体物理位置");
         if(!e.current()||e.timeline||!e.session.continuous())throw new IllegalArgumentException("当前尸体不能固定肢体");
         if(pinPending(e))return;
         long next=Math.max(sequence,e.session.controlSequence())+1;
@@ -201,7 +259,7 @@ public final class CorpseGrabController {
         p.displayClientMessage(net.minecraft.network.chat.Component.literal(resume?"正在固定全身并释放抓取":"已固定当前姿态并松开抓取，直接右键其他肢体可继续调整；空闲时 F 解除固定"),true);
     }
     public static void releaseTarget(UUID id){for(var g:List.copyOf(grabs.values()))if(g.id.equals(id))release(g.player);}
-    public static void release(UUID player){clearStaticConfirmation(player);var g=grabs.remove(player);status.remove(player);if(g!=null){com.kuilunfuzhe.monvhua.features.forensics.blood.BloodTraceService.endCarry(g.display,null);if(g.entry.valid)try{send(g,false);}catch(RuntimeException error){CorpseResidentManager.remove(g.id);}}}
+    public static void release(UUID player){clearStaticConfirmation(player);var g=grabs.remove(player);status.remove(player);if(g!=null){CorpseResidentManager.cancelRebase(g.id);com.kuilunfuzhe.monvhua.features.forensics.blood.BloodTraceService.endCarry(g.display,null);if(g.entry.valid&&!CorpseResidentManager.recovering(g.id))try{send(g,false);}catch(RuntimeException error){CorpseResidentManager.controlFailed(g.id,error);}}}
     private static void send(Grab g,boolean held){var target=g.target.subtract(g.entry.view.origin());g.entry.session.control(new CorpsePhysicsBridge.Grab(++g.sequence,held?g.part:null,(float)g.local.x,(float)g.local.y,(float)g.local.z,(float)target.x,(float)target.y,(float)target.z,(float)g.angular.x,(float)g.angular.y,(float)g.angular.z,g.rotating,g.partial?g.part:null));}
     private static Vec3 torso(Grab g){var frames=g.entry.session.frames();if(frames.isEmpty())return g.display.position();var p=frames.getLast().poses().get(frames.getLast().rootPart());return g.entry.view.origin().add(p.x(),p.y(),p.z());}
     private static Vec3 actual(Grab g){var frames=g.entry.session.frames();if(frames.isEmpty())return g.target;var p=frames.getLast().poses().get(g.part);var v=p.rotation().transform(new Vector3f((float)g.local.x,(float)g.local.y,(float)g.local.z));return g.entry.view.origin().add(p.x()+v.x,p.y()+v.y,p.z()+v.z);}
@@ -222,6 +280,7 @@ public final class CorpseGrabController {
     public static void tick(MinecraftServer server){finishPins();staticConfirmations.entrySet().removeIf(e->System.nanoTime()>e.getValue().expires());for(var g:List.copyOf(grabs.values()))try{
         var p=server.getPlayerList().getPlayer(g.player);
         if(p==null||!p.isAlive()||!p.getMainHandItem().is(ITEM)||!g.entry.valid||!g.entry.view.dimension().equals(p.level().dimension().location().toString())||p.level().getGameTime()-g.lastInput>20){release(g.player);continue;}
+        if(CorpseResidentManager.relocating(g.id))continue;
         long now=p.level().getGameTime();if(now==g.processedTick)continue;g.processedTick=now;
         var actual=actual(g);if(g.entry.frozen()){g.wasFrozen=true;publish(g,actual,"冻结");continue;}
         if(g.wasFrozen){g.target=actual;g.distance=Math.clamp(p.getEyePosition().distanceTo(actual),.75,6);g.wasFrozen=false;g.angular=Vec3.ZERO;g.rotating=false;}

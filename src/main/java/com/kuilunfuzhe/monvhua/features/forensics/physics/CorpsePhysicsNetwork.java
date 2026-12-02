@@ -122,6 +122,7 @@ public final class CorpsePhysicsNetwork {
         var worlds=new HashMap<String,ServerLevel>();for(var world:server.getAllLevels())worlds.put(world.dimension().location().toString(),world);
         var result=new ArrayList<Prepared>();
         for(var view:views.values()){
+            if(CorpseResidentManager.recovering(view.display()))continue;
             var world=worlds.get(view.dimension());if(world==null)continue;
             var entity=world.getEntity(view.display());if(entity==null||entity.isRemoved())continue;
             var observers=Set.copyOf(PlayerLookup.tracking(entity));if(observers.isEmpty())continue;
@@ -140,6 +141,9 @@ public final class CorpsePhysicsNetwork {
         // Optional field: old servers omit it, updated clients then retain the previous interpolation behavior.
         var n=new CompoundTag();n.putString("id",view.display().toString());n.putString("victim",view.victim()==null?"":view.victim().toString());n.putDouble("x",view.origin().x);n.putDouble("y",view.origin().y);n.putDouble("z",view.origin().z);n.putBoolean("slim",view.slim());n.putLong("revision",frozen?0:view.committedRevision());n.putBoolean("frozen",frozen);n.putBoolean("pinned",pinned);n.putLong("tick",poseTick);n.putInt("step",pose.step());n.putString("definition",pose.definition());n.putFloat("scale",pose.scale());n.putLong("topology",com.kuilunfuzhe.monvhua.features.forensics.CorpsePoseRecord.data(view.skin()).getLongOr("corpse_topology_revision",0));
         n.putBoolean("resting",view.session().resting());
+        n.putBoolean("predict",view.session().continuous()&&!frozen&&!pinned&&!CorpseGrabController.held(view.display())
+                &&!CorpseTransportController.held(view.display())&&!CorpseResidentManager.relocating(view.display())
+                &&!CorpseResidentManager.waitingTerrain(view.display()));
         var parts=new ListTag();for(var id:pose.poses().keySet()){var t=pose.poses().get(id);var part=new CompoundTag();part.putString("id",id);part.putFloat("x",t.x());part.putFloat("y",t.y());part.putFloat("z",t.z());part.putFloat("qx",t.qx());part.putFloat("qy",t.qy());part.putFloat("qz",t.qz());part.putFloat("qw",t.qw());parts.add(part);}n.put("parts",parts);return n;
     }
 }

@@ -8,6 +8,9 @@ import java.util.*;
 
 /** Server-thread-only capture. Order and coordinates are stable for equality-based invalidation. */
 public final class CorpseTerrainSnapshot {
+    static final class Unloaded extends IllegalArgumentException {
+        Unloaded(){super("采样区域区块尚未加载");}
+    }
     private CorpseTerrainSnapshot() {}
     public static List<CorpsePhysicsBridge.Box> capture(ServerLevel world,Vec3 origin) {
         long start=System.nanoTime();
@@ -16,7 +19,7 @@ public final class CorpseTerrainSnapshot {
     private static List<CorpsePhysicsBridge.Box> captureBoxes(ServerLevel world,Vec3 origin){
         var result=new ArrayList<CorpsePhysicsBridge.Box>();
         for(BlockPos pos:BlockPos.betweenClosed(BlockPos.containing(origin.add(-4,-4,-4)),BlockPos.containing(origin.add(4,6,4)))) {
-            if(!world.hasChunkAt(pos))throw new IllegalArgumentException("采样区域区块尚未加载");
+            if(!world.hasChunkAt(pos))throw new Unloaded();
             var state=world.getBlockState(pos);
             if(!state.getFluidState().isEmpty())throw new IllegalArgumentException("初版不支持采样区域内液体");
             for(AABB local:state.getCollisionShape(world,pos).toAabbs()) {

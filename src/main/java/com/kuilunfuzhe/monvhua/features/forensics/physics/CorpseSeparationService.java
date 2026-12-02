@@ -74,6 +74,8 @@ public final class CorpseSeparationService {
         Txn created=null;
         try{
             if(active!=null)throw new IllegalArgumentException("已有肢体分离任务，请稍候");
+            if(CorpseResidentManager.relocating(display.getUUID())||CorpseResidentManager.recovering(display.getUUID()))
+                throw new IllegalArgumentException("正在更新遗体物理位置");
             var world=(ServerLevel)display.level();
             if(!CorpsePhysicsCoordinator.localControl(world.getServer())||!Forensics.hasBinding(display.getItemStack())||!Forensics.valid(world,display.getItemStack(),display.getUUID().toString()))throw new IllegalArgumentException("物理后端或遗体绑定无效");
             var p=CorpsePoseRecord.read(CorpsePoseRecord.data(display.getItemStack())).orElseThrow(()->new IllegalArgumentException("请先生成规范遗体物理姿态"));

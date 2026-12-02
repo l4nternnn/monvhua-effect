@@ -24,19 +24,21 @@ final class CorpseContinuousGameChecks {
         long[] global={0};context.runOnClient(c->global[0]=CorpseHistoryController.get(id[0]).last());context.waitTicks(12);
         context.runOnClient(c->require(CorpseHistoryController.get(id[0]).last()==global[0],"Global tick freeze advanced history"));world.getServer().runCommand("tick unfreeze");
         context.waitTicks(1200); // one minute: initial fall must be gone
-        context.runOnClient(c->{var e=CorpseHistoryController.get(id[0]);require(e.last()>3500&&e.first()>e.last()-300&&e.steps().size()<=61,"Sleep history not rolling");});
+        context.runOnClient(c->{var e=CorpseHistoryController.get(id[0]);require(e.last()-e.first()>=3594&&e.last()-e.first()<=3600&&e.steps().size()<=721,"Sleep history not rolling over 60 seconds");});
         var frozen=new long[1];
         world.getServer().runOnServer(server->{var e=CorpseHistoryController.get(id[0]);var player=server.getPlayerList().getPlayers().getFirst();player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,new net.minecraft.world.item.ItemStack(CorpseHistoryController.History_Cortol_ITEM));aim(player,e);CorpseHistoryController.operate(player,id[0],false);});context.waitTicks(5);
         world.getServer().runOnServer(server->{var player=server.getPlayerList().getPlayers().getFirst();aim(player,CorpseHistoryController.get(id[0]));CorpseHistoryController.operate(player,id[0],true);});
         context.runOnClient(c->{var e=CorpseHistoryController.get(id[0]);c.setScreen(new CorpseTimelineScreen(e,c.getSingleplayerServer(),c.player.getUUID()));});context.waitTicks(3);
-        context.runOnClient(c->{var e=CorpseHistoryController.get(id[0]);c.screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_HOME,0,0);require(e.selectedFrame==e.first()&&e.pose()!=null,"Long timeline cannot pick oldest sample");c.screen.onClose();});context.waitTicks(3);
+        context.runOnClient(c->require(c.screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_HOME,0,0),"Timeline rejected Home"));
+        context.waitFor(c->{var e=CorpseHistoryController.get(id[0]);return e.selectedFrame>=0&&e.selectedFrame<=e.first()+5&&e.pose()!=null;},20);
+        context.runOnClient(c->c.screen.onClose());context.waitTicks(3);
         context.runOnClient(c->require(CorpseHistoryController.get(id[0]).manual,"Timeline cleared manual freeze"));
         context.runOnClient(c->frozen[0]=CorpseHistoryController.get(id[0]).last());
         world.getServer().runOnServer(server->{
             for(BlockPos p:BlockPos.betweenClosed(-4,78,-4,4,78,4))server.overworld().setBlockAndUpdate(p,Blocks.STONE.defaultBlockState());
             for(BlockPos p:BlockPos.betweenClosed(-4,79,-4,4,79,4))server.overworld().setBlockAndUpdate(p,Blocks.AIR.defaultBlockState());
         });context.waitTicks(25);
-        context.runOnClient(c->{var e=CorpseHistoryController.get(id[0]);require(e.last()==frozen[0],"Frozen dirty body moved");});
+        context.runOnClient(c->{var e=CorpseHistoryController.get(id[0]);require(e.last()>frozen[0]&&e.last()-e.first()<=3600&&e.pose()!=null,"Frozen history stopped rolling");});
         world.getServer().runOnServer(server->{var player=server.getPlayerList().getPlayers().getFirst();aim(player,CorpseHistoryController.get(id[0]));CorpseHistoryController.operate(player,id[0],false);});
         context.waitFor(c->{var e=CorpseHistoryController.get(id[0]);return e!=null&&e.session.residentState().generation()==2&&e.session.residentState().phase().equals("SLEEPING");},240);context.waitTicks(5);
         world.getServer().runOnServer(server->{var d=(ItemDisplay)server.overworld().getEntity(id[0]);var data=CorpsePoseRecord.data(d.getItemStack());require(data.getLongOr("corpse_pose_revision",0)==revision[0]+1,"Wake revision wrong");require(CorpsePoseGeometry.supported(server.overworld(),d,data,d.position()),"New pose unsupported");});

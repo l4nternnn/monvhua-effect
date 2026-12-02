@@ -1,23 +1,41 @@
 package com.kuilunfuzhe.monvhua.features.forensics.physics;
 import com.kuilunfuzhe.monvhua.features.forensics.*;
+import com.kuilunfuzhe.monvhua.features.physics_preview.PhysicsPoseDocument;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Display.ItemDisplay;
 import net.minecraft.world.phys.Vec3;
+import java.util.concurrent.CompletableFuture;
 
 /** Server resident ownership. Native state never lives on this thread. */
 public final class CorpseResidentManager {
     private static final Map<UUID,Resident> objects=new ConcurrentHashMap<>();
     private static int cursor;private static long lastTick=Long.MIN_VALUE;private static String last="";
     private static final class Resident {
-        final ItemDisplay display;final ServerLevel world;final Vec3 origin;final CorpsePhysicsBridge.Session session;final boolean slim;final CorpsePhysicsBridge.Request input;final CorpseInitialMotionResolver.Motion motion;final long started=System.nanoTime();UUID victim;
+        final ItemDisplay display;final ServerLevel world;Vec3 origin;CorpsePhysicsBridge.Session session;final boolean slim;final CorpsePhysicsBridge.Request input;final CorpseInitialMotionResolver.Motion motion;final long started=System.nanoTime();UUID victim;
+        CorpseRollingHistory.Frame reference;
+        long referenceTime, recoveryAfter=Long.MIN_VALUE, lastTrackTime=Long.MIN_VALUE;
+        boolean wasHeld, pendingPlacement, waitingTerrain;
+        Rebase rebase;
+        Iterator<CorpseRollingHistory.Frame> recovery;
         Vec3 region=Vec3.ZERO;boolean manipulated;List<CorpsePhysicsBridge.Box> terrain;long terrainRevision,generation,progressTime,clock,sampledTick=Long.MIN_VALUE;boolean dirty;
         net.minecraft.nbt.CompoundTag visual;Vec3 position;String token;float yaw,pitch;org.joml.Matrix4f root;String context;
         Resident(ItemDisplay d,Vec3 o,CorpsePhysicsBridge.Request input,CorpsePhysicsBridge.Session s,CorpseInitialMotionResolver.Motion motion){display=d;world=(ServerLevel)d.level();origin=o;session=s;this.input=input;this.motion=motion;slim=input.slim();terrain=input.terrain();progressTime=world.getGameTime();refresh();}
         void refresh(){visual=EvidenceSnapshots.visualOnly(CorpsePoseRecord.data(display.getItemStack()));position=display.position();yaw=display.getYRot();pitch=display.getXRot();context=display.getItemTransform().name();root=new org.joml.Matrix4f(com.kuilunfuzhe.monvhua.mixin.forensics.CorpseDisplayAccessor.monvhua$transform(display.getEntityData()).getMatrix());token=Forensics.binding(display.getItemStack()).getStringOr("token","");}
         boolean valid(){return !display.isRemoved()&&world.getEntity(display.getUUID())==display&&(!CorpseCarryService.isCarried(display)||CorpseTransportController.owns(display.getUUID(),session))&&position.equals(display.position())&&yaw==display.getYRot()&&pitch==display.getXRot()&&context.equals(display.getItemTransform().name())&&root.equals(com.kuilunfuzhe.monvhua.mixin.forensics.CorpseDisplayAccessor.monvhua$transform(display.getEntityData()).getMatrix(),1e-6f)&&visual.equals(EvidenceSnapshots.visualOnly(CorpsePoseRecord.data(display.getItemStack())))&&token.equals(Forensics.binding(display.getItemStack()).getStringOr("token",""))&&Forensics.valid(world,display.getItemStack(),display.getUUID().toString());}
         boolean moving(){var s=session.residentState();return dirty||s==null||!s.phase().equals("SLEEPING");}
+    }
+    private static final class Rebase {
+        final CompletableFuture<CorpsePhysicsBridge.Transfer> captured;
+        final long started;
+        CorpsePhysicsBridge.Session next;
+        Vec3 origin;
+        List<CorpsePhysicsBridge.Box> terrain;
+        Rebase(Resident resident,long started){
+            captured=resident.session.captureForTransfer();
+            this.started=started;
+        }
     }
     static boolean capacity(int extra){return objects.size()+KomDyingCompat.count()+extra<=16;}
     /** Transfers ownership of an existing living session; it must not be closed by its former owner. */
@@ -60,7 +78,10 @@ public final class CorpseResidentManager {
     }
     public static void victim(UUID id,UUID victim){var r=objects.get(id);if(r!=null)r.victim=victim;}
     public static boolean contains(UUID id){return objects.containsKey(id);}
-    public static boolean moving(UUID id){var r=objects.get(id);return r!=null&&(r.moving()||r.session.residentState().generation()>r.generation);}
+    public static boolean moving(UUID id){var r=objects.get(id);return r!=null&&(r.recovery!=null||r.rebase!=null||r.moving()||r.session.residentState().generation()>r.generation);}
+    public static boolean relocating(UUID id){var r=objects.get(id);return r!=null&&r.rebase!=null;}
+    static boolean recovering(UUID id){var r=objects.get(id);return r!=null&&r.recovery!=null;}
+    static boolean waitingTerrain(UUID id){var r=objects.get(id);return r!=null&&r.waitingTerrain;}
     public static String status(){return "resident="+objects.size()+"/16 moving="+objects.values().stream().filter(Resident::moving).count()+" "+last;}
     static boolean open(ItemDisplay display,Vec3 origin,CorpsePhysicsBridge.Request request,CorpsePhysicsBridge provider,CorpseInitialMotionResolver.Motion motion){
         if(!capacity(1)){CorpsePhysicsDiagnostics.rejected(CorpsePhysicsDiagnostics.Stage.CAPACITY);last="驻留容量已满，保留旧尸体";return false;}
@@ -82,37 +103,265 @@ public final class CorpseResidentManager {
     public static void woundsUpdated(ItemDisplay display){
         var r=objects.get(display.getUUID());if(r==null)return;
         r.refresh();CorpseHistoryController.completed(display);
+        if(r.recovery!=null)return;
         CorpsePhysicsCoordinator.publish(new CorpsePhysicsCoordinator.LiveView(display.getUUID(),r.world.dimension().location().toString(),r.origin,display.getItemStack().copy(),r.slim,r.session,r.victim,CorpsePoseRecord.data(display.getItemStack()).getLongOr("corpse_pose_revision",0)));
     }
     public static void manipulated(UUID id){var r=objects.get(id);if(r!=null)r.manipulated=true;}
-    public static void remove(UUID id){var r=objects.remove(id);if(r!=null)r.session.close();CorpsePhysicsCoordinator.unpublish(id);CorpseHistoryController.remove(id);}
+    public static void remove(UUID id){
+        var r=objects.remove(id);
+        if(r!=null){
+            if(r.rebase!=null&&r.rebase.next!=null)r.rebase.next.close();
+            r.session.close();
+        }
+        CorpsePhysicsCoordinator.unpublish(id);CorpseHistoryController.remove(id);
+    }
     public static void reset(){for(var id:List.copyOf(objects.keySet()))remove(id);cursor=0;lastTick=Long.MIN_VALUE;last="";}
-    public static boolean resume(UUID id){var r=objects.get(id);if(r==null)return false;try{if(!r.valid())throw new IllegalArgumentException("载体已改变");sample(r);return true;}catch(RuntimeException e){fail(r,e.getMessage());return false;}}
+    public static boolean resume(UUID id){var r=objects.get(id);if(r==null)return false;try{if(!r.valid())throw new IllegalArgumentException("载体已改变");sample(r);return true;}catch(CorpseTerrainSnapshot.Unloaded e){r.waitingTerrain=true;return true;}catch(RuntimeException e){fail(r,e.getMessage());return false;}}
+    static void controlFailed(UUID id,RuntimeException error){
+        var r=objects.get(id);
+        if(r!=null)fail(r,error.getMessage());
+    }
+    private static Vec3 localRoot(PhysicsPoseDocument pose){
+        var p=pose.poses().get(pose.rootPart());
+        return new Vec3(p.x(),p.y(),p.z());
+    }
+    private static Vec3 floor(Vec3 v){return new Vec3(Math.floor(v.x),Math.floor(v.y),Math.floor(v.z));}
     private static void sample(Resident r){
         Vec3 center=r.region;
-        if(r.manipulated){var frames=r.session.frames();if(!frames.isEmpty()){var p=frames.getLast().poses().get(frames.getLast().rootPart());var next=new Vec3(Math.floor(p.x()),Math.floor(p.y()),Math.floor(p.z()));if(next.distanceTo(r.region)>1)center=next;}}
-        if(center.length()>120)throw new IllegalArgumentException("已到本次物理空间 120 格移动边界，请放下后重新抓取");
-        var terrain=CorpseTerrainSnapshot.capture(r.world,r.origin.add(center));r.sampledTick=r.world.getGameTime();
+        var frames=r.session.frames();
+        if(!frames.isEmpty()){
+            var next=floor(localRoot(frames.getLast()));
+            if(next.distanceToSqr(r.region)>1)center=next;
+        }
+        if(center.length()>120)throw new IllegalArgumentException("坐标原点重建未能在物理边界内完成");
+        var terrain=CorpseTerrainSnapshot.capture(r.world,r.origin.add(center));r.sampledTick=r.world.getGameTime();r.waitingTerrain=false;
         if(!terrain.equals(r.terrain)||!center.equals(r.region)){r.terrain=terrain;r.region=center;r.dirty=true;r.session.region(terrain,++r.terrainRevision,(float)center.x,(float)center.y,(float)center.z);}
     }
-    public static boolean wake(UUID id){var r=objects.get(id);if(r==null)return false;try{var terrain=CorpseTerrainSnapshot.capture(r.world,r.origin.add(r.region));r.terrain=terrain;r.dirty=true;r.session.region(terrain,++r.terrainRevision,(float)r.region.x,(float)r.region.y,(float)r.region.z);return true;}catch(RuntimeException e){fail(r,e.getMessage());return false;}}
-    private static void fail(Resident r,String reason){reason=Objects.toString(reason,"unknown failure");last="持续模拟停止："+reason;org.slf4j.LoggerFactory.getLogger("monvhua-corpse-physics").warn(last);var stage=reason.startsWith("TIMEOUT")?CorpsePhysicsDiagnostics.Stage.SOLVER_TIMEOUT:reason.startsWith("LEFT_REGION")?CorpsePhysicsDiagnostics.Stage.LEFT_REGION:CorpsePhysicsDiagnostics.Stage.CONTINUOUS_STOPPED;CorpsePhysicsDiagnostics.rejected(stage);remove(r.display.getUUID());}
+    public static boolean wake(UUID id){
+        var r=objects.get(id);if(r==null||r.recovery!=null||r.rebase!=null)return false;
+        try{
+            var terrain=CorpseTerrainSnapshot.capture(r.world,r.origin.add(r.region));
+            r.terrain=terrain;r.dirty=true;r.referenceTime=0;
+            r.session.region(terrain,++r.terrainRevision,(float)r.region.x,(float)r.region.y,(float)r.region.z);
+            return true;
+        }catch(CorpseTerrainSnapshot.Unloaded e){r.waitingTerrain=true;return true;}
+        catch(RuntimeException e){fail(r,e.getMessage());return false;}
+    }
+    private static void fail(Resident r,String reason){
+        if(r.recovery!=null)return;
+        var id=r.display.getUUID();
+        var entry=CorpseHistoryController.get(id);
+        if(entry==null||entry.rolling==null||!r.valid()){remove(id);return;}
+        entry.rolling.expire(r.world.getGameTime()*3);
+        r.recovery=entry.rolling.snapshot().iterator();
+        cancelRebase(id);
+        CorpseTransportController.releaseTarget(id);
+        CorpseGrabController.releaseTarget(id);
+        r.session.close();
+        CorpsePhysicsCoordinator.unpublish(id);
+        CorpseHistoryController.remove(id);
+        reason=Objects.toString(reason,"unknown failure");
+        last="持续模拟停止："+reason;
+        org.slf4j.LoggerFactory.getLogger("monvhua-corpse-physics").warn("{} {}",id,last);
+        var stage=reason.startsWith("TIMEOUT")?CorpsePhysicsDiagnostics.Stage.SOLVER_TIMEOUT:reason.startsWith("LEFT_REGION")?CorpsePhysicsDiagnostics.Stage.LEFT_REGION:CorpsePhysicsDiagnostics.Stage.CONTINUOUS_STOPPED;
+        CorpsePhysicsDiagnostics.rejected(stage);
+    }
+
+    private static CorpsePoseRecord staticRecord(Resident r, CorpseRollingHistory.Frame frame, Vec3 anchor, boolean tracking){
+        var pose=CorpseRollingHistory.translated(frame,anchor);
+        long revision=Math.max(1,CorpsePoseRecord.data(r.display.getItemStack()).getLongOr("corpse_pose_revision",0)
+                +(tracking?0:1));
+        return new CorpsePoseRecord(revision,"frozen_static",r.slim?"slim":"default",pose.poses(),pose.definition(),pose.scale());
+    }
+
+    private static void recover(Resident r){
+        var id=r.display.getUUID();
+        if(!r.valid()){remove(id);return;}
+        long oldest=r.recoveryAfter;
+        // Keep the search chronological while limiting world collision queries per server tick.
+        for(int i=0;i<8&&r.recovery.hasNext();i++){
+            var frame=r.recovery.next();
+            if(frame.tick()<oldest)continue;
+            var anchor=floor(frame.origin().add(localRoot(frame.pose())));
+            try{
+                CorpsePoseService.applyFrozen(r.display,staticRecord(r,frame,anchor,false),anchor);
+                remove(id);
+                last="异常恢复到历史帧 "+frame.tick();
+                return;
+            }catch(IllegalArgumentException rejected){/* Try the next available frame. */}
+        }
+        if(!r.recovery.hasNext()){
+            last="没有可放置的历史帧，保留已提交姿势；参考帧="+(r.reference==null?"无":r.reference.tick());
+            remove(id);
+        }
+    }
+
+    public static void cancelRebase(UUID id){
+        var r=objects.get(id);
+        if(r==null||r.rebase==null)return;
+        if(r.rebase.next!=null)r.rebase.next.close();
+        r.rebase=null;
+        r.session.releaseTransfer();
+    }
+
+    private static void rebase(Resident r){
+        var transaction=r.rebase;
+        if(r.world.getGameTime()-transaction.started>60)throw new IllegalStateException("坐标原点重建超时");
+        if(!transaction.captured.isDone())return;
+        if(transaction.next==null){
+            var transfer=transaction.captured.join();
+            transaction.origin=floor(r.origin.add(localRoot(transfer.pose())));
+            transaction.terrain=CorpseTerrainSnapshot.capture(r.world,transaction.origin);
+            var shifted=CorpseRollingHistory.translated(new CorpseRollingHistory.Frame(0,r.origin,transfer.pose()),transaction.origin);
+            var input=r.input;
+            var request=new CorpsePhysicsBridge.Request(input.slim(),input.yaw(),input.speed(),transaction.terrain,
+                    input.motion(),input.profile(),input.scale(),input.parts());
+            transaction.next=CorpsePhysicsCoordinator.diagnosticProvider(r.world.getServer()).prepare(request,
+                    new CorpsePhysicsBridge.Transfer(shifted,transfer.velocities()));
+        }
+        if(!transaction.next.ready().isDone())return;
+        transaction.next.ready().join();
+        var old=r.session;
+        transaction.next.historySeconds(1);
+        transaction.next.releaseTransfer();
+        r.session=transaction.next;
+        r.origin=transaction.origin;
+        r.terrain=transaction.terrain;
+        r.region=Vec3.ZERO;
+        r.terrainRevision=r.generation=r.clock=0;
+        r.progressTime=r.world.getGameTime();
+        r.rebase=null;
+        r.dirty=false;
+        r.waitingTerrain=false;
+        var view=view(r,0);
+        CorpseHistoryController.replaceSession(r.display,view);
+        CorpsePhysicsCoordinator.publish(view);
+        old.close();
+        last="物理原点已重定位至 "+r.origin;
+    }
+
+    private static CorpsePhysicsCoordinator.LiveView view(Resident r,long revision){
+        return new CorpsePhysicsCoordinator.LiveView(r.display.getUUID(),r.world.dimension().location().toString(),
+                r.origin,r.display.getItemStack().copy(),r.slim,r.session,r.victim,revision);
+    }
+
+    private static void record(Resident r, CorpseHistoryController.Entry entry, boolean held, boolean sleeping, long now){
+        if(entry.rolling==null)return;
+        var frames=r.session.published();
+        if(frames.isEmpty()){entry.rolling.expire(now*3);return;}
+        var pose=frames.getLast().pose();
+        for(var part:pose.poses().values()){
+            if(!Float.isFinite(part.x())||!Float.isFinite(part.y())||!Float.isFinite(part.z())
+                    ||!part.rotation().isFinite()||Math.abs(part.rotation().lengthSquared()-1)>1e-3f)
+                throw new IllegalArgumentException("无效物理姿态");
+        }
+        entry.rolling.record(now*3,r.origin,pose);
+        var frame=new CorpseRollingHistory.Frame(now*3,r.origin,pose);
+        long time=System.nanoTime();
+        if(r.wasHeld&&!held)r.pendingPlacement=true;
+        if(held)r.pendingPlacement=false;
+        r.wasHeld=held;
+        boolean checkpoint=time-r.referenceTime>=5_000_000_000L||r.pendingPlacement;
+        if(sleeping){
+            // The sleeping generation is committed through applyGenerated, including ground support checks.
+            if(!entry.frozen()&&!r.dirty&&r.generation>0&&checkpoint){
+                r.reference=frame;
+                r.referenceTime=time;
+            }
+            return;
+        }
+        Vec3 root=r.origin.add(localRoot(pose));
+        if(!entry.frozen()&&(r.lastTrackTime==Long.MIN_VALUE||now-r.lastTrackTime>=4)
+                &&(checkpoint||root.distanceToSqr(r.display.position())>.25)){
+            r.lastTrackTime=now;
+            Vec3 anchor=root;
+            try{
+                var previous=CorpsePoseRecord.read(CorpsePoseRecord.data(r.display.getItemStack()));
+                var record=staticRecord(r,frame,anchor,true);
+                if(previous.isEmpty()||!previous.get().parts().equals(record.parts())||!anchor.equals(r.display.position())){
+                    CorpsePoseService.trackResident(r.display,record,anchor);
+                    r.refresh();
+                    CorpseHistoryController.completed(r.display);
+                    entry.view=view(r,0);
+                }
+                if(checkpoint||r.reference==null){
+                    r.reference=frame;
+                    r.referenceTime=time;
+                    if(r.pendingPlacement){
+                        r.recoveryAfter=frame.tick();
+                        r.pendingPlacement=false;
+                    }
+                    CorpseSeparationService.recordObject(r.display);
+                }
+            }catch(IllegalArgumentException rejected){
+                // Native contact settling can temporarily disagree with display geometry.
+                // Retain the last validated carrier and cap the retry rate during movement.
+                r.referenceTime=time;
+            }
+        }
+    }
+
+    private static boolean nearTerrainEdge(PhysicsPoseDocument pose, Vec3 center, boolean slim){
+        for(var part:pose.poses().entrySet()){
+            var p=part.getValue();
+            var size=com.kuilunfuzhe.monvhua.features.physics_preview.StandardBodyPhysicsAdapter.size(part.getKey(),slim);
+            double radius=size.length()*.5*pose.scale();
+            // Reserve room for the next worker batch even if a part rotates before resampling.
+            if(Math.abs(p.x()-center.x)+radius>3||Math.abs(p.z()-center.z)+radius>3
+                    ||p.y()-center.y-radius < -3||p.y()-center.y+radius>5)return true;
+        }
+        return false;
+    }
     public static void tick(){
         var all=List.copyOf(objects.values());
         if(all.isEmpty())return;long currentTick=all.getFirst().world.getGameTime();if(currentTick==lastTick)return;lastTick=currentTick;
-        for(int i=0;i<Math.min(2,all.size());i++){var r=all.get(Math.floorMod(cursor++,all.size()));if(CorpseSeparationService.busy(r.display.getUUID()))continue;try{sample(r);}catch(RuntimeException e){fail(r,e.getMessage());}}
+        for(int i=0;i<Math.min(2,all.size());i++){
+            var r=all.get(Math.floorMod(cursor++,all.size()));
+            if(r.recovery!=null||r.rebase!=null||CorpseSeparationService.busy(r.display.getUUID()))continue;
+            try{if(r.valid())sample(r);}
+            catch(CorpseTerrainSnapshot.Unloaded e){r.waitingTerrain=true;}
+            catch(RuntimeException e){fail(r,e.getMessage());}
+        }
         for(var r:List.copyOf(objects.values()))try{
             if(CorpseSeparationService.busy(r.display.getUUID())){r.progressTime=r.world.getGameTime();continue;}
             if(!r.valid()){org.slf4j.LoggerFactory.getLogger("monvhua-corpse-physics").info("Resident carrier invalidated: removed={} carried={} position={} visual={} token={}",r.display.isRemoved(),CorpseCarryService.isCarried(r.display),r.position.equals(r.display.position()),r.visual.equals(EvidenceSnapshots.visualOnly(CorpsePoseRecord.data(r.display.getItemStack()))),r.token.equals(Forensics.binding(r.display.getItemStack()).getStringOr("token","")));remove(r.display.getUUID());continue;}
-            if(CorpseHistoryController.get(r.display.getUUID())==null){fail(r,"历史载体已改变或丢失");continue;}
-            boolean held=CorpseGrabController.held(r.display.getUUID())||CorpseTransportController.held(r.display.getUUID());
-            if(held&&r.sampledTick!=r.world.getGameTime()&&!r.session.paused())sample(r);
+            if(r.recovery!=null){recover(r);continue;}
+            var id=r.display.getUUID();
+            var entry=CorpseHistoryController.get(id);
+            if(entry==null){fail(r,"历史载体已改变或丢失");continue;}
+            long now=r.world.getGameTime();
+            if(r.rebase!=null){
+                try{rebase(r);}
+                catch(CorpseTerrainSnapshot.Unloaded e){cancelRebase(id);r.waitingTerrain=true;}
+                catch(java.util.concurrent.CompletionException e){
+                    boolean capturing=r.rebase.next==null;
+                    long started=r.rebase.started;
+                    cancelRebase(id);
+                    if(!capturing)throw e;
+                    // This tick's controllers were held back. Retry after the queued control drained.
+                    r.rebase=new Rebase(r,started);
+                }
+                entry.rolling.expire(now*3);r.progressTime=now;continue;
+            }
+            boolean held=CorpseGrabController.held(id)||CorpseTransportController.held(id);
             var state=r.session.residentState();
             if(state.phase().equals("FAILED")||state.phase().equals("CLOSED")){fail(r,state.failure());continue;}
-            long now=r.world.getGameTime();if(state.tick()!=r.clock||state.paused()||CorpseIdlePolicy.resting(state)){r.clock=state.tick();r.progressTime=now;}
+            record(r,entry,held,state.phase().equals("SLEEPING"),now);
+            var frames=r.session.frames();
+            if(!state.paused()&&!entry.frozen()&&!r.waitingTerrain
+                    &&!frames.isEmpty()&&localRoot(frames.getLast()).lengthSqr()>80*80){
+                r.rebase=new Rebase(r,now);
+                continue;
+            }
+            boolean edge=!frames.isEmpty()&&nearTerrainEdge(frames.getLast(),r.region,r.slim);
+            if(r.waitingTerrain||edge&&r.sampledTick!=now){
+                r.progressTime=now;
+                continue;
+            }
+            if(state.tick()!=r.clock||state.paused()||CorpseIdlePolicy.resting(state)){r.clock=state.tick();r.progressTime=now;}
             if(now-r.progressTime>60){fail(r,"无模拟进展");continue;}
             if(state.terrainRevision()==r.terrainRevision)r.dirty=false;
-            if(CorpseIdlePolicy.advance(state,held,r.dirty)){
+            if(!r.dirty&&CorpseIdlePolicy.advance(state,held,false)){
                 r.session.advanceClock(state.tick()+3);CorpsePerformance.count(CorpsePerformance.Counter.PHYSICS_ADVANCED);
             }else if(CorpseIdlePolicy.resting(state))CorpsePerformance.count(CorpsePerformance.Counter.PHYSICS_IDLE_SKIPPED);
             if(!r.moving()&&state.generation()>r.generation){
@@ -134,6 +383,12 @@ public final class CorpseResidentManager {
                     diagnostics.putString("run_policy","CONTINUOUS");diagnostics.putInt("algorithm_version",CorpsePhysicsBridge.ALGORITHM_VERSION);corpse.put("pose_generation_diagnostics",diagnostics);
                 }
                 corpse.putLong("continuous_generation",state.generation());corpse.putLong("continuous_tick",state.tick());store.setDirty();
+                r.reference=new CorpseRollingHistory.Frame(now*3,r.origin,pose);
+                r.referenceTime=System.nanoTime();
+                if(r.pendingPlacement){
+                    r.recoveryAfter=now*3;
+                    r.pendingPlacement=false;
+                }
                 r.generation=state.generation();r.refresh();CorpseHistoryController.completed(r.display);var h=CorpseHistoryController.get(r.display.getUUID());if(h!=null){var v=h.view;CorpsePhysicsCoordinator.publish(new CorpsePhysicsCoordinator.LiveView(v.display(),v.dimension(),v.origin(),r.display.getItemStack().copy(),v.slim(),v.session(),r.victim,CorpsePoseRecord.data(r.display.getItemStack()).getLongOr("corpse_pose_revision",0)));}last="休眠 generation="+r.generation+" tick="+state.tick();
             }else if(r.moving()&&!CorpseHistoryController.paused(r.display.getUUID())){
                 var history=CorpseHistoryController.get(r.display.getUUID());if(history!=null){var v=history.view;CorpsePhysicsCoordinator.publish(new CorpsePhysicsCoordinator.LiveView(v.display(),v.dimension(),v.origin(),v.skin(),v.slim(),v.session(),r.victim,0));}

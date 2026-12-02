@@ -28,16 +28,21 @@ public final class CorpsePoseService {
     }
     public static void applyGenerated(ItemDisplay display,CorpsePoseRecord record,Vec3 origin) {
         if(record.source().equals("frozen_static"))throw new IllegalArgumentException("冻结姿态必须使用显式静态提交");
-        apply(display,record,origin,false);
+        apply(display,record,origin,false,false);
     }
     public static void applyFrozen(ItemDisplay display,CorpsePoseRecord record,Vec3 origin){
         if(!record.source().equals("frozen_static"))throw new IllegalArgumentException("不是冻结静态姿态");
-        apply(display,record,origin,true);
+        apply(display,record,origin,true,false);
     }
-    private static void apply(ItemDisplay display,CorpsePoseRecord record,Vec3 origin,boolean frozen){
+    /** Bounded updates of the tracked carrier during a validated resident simulation. */
+    public static void trackResident(ItemDisplay display,CorpsePoseRecord record,Vec3 origin){
+        if(!record.source().equals("frozen_static"))throw new IllegalArgumentException("Invalid tracking pose");
+        apply(display,record,origin,true,true);
+    }
+    private static void apply(ItemDisplay display,CorpsePoseRecord record,Vec3 origin,boolean frozen,boolean tracking){
         var world=(ServerLevel)display.level();var link=BodyPartManager.DISPLAY_TO_INTERACTION.get(display.getUUID());
         if(link==null||!(world.getEntity(link) instanceof Interaction))throw new IllegalArgumentException("交互载体未加载");
-        if(CorpseCarryService.isCarried(display))throw new IllegalArgumentException("载体正在搬运");
+        if(!tracking&&CorpseCarryService.isCarried(display))throw new IllegalArgumentException("载体正在搬运");
         var stack=display.getItemStack().copy();var data=CorpsePoseRecord.data(stack);
         data.putFloat("corpse_scale",record.scale());data.put(CorpsePoseRecord.KEY,record.encode());data.putLong("corpse_pose_revision",record.revision());data.putString("arm_model",record.armModel());
         var candidate=net.minecraft.world.entity.EntityType.ITEM_DISPLAY.create(world,net.minecraft.world.entity.EntitySpawnReason.TRIGGERED);
@@ -49,6 +54,11 @@ public final class CorpsePoseService {
         }else validateGeometry(candidate,data,origin);
         display.setTransformation(new Transformation(new org.joml.Matrix4f()));display.setYRot(0);display.setXRot(0);
         display.setItemTransform(net.minecraft.world.item.ItemDisplayContext.NONE);display.setPos(origin);
+        if(tracking){
+            display.setItemStack(stack);
+            CorpseGeometrySync.update(display);
+            return;
+        }
         commitStatic(display,data);
         var store=ForensicStore.get(world.getServer());var corpse=store.corpse(Forensics.binding(stack).getStringOr("id",""));
         if(!frozen&&!corpse.contains("initial_generated_pose"))corpse.put("initial_generated_pose",record.encode());

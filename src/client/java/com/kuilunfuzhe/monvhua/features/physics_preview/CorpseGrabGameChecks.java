@@ -20,13 +20,46 @@ final class CorpseGrabGameChecks {
             require(!CorpseResidentManager.contains(staticId),"Reload restarted static physics");
         });
     }
+    private static void verifyStaticTakeover(ClientGameTestContext context,TestSingleplayerContext world){
+        world.getServer().runOnServer(server->{
+            var d=(net.minecraft.world.entity.Display.ItemDisplay)server.overworld().getEntity(staticId);
+            var player=server.getPlayerList().getPlayers().getFirst();
+            var record=com.kuilunfuzhe.monvhua.features.forensics.CorpsePoseRecord.decode(staticData);
+            var arm=record.parts().get("right_arm");
+            var target=d.position().add(arm.x(),arm.y(),arm.z());
+            aim(player,target);
+            player.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(CorpseGrabController.ITEM));
+            CorpseGrabController.toggle(player,true);
+            var grabbed=CorpseGrabController.status(player.getUUID());
+            require(grabbed!=null&&grabbed.id().equals(staticId)&&grabbed.local(),"First static click did not take local ownership");
+            var session=CorpseHistoryController.get(staticId).session;
+            require(session.residentState().tick()==0,"Seed stepped before the first grab was queued");
+        });
+        context.waitFor(c->{
+            var entry=CorpseHistoryController.get(staticId);
+            return entry!=null&&entry.session.residentState().tick()>0&&"right_arm".equals(entry.session.dynamicPart());
+        },40);
+        world.getServer().runOnServer(server->{
+            var entry=CorpseHistoryController.get(staticId);
+            var saved=com.kuilunfuzhe.monvhua.features.forensics.CorpsePoseRecord.decode(staticData);
+            var before=saved.parts().get("torso");
+            var now=entry.session.frames().getLast().poses().get("torso");
+            require(Math.abs(now.y()-before.y())<1e-5,"Static takeover let the unselected torso fall");
+            CorpseGrabController.release(server.getPlayerList().getPlayers().getFirst().getUUID());
+            CorpseResidentManager.remove(staticId);
+        });
+    }
+    private static void aim(net.minecraft.server.level.ServerPlayer player,Vec3 target){
+        player.teleportTo(target.x,target.y+1.1,target.z);
+        player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,target);
+    }
     private static void verifySlots(ClientGameTestContext context,TestSingleplayerContext world,UUID id,UUID playerId){
         var pinnedArm=new java.util.concurrent.atomic.AtomicReference<PhysicsPoseDocument.Pose>();
         for(String selected:java.util.List.of("right_arm","left_arm")){
             world.getServer().runOnServer(server->{
                 var p=server.getPlayerList().getPlayer(playerId);var e=CorpseHistoryController.get(id);
                 var part=e.session.frames().getLast().poses().get(selected);var target=e.view.origin().add(part.x(),part.y(),part.z());
-                p.teleportTo(target.x,target.y+1.1,target.z);p.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,target);
+                aim(p,target);
                 var hit=CorpseGrabController.pick(p);require(hit!=null&&hit.part().equals(selected),"Test aim missed limb: "+selected+" hit="+hit);
                 CorpseGrabController.toggle(p,true);require(CorpseGrabController.status(playerId)!=null,"Pinned corpse refused another limb");
             });
@@ -35,6 +68,19 @@ final class CorpseGrabGameChecks {
                 var e=CorpseHistoryController.get(id);
                 require(selected.equals(e.session.dynamicPart()),"Wrong active limb slot");
                 if(pinnedArm.get()!=null){var now=e.session.frames().getLast().poses().get("right_arm");var old=pinnedArm.get();require(Math.abs(now.x()-old.x())+Math.abs(now.y()-old.y())+Math.abs(now.z()-old.z())<1e-5&&now.rotation().equals(old.rotation(),1e-5f),"Previous arm moved while editing another limb");}
+                CorpseGrabController.range(server.getPlayerList().getPlayer(playerId));
+                var status=CorpseGrabController.status(playerId);
+                require(status!=null&&status.id().equals(id)&&status.part().equals(selected)&&!status.local(),"Local to whole-body switch lost grab");
+            });
+            context.waitFor(c->CorpseHistoryController.get(id).session.dynamicPart()==null,40);
+            world.getServer().runOnServer(server->{
+                var p=server.getPlayerList().getPlayer(playerId);
+                CorpseGrabController.range(p);
+                var status=CorpseGrabController.status(playerId);
+                require(status!=null&&status.id().equals(id)&&status.part().equals(selected)&&status.local(),"Whole-body to local switch lost grab");
+            });
+            context.waitFor(c->selected.equals(CorpseHistoryController.get(id).session.dynamicPart()),40);
+            world.getServer().runOnServer(server->{
                 CorpseGrabController.freeze(server.getPlayerList().getPlayer(playerId),true);
                 require(CorpseGrabController.status(playerId)==null,"Limb freeze retained grab ownership");
             });
@@ -42,7 +88,14 @@ final class CorpseGrabGameChecks {
             world.getServer().runOnServer(server->{var e=CorpseHistoryController.get(id);require(!e.manual&&!e.session.paused(),"Local pin paused whole session");require("none".equals(e.session.dynamicPart()),"Frozen limb still occupies slot");if(selected.equals("right_arm"))pinnedArm.set(e.session.frames().getLast().poses().get(selected));});
         }
         // Pinned bodies qualify for static confirmation, even though their rolling history clock continues.
-        world.getServer().runOnServer(server->{var p=server.getPlayerList().getPlayer(playerId);CorpseGrabController.staticPress(p);require(CorpseResidentManager.contains(id),"First static press converted pinned pose");CorpseGrabController.clearStaticConfirmation(playerId);CorpseGrabController.range(p);});
+        world.getServer().runOnServer(server->{
+            var p=server.getPlayerList().getPlayer(playerId);
+            aimAtTorso(p,id);
+            CorpseGrabController.staticPress(p);
+            require(CorpseResidentManager.contains(id),"First static press converted pinned pose");
+            CorpseGrabController.clearStaticConfirmation(playerId);
+            CorpseGrabController.freeze(p);
+        });
         context.waitFor(c->{var e=CorpseHistoryController.get(id);return e!=null&&e.session.residentState().phase().equals("SLEEPING");},300);
         context.waitTicks(4);
     }
@@ -54,7 +107,7 @@ final class CorpseGrabGameChecks {
             var t=e.session.frames().getLast().poses().get("torso");var target=e.view.origin().add(t.x(),t.y(),t.z());p.teleportTo(target.x,target.y+1,target.z+1);p.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,target);
             CorpseGrabController.freeze(p);
         });
-        context.waitFor(c->CorpseHistoryController.get(id).confirmed(),40);
+        context.waitFor(c->"none".equals(CorpseHistoryController.get(id).session.dynamicPart()),40);
         world.getServer().runOnServer(server->{
             var e=CorpseHistoryController.get(id);before.set(e.session.frames().getLast());
             for(var pos:BlockPos.betweenClosed(-8,79,-8,8,79,8))server.overworld().setBlockAndUpdate(pos,net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
@@ -99,18 +152,28 @@ final class CorpseGrabGameChecks {
             CorpseGrabClient.button(org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT,org.lwjgl.glfw.GLFW.GLFW_RELEASE);
         });
         context.takeScreenshot("physics-g6-grab");
-        long[] frozen={0};
-        world.getServer().runOnServer(server->CorpseGrabController.freeze(server.getPlayerList().getPlayer(playerId[0])));context.waitTicks(3);
-        context.runOnClient(c->frozen[0]=CorpseHistoryController.get(id[0]).last());context.waitTicks(8);
-        context.runOnClient(c->require(CorpseHistoryController.get(id[0]).last()==frozen[0],"Frozen grab advanced"));
-        world.getServer().runOnServer(server->{var p=server.getPlayerList().getPlayer(playerId[0]);CorpseGrabController.release(p.getUUID());CorpseGrabController.freeze(p);});
-        // Freeze without a held selection uses picking; explicitly restore the entry if the player moved.
-        world.getServer().runOnServer(server->{var e=CorpseHistoryController.get(id[0]);if(e.manual){e.manual=false;e.session.setPaused(false);}});
+        world.getServer().runOnServer(server->CorpseGrabController.freeze(server.getPlayerList().getPlayer(playerId[0])));
+        context.waitFor(c->"none".equals(CorpseHistoryController.get(id[0]).session.dynamicPart()),40);
+        var frozen=new java.util.concurrent.atomic.AtomicReference<Map<String,PhysicsPoseDocument.Pose>>();
+        world.getServer().runOnServer(server->frozen.set(CorpseHistoryController.get(id[0]).session.frames().getLast().poses()));
+        context.waitTicks(8);
+        world.getServer().runOnServer(server->require(CorpseHistoryController.get(id[0]).session.frames().getLast().poses().equals(frozen.get()),"Frozen grab pose moved"));
+        world.getServer().runOnServer(server->{
+            var p=server.getPlayerList().getPlayer(playerId[0]);
+            aimAtTorso(p,id[0]);
+            CorpseGrabController.freeze(p);
+        });
         context.waitFor(c->{var e=CorpseHistoryController.get(id[0]);require(e!=null,"Grab lost resident: "+CorpsePhysicsCoordinator.status());return e.session.residentState().phase().equals("SLEEPING");},300);context.waitTicks(8);
         world.getServer().runOnServer(server->{require(CorpseGrabController.status(playerId[0])==null,"Released ownership retained");var d=(net.minecraft.world.entity.Display.ItemDisplay)server.overworld().getEntity(id[0]);require(!CorpsePhysicsCoordinator.pending(d),"Settled interactions still blocked");});
         context.takeScreenshot("physics-g6-released");
         verifySlots(context,world,id[0],playerId[0]);
         verifyStatic(context,world,id[0],playerId[0]);
+        verifyStaticTakeover(context,world);
         try{java.nio.file.Files.writeString(PhysicsPreviewClient.instance.directory().getParent().resolve("physics-g6-test.txt"),"PASS dedicated item, authority pick/grab, distance/rotation updates, freeze, release and settled commit; actual hand-operated mouse feel pending\n");}catch(java.io.IOException e){throw new AssertionError(e);}
+    }
+    private static void aimAtTorso(net.minecraft.server.level.ServerPlayer player,UUID id){
+        var entry=CorpseHistoryController.get(id);
+        var torso=entry.session.frames().getLast().poses().get("torso");
+        aim(player,entry.view.origin().add(torso.x(),torso.y(),torso.z()));
     }
 }

@@ -72,7 +72,7 @@ public final class RemoteCorpsePhysics {
                 if(display.getYRot()!=0||display.getXRot()!=0||display.getItemTransform()!=net.minecraft.world.item.ItemDisplayContext.NONE
                         ||!com.kuilunfuzhe.monvhua.mixin.forensics.CorpseDisplayAccessor.monvhua$transform(display.getEntityData()).getMatrix().equals(new org.joml.Matrix4f(),1e-6f))continue;
                 var record=com.kuilunfuzhe.monvhua.features.forensics.CorpsePoseRecord.read(com.kuilunfuzhe.monvhua.features.forensics.CorpsePoseRecord.data(display.getItemStack()));if(record.isEmpty())continue;
-                var p=record.get();var session=new Session();session.add(0,new PhysicsPoseDocument("SETTLED",0,p.parts(),0,"overlay",p.definition(),p.scale()));
+                var p=record.get();var session=new Session();session.add(0,new PhysicsPoseDocument("SETTLED",0,p.parts(),0,"overlay",p.definition(),p.scale()),System.nanoTime());
                 result.add(new CorpsePhysicsCoordinator.LiveView(display.getUUID(),c.level.dimension().location().toString(),display.position(),display.getItemStack(),p.armModel().equals("slim"),session,null,p.revision()));
             }
         }return result;
@@ -104,20 +104,57 @@ public final class RemoteCorpsePhysics {
             try{UUID id=UUID.fromString(n.getStringOr("id",""));if(n.getLongOr("revision",0)>0&&acknowledged.getOrDefault(id,-1L)==n.getLongOr("revision",0)){keep.add(id);continue;}ItemDisplay display=displays.get(id);if(display==null)continue;
             var parts=new LinkedHashMap<String,PhysicsPoseDocument.Pose>();for(var item:n.getListOrEmpty("parts"))if(item instanceof CompoundTag p)parts.put(p.getStringOr("id",""),new PhysicsPoseDocument.Pose(p.getFloatOr("x",0),p.getFloatOr("y",0),p.getFloatOr("z",0),p.getFloatOr("qx",0),p.getFloatOr("qy",0),p.getFloatOr("qz",0),p.getFloatOr("qw",1)));
             PhysicsPoseDocument.validateParts(parts.keySet());
-            var old=views.get(id);long topology=n.getLongOr("topology",0);if(topology<0||old!=null&&((Session)old.session()).topology>topology){keep.add(id);continue;}var session=old==null||((Session)old.session()).topology!=topology||old.session().frames().isEmpty()||!old.session().frames().getLast().poses().keySet().equals(parts.keySet())?new Session():(Session)old.session();
-            session.topology=topology;var pose=new PhysicsPoseDocument("SIMULATING",n.getIntOr("step",0),parts,0,"server",n.getStringOr("definition","standard_six_v1"),n.getFloatOr("scale",1));session.frozen=n.getBooleanOr("frozen",false);session.pinned=n.getBooleanOr("pinned",false);session.resting=n.getBooleanOr("resting",false);session.add(n.getLongOr("tick",0),pose);
-            String victim=n.getStringOr("victim","");views.put(id,new CorpsePhysicsCoordinator.LiveView(id,data.getStringOr("dimension",""),new Vec3(n.getDoubleOr("x",0),n.getDoubleOr("y",0),n.getDoubleOr("z",0)),display.getItemStack().copy(),n.getBooleanOr("slim",false),session,victim.isEmpty()?null:UUID.fromString(victim),n.getLongOr("revision",0)));keep.add(id);
+            var old=views.get(id);
+            var origin=new Vec3(n.getDoubleOr("x",0),n.getDoubleOr("y",0),n.getDoubleOr("z",0));
+            long topology=n.getLongOr("topology",0);
+            if(topology<0||old!=null&&((Session)old.session()).topology>topology){keep.add(id);continue;}
+            boolean frozen=n.getBooleanOr("frozen",false);
+            var session=old==null||!origin.equals(old.origin())||old.session().paused()!=frozen
+                    ||((Session)old.session()).topology!=topology||old.session().frames().isEmpty()
+                    ||!old.session().frames().getLast().poses().keySet().equals(parts.keySet())?new Session():(Session)old.session();
+            session.topology=topology;var pose=new PhysicsPoseDocument("SIMULATING",n.getIntOr("step",0),parts,0,"server",n.getStringOr("definition","standard_six_v1"),n.getFloatOr("scale",1));session.frozen=frozen;session.pinned=n.getBooleanOr("pinned",false);session.resting=n.getBooleanOr("resting",false);session.predict=n.getBooleanOr("predict",false);
+            session.add(n.getLongOr("tick",0),pose,received);
+            String victim=n.getStringOr("victim","");views.put(id,new CorpsePhysicsCoordinator.LiveView(id,data.getStringOr("dimension",""),origin,display.getItemStack().copy(),n.getBooleanOr("slim",false),session,victim.isEmpty()?null:UUID.fromString(victim),n.getLongOr("revision",0)));keep.add(id);
         }catch(IllegalArgumentException ignored){} }views.keySet().retainAll(keep);acknowledged.keySet().retainAll(keep);
         var timelineData=data.getCompoundOrEmpty("timeline");timeline=timelineData.isEmpty()?null:new Timeline(UUID.fromString(timelineData.getStringOr("id","")),timelineData.getBooleanOr("confirmed",false),timelineData.getBooleanOr("manual",false),timelineData.getBooleanOr("active",false),timelineData.getLongOr("selected",-1),timelineData.getLongArray("steps").orElse(new long[0]));
         if(timeline!=null&&pendingTimeline!=null&&c.screen==null){pendingTimeline=null;c.setScreen(new RemoteCorpseTimelineScreen(timeline.id()));}
         status=CorpsePhysicsNetwork.decodeGrabStatus(data.getCompoundOrEmpty("grab"));
     }
+    static boolean canPredict(CorpsePhysicsBridge.Session source){
+        return source instanceof Session session&&session.predict&&!session.frozen&&!session.pinned&&!session.resting;
+    }
+    static Vec3 prediction(CorpsePhysicsBridge.Session source,long now){
+        if(!canPredict(source))return Vec3.ZERO;
+        var session=(Session)source;
+        double seconds=Math.clamp((now-session.lastSample)*1e-9,0,.2);
+        var offset=session.velocity.scale(seconds);
+        return offset.lengthSqr()>.09?offset.normalize().scale(.3):offset;
+    }
+
     private static final class Session implements CorpsePhysicsBridge.Session {
-        private boolean frozen,pinned,resting;private long topology;
+        private boolean frozen,pinned,resting,predict;private long topology,lastSample;
+        private Vec3 velocity=Vec3.ZERO;
         public boolean paused(){return frozen;}
         public boolean resting(){return resting;}
         private final List<CorpsePhysicsBridge.TimedPose> frames=new ArrayList<>();
-        void add(long tick,PhysicsPoseDocument p){if(!frames.isEmpty()&&frames.getLast().tick()>tick)frames.clear();if(!frames.isEmpty()&&frames.getLast().tick()==tick)frames.removeLast();frames.add(new CorpsePhysicsBridge.TimedPose(tick,p));while(frames.size()>8)frames.removeFirst();}
+        void add(long tick,PhysicsPoseDocument p,long receivedAt){
+            if(!frames.isEmpty()&&frames.getLast().tick()>tick){frames.clear();velocity=Vec3.ZERO;}
+            if(!frames.isEmpty()&&frames.getLast().tick()==tick){
+                frames.removeLast();
+            }else{
+                if(!frames.isEmpty()&&predict&&receivedAt-lastSample<=400_000_000L){
+                    var old=frames.getLast();
+                    var a=old.pose().poses().get(p.rootPart());var b=p.poses().get(p.rootPart());
+                    double dt=Math.max((tick-old.tick())/60.0,(receivedAt-lastSample)*1e-9);
+                    velocity=new Vec3(b.x()-a.x(),b.y()-a.y(),b.z()-a.z()).scale(1/dt);
+                    if(!Double.isFinite(velocity.lengthSqr())||velocity.lengthSqr()>144)velocity=Vec3.ZERO;
+                }else velocity=Vec3.ZERO;
+                lastSample=receivedAt;
+            }
+            if(!predict||resting)velocity=Vec3.ZERO;
+            frames.add(new CorpsePhysicsBridge.TimedPose(tick,p));
+            while(frames.size()>8)frames.removeFirst();
+        }
         public List<PhysicsPoseDocument> frames(){return frames.stream().map(CorpsePhysicsBridge.TimedPose::pose).toList();}
         public List<CorpsePhysicsBridge.TimedPose> published(){return List.copyOf(frames);}
         public void advanceTo(int step){}public CompletableFuture<PhysicsPoseDocument> completion(){return new CompletableFuture<>();}public void close(){frames.clear();}

@@ -102,11 +102,12 @@ public final class CorpseTransportController {
         var packet=new com.kuilunfuzhe.monvhua.network.carryentity.CarryPoseSyncS2CPacket(s.player.getId(),active?1:0,-1);
         for(var viewer:s.player.getServer().getPlayerList().getPlayers())net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(viewer,packet);
     }
-    public static void release(UUID player){var s=sessions.remove(player);if(s==null)return;com.kuilunfuzhe.monvhua.features.forensics.blood.BloodMotionEvidenceService.release(s.display.getUUID());try{if(s.entry.valid)send(s,false);}catch(RuntimeException error){CorpseResidentManager.remove(s.display.getUUID());}finally{pose(s,false);BloodTraceService.endCarry(s.display,s.player);}}
+    public static void release(UUID player){var s=sessions.remove(player);if(s==null)return;CorpseResidentManager.cancelRebase(s.display.getUUID());com.kuilunfuzhe.monvhua.features.forensics.blood.BloodMotionEvidenceService.release(s.display.getUUID());try{if(s.entry.valid&&!CorpseResidentManager.recovering(s.display.getUUID()))send(s,false);}catch(RuntimeException error){CorpseResidentManager.controlFailed(s.display.getUUID(),error);}finally{pose(s,false);BloodTraceService.endCarry(s.display,s.player);}}
     public static void reset(){for(var id:List.copyOf(sessions.keySet()))release(id);}
     public static void tick(MinecraftServer server){for(var s:List.copyOf(sessions.values()))try{
         var p=server.getPlayerList().getPlayer(s.player.getUUID());
         if(p!=s.player||!available(s.player)||!s.entry.current()||s.entry.frozen()||s.display.level()!=s.player.level()){release(s.player.getUUID());continue;}
+        if(CorpseResidentManager.relocating(s.display.getUUID()))continue;
         long now=p.level().getGameTime();if(s.tick==now)continue;s.tick=now;
         var actual=point(s.entry,s.part,!s.carry&&!s.pickup);var next=desired(s);
         if(actual.distanceTo(p.position())>6||next.subtract(s.entry.view.origin()).length()>118){release(p.getUUID());p.displayClientMessage(net.minecraft.network.chat.Component.literal("搬运距离达到限制，已松开遗体"),true);continue;}
