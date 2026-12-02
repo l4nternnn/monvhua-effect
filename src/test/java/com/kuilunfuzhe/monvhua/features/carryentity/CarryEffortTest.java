@@ -5,10 +5,10 @@ import java.util.OptionalDouble;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class CarryEffortTest {
-    @Test public void carryAndDragHaveDifferentDefaults() {
-        assertEquals(.45, CarryEffort.speedMultiplier(CarryEffort.Mode.CARRY), 1e-9);
-        assertEquals(.30, CarryEffort.speedMultiplier(CarryEffort.Mode.DRAG), 1e-9);
-        assertTrue(CarryEffort.speedMultiplier(CarryEffort.Mode.DRAG) < CarryEffort.speedMultiplier(CarryEffort.Mode.CARRY));
+    @Test public void transportHasNoMovementPenalty() {
+        CarryEffort.setSpeedMultipliers(.45, .30);
+        assertEquals(1.0, CarryEffort.speedMultiplier(CarryEffort.Mode.CARRY), 1e-9);
+        assertEquals(1.0, CarryEffort.speedMultiplier(CarryEffort.Mode.DRAG), 1e-9);
     }
     @Test public void providerValuesMustBeFiniteAndPositive() {
         assertTrue(CarryEffort.hasRemaining(OptionalDouble.of(1)));
