@@ -41,14 +41,19 @@ final class CorpseHistoryGameChecks {
             require(entry(id).session.historyHz()==12,"Wrong history sampling rate");
             require(entry(id).steps().stream().allMatch(step->step%5==0||step==entry(id).last()),"Off-grid history sample");
             var screen=c.screen;screen.mouseClicked(screen.width/2.0,screen.height-70,0);
-            require(entry(id).selectedFrame>entry(id).first(),"Timeline click did not select middle frame");
-            screen.mouseDragged(screen.width-16,screen.height-70,0,1,0);screen.mouseReleased(screen.width-16,screen.height-70,0);
-            require(entry(id).selectedFrame==entry(id).last(),"Timeline drag did not reach last frame");
-            screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_HOME,0,0);
-            screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT,0,0);
-            require(entry(id).selectedFrame==entry(id).steps().get(1),"Keyboard did not advance to actual sparse sample");
-            screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_HOME,0,0);
         });
+        context.waitFor(c->entry(id).selectedFrame>entry(id).first()&&entry(id).selectedFrame<entry(id).last(),30);
+        context.runOnClient(c->{
+            var screen=c.screen;
+            screen.mouseDragged(screen.width-16,screen.height-70,0,1,0);screen.mouseReleased(screen.width-16,screen.height-70,0);
+        });
+        context.waitFor(c->entry(id).selectedFrame==entry(id).last(),30);
+        context.runOnClient(c->c.screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_HOME,0,0));
+        context.waitFor(c->entry(id).selectedFrame==entry(id).first(),30);
+        context.runOnClient(c->c.screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT,0,0));
+        context.waitFor(c->entry(id).selectedFrame==entry(id).steps().get(1),30);
+        context.runOnClient(c->c.screen.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_HOME,0,0));
+        context.waitFor(c->entry(id).selectedFrame==entry(id).first(),30);
         context.takeScreenshot("physics-history-transparent-first-frame");
         context.runOnClient(c->c.screen.onClose());context.waitTicks(3);
         context.runOnClient(c->{var e=entry(id);require(e.manual&&!e.timeline&&e.last()==frozen[0],"Closing timeline cleared manual freeze");e.selectedFrame=-1;});
