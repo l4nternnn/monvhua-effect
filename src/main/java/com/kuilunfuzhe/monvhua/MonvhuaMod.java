@@ -159,6 +159,7 @@ public class MonvhuaMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        com.kuilunfuzhe.monvhua.features.sidehotbar.SideHotbar.initialize();
         com.kuilunfuzhe.monvhua.features.kl1.Kl1Integration.initialize();
         com.kuilunfuzhe.monvhua.features.daynight.DayNightFeature.initialize();
         WitchcraftFeature.registerEffects();

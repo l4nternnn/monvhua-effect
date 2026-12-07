@@ -53,10 +53,10 @@ public class ModItemGroups {
                             entries.accept(PaintItems.PAINT_SPRAY_CAN);
                             entries.accept(PaintItems.ERASER);
                             entries.accept(PaintItems.PAINT_PAPER);
+                            entries.accept(PaintItems.PAINT_BUCKET);
                             entries.accept(com.kuilunfuzhe.monvhua.features.forensics.cards.ClueCardItems.BLANK);
                             entries.accept(com.kuilunfuzhe.monvhua.features.forensics.cards.ClueCardItems.CARD);
                             entries.accept(com.kuilunfuzhe.monvhua.features.forensics.cards.ClueCardItems.BAG);
-                            entries.accept(PaintItems.PAINT_BUCKET);
                             entries.accept(Assembly_ModItems.DRAWING_BOARD_ITEM);
                             entries.accept(Assembly_ModItems.TORSO_ITEM);
                             entries.accept(Assembly_ModItems.LEFT_ARM_ITEM);

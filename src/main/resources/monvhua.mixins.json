@@ -3,6 +3,10 @@
 	"package": "com.kuilunfuzhe.monvhua.mixin",
 	"compatibilityLevel": "JAVA_21",
 	"mixins": [
+        "sidehotbar.SideHotbarInventoryMenuMixin",
+        "sidehotbar.SideHotbarInventoryMixin",
+        "sidehotbar.SideHotbarSwapMixin",
+        "sidehotbar.SideHotbarPlayerMixin",
 		"forensics.LeashKnotBindingMixin",
         "kl1.DialogActionMixin",
         "kl1.PlayerInventoryMixin",

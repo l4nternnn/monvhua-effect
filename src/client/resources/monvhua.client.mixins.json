@@ -4,6 +4,13 @@
 	"compatibilityLevel": "JAVA_21",
 	"refmap": "monvhua.client.refmap.json",
 	"client": [
+        "sidehotbar.SideHotbarGuiMixin",
+        "sidehotbar.SideHotbarInventoryScreenMixin",
+        "sidehotbar.SideHotbarMouseMixin",
+        "sidehotbar.SideHotbarGameModeAccessor",
+        "sidehotbar.SideHotbarClientInventoryMixin",
+        "sidehotbar.SideHotbarClientPacketMixin",
+        "sidehotbar.SideHotbarSlotAccessor",
         "ResourceTextureMixin",
         "ButterflyParticleAccessor",
         "BloodButterflyMotionMixin",
