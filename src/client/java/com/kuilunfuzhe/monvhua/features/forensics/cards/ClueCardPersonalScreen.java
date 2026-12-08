@@ -2,9 +2,13 @@ package com.kuilunfuzhe.monvhua.features.forensics.cards;
 
 import java.util.*;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.network.chat.Component;
 
 /** Book catalogue: category -> corpse -> part -> individual observation. */
 final class ClueCardPersonalScreen extends ClueFolioScreen {
+    private static final int HELP_BUTTON_SIZE = 18;
+    private static final int TITLE_HELP_GAP = 4;
     private String selected,notice="",category="全部",group="",part="";
     private int page,rows,lw;
     private double detailScroll;
@@ -27,7 +31,16 @@ final class ClueCardPersonalScreen extends ClueFolioScreen {
     private void choose(String id){detailScroll=0;selected=id;ClueCardClient.request("view",id);rebuild();}
     private void rebuild(){
         clearWidgets();layout(640,400);lw=Math.max(150,fw*36/100);rows=Math.max(1,(fh-142)/23);
-        button("比较板",fx+fw-238,fy+6,48,ClueCardClient::openBoard);
+        int boardX = fx + fw - 238;
+        int titleEnd = fx + 12 + font.width(getTitle());
+        int titleHelpX = titleEnd + TITLE_HELP_GAP;
+        boolean helpFitsBesideTitle = font.width(getTitle()) <= titleWidth()
+            && titleHelpX + HELP_BUTTON_SIZE + TITLE_HELP_GAP <= boardX;
+        if (helpFitsBesideTitle) {
+            addRenderableWidget(new ClueExplanationScreen.HelpButton(titleHelpX, fy + 6,
+                () -> minecraft.setScreen(new ClueExplanationScreen(this))));
+        }
+        button("比较板",boardX,fy+6,48,ClueCardClient::openBoard);
         button("遗体面板",fx+fw-184,fy+6,48,()->{
             var chosen=ClueCardClient.find(selected);
             String corpse=!group.isEmpty()?group:chosen==null?"":chosen.group();
@@ -50,8 +63,26 @@ final class ClueCardPersonalScreen extends ClueFolioScreen {
         int maxPage=max;button("‹",fx+10,fy+fh-48,24,()->{page=Math.max(0,page-1);rebuild();});button("›",fx+39,fy+fh-48,24,()->{page=Math.min(maxPage,page+1);rebuild();});
 
         int rx=fx+lw+12,rw=fw-lw-24;var card=ClueCardClient.find(selected);
-        button("展开",rx,fy+48,48,()->{if(card!=null)minecraft.setScreen(new ClueCardReadScreen(this,selected));}).active=card!=null;
-        if(ClueCardItemPreview.isItem(selected))button("物品详情",rx+54,fy+48,76,()->ClueCardItemPreview.open(this,selected));
+        boolean hasItemDetails = ClueCardItemPreview.isItem(selected);
+        int toolbarY = fy + 48;
+        int helpX = rx + rw - HELP_BUTTON_SIZE;
+        int actionEnd = helpFitsBesideTitle ? rx + rw : helpX - 6;
+        int actionWidth = actionEnd - rx;
+        int expandWidth = hasItemDetails ? Math.min(48, (actionWidth - 6) / 2) : Math.min(48, actionWidth);
+        button("展开",rx,toolbarY,expandWidth,()->{if(card!=null)minecraft.setScreen(new ClueCardReadScreen(this,selected));}).active=card!=null;
+        if (hasItemDetails) {
+            int itemX = rx + Math.max(18, expandWidth) + 6;
+            int itemWidth = Math.min(76, actionEnd - itemX);
+            String itemLabel = "物品详情";
+            boolean compact = itemWidth < font.width(itemLabel) + 6;
+            var itemButton = button(compact ? "物" : itemLabel,itemX,toolbarY,itemWidth,
+                ()->ClueCardItemPreview.open(this,selected));
+            if (compact) itemButton.setTooltip(Tooltip.create(Component.literal(itemLabel)));
+        }
+        if (!helpFitsBesideTitle) {
+            addRenderableWidget(new ClueExplanationScreen.HelpButton(helpX, toolbarY,
+                () -> minecraft.setScreen(new ClueExplanationScreen(this))));
+        }
         int bw=(rw-12)/3;
         button("编辑",rx,fy+fh-48,bw,()->minecraft.setScreen(new ClueCardEditorScreen(this,card))).active=card!=null&&card.owned()&&!card.locked();
         String publishId=selected;
