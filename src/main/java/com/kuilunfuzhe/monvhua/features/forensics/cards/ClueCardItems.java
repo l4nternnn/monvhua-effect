@@ -37,6 +37,7 @@ public final class ClueCardItems {
     }
     public static String data(ItemStack stack,String key){return stack.getOrDefault(DataComponents.CUSTOM_DATA,CustomData.EMPTY).copyTag().getStringOr(key,"");}
     public static ItemStack blanks(String session){return blanks(session,8);}
+    static ItemStack bag(String session){var s=new ItemStack(BAG);var n=new CompoundTag();n.putString("clue_session",session);s.set(DataComponents.CUSTOM_DATA,CustomData.of(n));return s;}
     public static ItemStack blanks(String session,int count){var s=new ItemStack(BLANK,count);var n=new CompoundTag();n.putString("clue_session",session);s.set(DataComponents.CUSTOM_DATA,CustomData.of(n));return s;}
     public static ItemStack card(String id){var s=new ItemStack(CARD);var n=new CompoundTag();n.putString("clue_id",id);s.set(DataComponents.CUSTOM_DATA,CustomData.of(n));return s;}
     private static final class CardItem extends Item {

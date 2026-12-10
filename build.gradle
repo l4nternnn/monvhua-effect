@@ -160,6 +160,25 @@ processResources {
 	}
 }
 
+
+/* Keep the editable Chinese filenames; Minecraft resource identifiers require ASCII. */
+def clueFolioAssets = [
+	'书页背景': 'book', '证物照片框': 'frame', '底部胶片条': 'film', '证物标题装饰': 'heading',
+	'出示按钮底-默认': 'present', '出示按钮底-悬停': 'present_hover', '出示按钮主体': 'present_label',
+	'页签底-未选中': 'tab', '页签底-选中': 'tab_red', '页签字-证物-未选中': 'evidence', '页签字-证物-选中': 'evidence_red',
+	'关闭按钮-默认': 'close', '关闭按钮-悬停': 'close_hover', '关闭按钮-按下': 'close_down',
+	'胶片箭头-左': 'left', '胶片箭头-右': 'right'
+]
+tasks.named('processClientResources') {
+	inputs.property('clueFolioAssets', clueFolioAssets)
+	filesMatching('assets/monvhua/textures/forensices_ui/图鉴-元件-*.png') {
+		def part = name.replaceFirst(/^图鉴-元件-/, '').replaceFirst(/\.png$/, '')
+		def alias = clueFolioAssets[part]
+		if (alias != null) name = alias + '.png'
+		else exclude()
+	}
+}
+
 tasks.withType(JavaCompile).configureEach {
 	it.options.release = 21
 }

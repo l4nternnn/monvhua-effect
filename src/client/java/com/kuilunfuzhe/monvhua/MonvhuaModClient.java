@@ -197,6 +197,7 @@ public class MonvhuaModClient implements ClientModInitializer {
         // ===== 4. 摄像机追踪与镜面HUD =====
         ClientCameraWatchReceiver.register();
         CameraWatchClientHandler.initialize();
+        com.kuilunfuzhe.monvhua.features.evil_eyes.WallEyeClient.initialize();
         MirrorHudOverlay.register();
 
         // ===== 5. 模仿魔法客户端 =====

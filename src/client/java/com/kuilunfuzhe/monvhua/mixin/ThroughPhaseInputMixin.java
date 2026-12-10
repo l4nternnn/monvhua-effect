@@ -1,6 +1,7 @@
 package com.kuilunfuzhe.monvhua.mixin;
 
 import com.kuilunfuzhe.monvhua.features.through.ThroughClientManager;
+import com.kuilunfuzhe.monvhua.features.evil_eyes.watch.CameraWatchClientHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.ClientInput;
 import net.minecraft.client.player.KeyboardInput;
@@ -17,6 +18,11 @@ public abstract class ThroughPhaseInputMixin extends ClientInput {
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void monvhua$lockSecrecyPhaseInput(CallbackInfo ci) {
+        if (CameraWatchClientHandler.isWallEyeActive()) {
+            this.keyPresses = Input.EMPTY;
+            this.moveVector = Vec2.ZERO;
+            return;
+        }
         if (PaintOverlayClient.isPaintEditorActive(Minecraft.getInstance())) {
             this.keyPresses = new Input(
                     false,

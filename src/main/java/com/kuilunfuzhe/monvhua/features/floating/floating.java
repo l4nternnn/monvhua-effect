@@ -13,8 +13,8 @@ import com.kuilunfuzhe.monvhua.MonvhuaMod;
 
 public class floating {
 
-    private static final String FULL_WITCH_TAG = "MonvhuaFull";
-    private static final String FLOATING_TAG = "Floating";
+    private static final String FULL_WITCH_TAG = "MonvhuaFull_disable";
+    private static final String FLOATING_TAG = "Floating_disable";
 
     // 双击相关
     private static long lastJumpTime = 0;

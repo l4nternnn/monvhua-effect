@@ -5,6 +5,7 @@ import com.kuilunfuzhe.monvhua.network.SafeClientNetworking;
 import com.kuilunfuzhe.monvhua.network.camerawatch.CameraWatchStopC2SPacket;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.CameraType;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -32,6 +33,23 @@ public class CameraWatchClientHandler {
     private static boolean hasValidTarget = false;
     /** 上一tick的潜行状态，用于上升沿检测 */
     private static boolean lastSneak = false;
+    private static CameraType previousWallEyePerspective;
+
+    public static void onWallEyeStart(Vec3 pos, float yaw, float pitch) {
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null || client.player == null) return;
+        previousWallEyePerspective = client.options.getCameraType();
+        client.options.setCameraType(CameraType.FIRST_PERSON);
+        onCameraUpdate(pos, yaw, pitch);
+    }
+
+    public static boolean isWallEyeActive() {
+        return previousWallEyePerspective != null;
+    }
+
+    public static Vec3 fixedPosition(Entity focusedEntity) {
+        return isWallEyeActive() && focusedEntity != null && focusedEntity == dummyCamera ? targetPos : null;
+    }
 
     /**
      * 接收服务器推送的摄像机位置更新。
@@ -55,11 +73,16 @@ public class CameraWatchClientHandler {
      * 解除摄像机绑定，清空所有状态并将相机归还给玩家。
      */
     public static void onUnbind() {
+        Minecraft client = Minecraft.getInstance();
+        if (isWallEyeActive()) {
+            client.options.setCameraType(previousWallEyePerspective);
+            previousWallEyePerspective = null;
+        }
+        if (client.cameraEntity == dummyCamera) client.cameraEntity = client.player;
         dummyCamera = null;
         hasValidTarget = false;
         targetPos = null;
         lastSneak = false;
-        Minecraft.getInstance().cameraEntity = Minecraft.getInstance().player;
     }
 
     /**
@@ -75,13 +98,18 @@ public class CameraWatchClientHandler {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.level == null || client.player == null) return;
 
+            if (isWallEyeActive()) {
+                client.options.setCameraType(CameraType.FIRST_PERSON);
+            }
+
             // Shift 退出观看（上升沿触发，防重复发送）
-            if (hasValidTarget && client.player.isShiftKeyDown() && !lastSneak) {
+            boolean sneak = isWallEyeActive() ? client.options.keyShift.isDown() : client.player.isShiftKeyDown();
+            if (hasValidTarget && sneak && !lastSneak) {
                 lastSneak = true;
                 SafeClientNetworking.send(new CameraWatchStopC2SPacket());
                 return;
             }
-            lastSneak = client.player.isShiftKeyDown();
+            lastSneak = sneak;
 
             if (!hasValidTarget || targetPos == null) return;
 

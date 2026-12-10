@@ -3,6 +3,8 @@
 	"package": "com.kuilunfuzhe.monvhua.mixin",
 	"compatibilityLevel": "JAVA_21",
 	"mixins": [
+        "WallEyeChunkTrackingMixin",
+        "WallEyeEntityTrackingMixin",
         "sidehotbar.SideHotbarInventoryMenuMixin",
         "sidehotbar.SideHotbarInventoryMixin",
         "sidehotbar.SideHotbarSwapMixin",

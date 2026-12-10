@@ -10,6 +10,7 @@ import java.util.*;
 
 /** Isolated experimental card ledger. Private audit data never doubles as a network DTO. */
 public final class ClueCardStore extends SavedData {
+    public static final int MAX_PARTICIPANTS = 60;
     public static final Codec<ClueCardStore> CODEC=CompoundTag.CODEC.xmap(ClueCardStore::new,s->s.data.copy());
     public static final SavedDataType<ClueCardStore> TYPE=new SavedDataType<>("monvhua_clue_cards",ClueCardStore::new,CODEC,DataFixTypes.SAVED_DATA_COMMAND_STORAGE);
     private final CompoundTag data;
@@ -35,8 +36,12 @@ public final class ClueCardStore extends SavedData {
     public String session(){return data.getStringOr("current","");}
     /** Public synchronization and blank-card identity; legacy cases keep their original identifier. */
     public String accessToken(){return session().isEmpty()?"":run().getStringOr("token",session());}
+    String caseToken(String id){return requireCase(id).getStringOr("token",id);}
+    boolean caseOpen(){return !session().isEmpty()&&run().getBooleanOr("recording",false);}
+    boolean cardInCase(String cardId,String caseId){return caseId.equals(card(cardId).getStringOr("session",""));}
     private CompoundTag run(){return section("runs").getCompoundOrEmpty(session());}
     public boolean participant(UUID viewer){return !session().isEmpty()&&run().getCompoundOrEmpty("players").contains(viewer.toString());}
+    boolean participant(String id,UUID viewer){return requireCase(id).getCompoundOrEmpty("players").contains(viewer.toString());}
     public boolean recording(UUID viewer){return participant(viewer)&&run().getBooleanOr("recording",false);}
     public record CaseEntry(String id,boolean current,boolean open,List<String> players,int cards){}
     public List<CaseEntry> cases(){var out=new ArrayList<CaseEntry>();for(String id:section("runs").keySet()){
@@ -59,7 +64,7 @@ public final class ClueCardStore extends SavedData {
         throw new IllegalArgumentException("默认案件 case_1 至 case_9 均已存在，请填写新编号或删除不用的案件");
     }
     private CompoundTag requireCase(String id){if(!hasCase(id))throw new IllegalArgumentException("案件不存在");return section("runs").getCompoundOrEmpty(id);}
-    private static void validatePlayers(Map<UUID,String> players){if(players.isEmpty()||players.size()>16)throw new IllegalArgumentException("请选择 1 至 16 名案件参与者");}
+    static void validatePlayers(Map<UUID,String> players){if(players.isEmpty()||players.size()>MAX_PARTICIPANTS)throw new IllegalArgumentException("请选择 1 至 "+MAX_PARTICIPANTS+" 名案件参与者");}
     public void addCase(String id,Map<UUID,String> players){
         if(id==null||!id.matches("[a-zA-Z0-9_-]{1,40}"))throw new IllegalArgumentException("案件编号须为 1 至 40 位字母、数字、下划线或短横线");
         validatePlayers(players);if(hasCase(id))throw new IllegalArgumentException("已存在同名案件");
@@ -86,15 +91,19 @@ public final class ClueCardStore extends SavedData {
     }
     public void addMembers(String id,Map<UUID,String> members){
         var players=requireCase(id).getCompoundOrEmpty("players");var ids=new HashSet<>(players.keySet());members.keySet().forEach(uuid->ids.add(uuid.toString()));
-        if(members.isEmpty()||ids.size()>16)throw new IllegalArgumentException("案件参与者不得超过16人");
+        if(members.isEmpty()||ids.size()>MAX_PARTICIPANTS)throw new IllegalArgumentException("请选择新参与者，案件最多 "+MAX_PARTICIPANTS+" 人");
         members.forEach((uuid,name)->players.putString(uuid.toString(),name));adminChanged();
     }
     /** Explicit admin action, never infer ownership from a changed display name or login. */
     public void rebindMember(String id,String previous,UUID target,String name){
+        rebindMember(id,previous,target,name,(from,to)->{});
+    }
+    void rebindMember(String id,String previous,UUID target,String name,java.util.function.BiConsumer<String,String> beforeRebind){
         var r=requireCase(id);var players=r.getCompoundOrEmpty("players");
         var matches=players.keySet().stream().filter(key->key.equals(previous)||players.getStringOr(key,"").equals(previous)).toList();
         if(matches.size()!=1)throw new IllegalArgumentException("请选择唯一的原参与者名称或UUID");
         String from=matches.getFirst(),to=target.toString();if(!from.equals(to)&&players.contains(to))throw new IllegalArgumentException("目标已经是案件参与者，不能合并身份");
+        beforeRebind.accept(from,to);
         String oldName=players.getStringOr(from,"");players.remove(from);players.putString(to,name);
         if(!from.equals(to)){
             var oldCollected=section("collected").getCompoundOrEmpty(from);var newCollected=section("collected").getCompoundOrEmpty(to);

@@ -84,8 +84,13 @@ class ClueCaseManagementTest {
     @Test void addingParticipantsPreservesExistingRecordsAndChecksCapacity(){
         var store=new ClueCardStore();store.start("members",members());String id=card(store,a);var c=UUID.randomUUID();store.addMembers("members",Map.of(c,"丙"));
         assertTrue(store.recording(c));assertTrue(store.owns(a,id));assertFalse(store.readable(c,id));
-        var tooMany=new LinkedHashMap<UUID,String>();for(int i=0;i<16;i++)tooMany.put(UUID.randomUUID(),"extra"+i);
-        assertThrows(IllegalArgumentException.class,()->store.addMembers("members",tooMany));assertEquals(3,store.cases().getFirst().players().size());
+        var extras=new LinkedHashMap<UUID,String>();for(int i=0;i<57;i++)extras.put(UUID.randomUUID(),"extra"+i);
+        store.addMembers("members",extras);
+        assertEquals(60,roundtrip(store).cases().getFirst().players().size());
+        assertThrows(IllegalArgumentException.class,()->store.addMembers("members",Map.of(UUID.randomUUID(),"overflow")));
+        assertEquals(60,store.cases().getFirst().players().size());
+        extras.putAll(members());extras.put(c,"丙");extras.put(UUID.randomUUID(),"overflow");
+        assertThrows(IllegalArgumentException.class,()->store.addCase("too_many",extras));
     }
     @Test void adminCommandsRequirePermissionAndSeparateDistributionRequiresExplicitTargetAndCount(){
         net.minecraft.SharedConstants.tryDetectVersion();net.minecraft.server.Bootstrap.bootStrap();

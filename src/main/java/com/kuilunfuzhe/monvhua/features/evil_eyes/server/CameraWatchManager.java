@@ -5,6 +5,7 @@ import com.kuilunfuzhe.monvhua.features.evil_eyes.Evil_Eyes;
 import com.kuilunfuzhe.monvhua.network.camerawatch.CameraUpdateS2CPacket;
 import com.kuilunfuzhe.monvhua.network.camerawatch.CameraWatchUnbindS2CPacket;
 import com.kuilunfuzhe.monvhua.network.evil_eyes.EvilEyesPackets.ClairvoyanceEnergyS2C;
+import com.kuilunfuzhe.monvhua.network.evil_eyes.WallEyePackets;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -17,6 +18,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -47,6 +50,7 @@ public class CameraWatchManager {
 
     /** 观看会话记录：包含被观看实体UUID和会话开始游戏刻 */
     private record CameraSession(UUID targetUuid, long startTick) {}
+    private static final Set<UUID> FIXED_SESSIONS = new HashSet<>();
     private record UiState(boolean open, int previewCount, boolean hovered, boolean expanded) {}
     private record EnergyRates(double uiDrainRate, double watchDrainRate, double regenRate) {}
 
@@ -57,7 +61,11 @@ public class CameraWatchManager {
      * @return 是否在观看某个实体
      */
     public static boolean isWatching(ServerPlayer player) {
-        return SESSIONS.containsKey(player.getUUID());
+        return SESSIONS.containsKey(player.getUUID()) || isWatchingFixed(player);
+    }
+
+    public static boolean isWatchingFixed(ServerPlayer player) {
+        return FIXED_SESSIONS.contains(player.getUUID());
     }
 
     public static void setUiState(ServerPlayer player, boolean open, int previewCount, boolean hovered, boolean expanded) {
@@ -79,6 +87,7 @@ public class CameraWatchManager {
      * @param server     服务端实例
      */
     public static void startWatching(ServerPlayer viewer, UUID targetUuid, MinecraftServer server) {
+        if (WallEyeManager.busy(viewer)) return;
         ServerLevel world = viewer.level();
         Entity target = world.getEntity(targetUuid);
         if (target == null || !target.isAlive()) {
@@ -97,6 +106,12 @@ public class CameraWatchManager {
         viewer.displayClientMessage(Component.literal("§a正在观看 " + tag_pitch.entityDisplayName(target)), true);
     }
 
+    /** Start a fixed-location wall-eye view while reusing the existing remote camera stream. */
+    public static void startWatchingFixed(ServerPlayer viewer, Vec3 position, float yaw, float pitch) {
+        FIXED_SESSIONS.add(viewer.getUUID());
+        ServerPlayNetworking.send(viewer, new WallEyePackets.Start(position, yaw, pitch));
+    }
+
     /**
      * 停止服务端相机观看 —— 移除会话记录和平滑状态，发送解除绑定包。
      *
@@ -105,6 +120,7 @@ public class CameraWatchManager {
      */
     public static void stopWatching(ServerPlayer viewer, MinecraftServer server) {
         UUID uuid = viewer.getUUID();
+        FIXED_SESSIONS.remove(uuid);
         SESSIONS.remove(uuid);
         smoothYaws.remove(uuid);
         prevCamPos.remove(uuid);
@@ -120,6 +136,7 @@ public class CameraWatchManager {
      * @param server 服务端实例
      */
     public static void tick(MinecraftServer server) {
+        FIXED_SESSIONS.removeIf(uuid -> server.getPlayerList().getPlayer(uuid) == null);
         for (Map.Entry<UUID, CameraSession> entry : SESSIONS.entrySet()) {
             ServerPlayer viewer = server.getPlayerList().getPlayer(entry.getKey());
             if (viewer == null) {
@@ -154,7 +171,7 @@ public class CameraWatchManager {
                     drainRate += rates.watchDrainRate();
                 }
             }
-            if (isWatching(player)) {
+            if (isWatching(player) && !isWatchingFixed(player)) {
                 drainRate += rates.watchDrainRate();
             }
 

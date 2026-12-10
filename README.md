@@ -234,21 +234,23 @@
 | `/mvclue read <card>` | 玩家 + 线索袋 | 从聊天链接直接打开有权阅读的线索卡 |
 | `/mvclue receive <share>` | 玩家 + 线索袋 | 接收指定给自己的 Showcase 线索分享并直接打开记录 |
 | `/mvclue case manage` | OP | 打开案件管理界面 |
-| `/mvclue case add <id> <players>` | OP | 创建案件并加入参与者 |
-| `/mvclue case start <id> [<players>]` | OP | 开启已有案件，或创建并开启新案件 |
+| `/mvclue case add <id> <players>` | OP | 创建案件并加入参与者，每案最多 60 人 |
+| `/mvclue case start <id> [<players>]` | OP | 开启已有案件并归还在线参与者的保管物品，或创建并开启新案件 |
 | `/mvclue case start [<玩家选择器>]` | OP | 省略案件名，自动命名并创建开启；例如 `start @a`、`start @a[tag=prisoner]`，不填选择器则使用 `@a`。`experiment` 入口同样支持 |
 | `/mvclue case members <id> <players>` | OP | 向案件追加参与者 |
 | `/mvclue case rebind <id> <previous> <player>` | OP | 将原参与者的案件身份与线索接续给新玩家 |
-| `/mvclue case close <id>` | OP | 关闭案件；已有记录仍可阅读和出示 |
+| `/mvclue case close <id>` | OP | 关闭案件，把在线玩家持有的该案线索卡、空白卡和卡袋收入保管 |
 | `/mvclue case close` | OP | 省略案件名，关闭当前案件；`experiment close` 同样支持 |
-| `/mvclue case close_recording` | OP | 关闭当前案件的记录阶段 |
-| `/mvclue case delete <id>` | OP | 删除案件及其记录 |
+| `/mvclue case close_recording` | OP | 关闭当前案件并收回物资 |
+| `/mvclue case delete <id>` | OP | 删除案件、线索记录及保管物品 |
 | `/mvclue case list` | OP | 列出案件状态、参与人数和卡片数量 |
 | `/mvclue case defaults <bags> <cards>` | OP | 设置默认卡袋和空白卡发放数量（1–64） |
 | `/mvclue case give_bags <players> <count>` | OP | 发放案件卡袋 |
 | `/mvclue case give_cards <players> <count>` | OP | 发放案件空白卡 |
 | `/mvclue case reload` | OP | 重载案件记录预填配置 |
 | `/mvclue experiment ...` | OP | 案件管理的实验入口，与 `/mvclue case ...` 使用相同操作 |
+
+案件管理册的玩家输入框支持选择器和在线玩家名补全。留空的「参与者」和「接收者」按 `@a` 处理，发放仅面向当前案件成员。「新参与者」和「新玩家」需要明确指定。收回的物品保存在世界存档的 `data/monvhua_clue_case_inventory.json`，背包装不下的物品继续保管。重新开启案件或老玩家在案件开启时上线会尝试归还。新玩家可由管理员手动发放。
 | `/monvhua-forensic-share <corpseId> <part> <evidenceId> <player>` | 玩家 | 将已收集的尸体伤口证据分享给玩家；前三个参数提供动态建议，目标支持原生玩家选择器 |
 | `/mvforensics clean scene <center> <radius> <strength> <wash\|wipe> preview` | OP | 预览指定方法的血迹/法证清理结果 |
 | `/mvforensics clean scene <center> <radius> <strength> <wash\|wipe> apply` | OP | 应用指定方法的血迹/法证清理（半径 0.1–16，强度 0–1） |

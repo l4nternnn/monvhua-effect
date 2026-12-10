@@ -26,6 +26,7 @@ import com.kuilunfuzhe.monvhua.features.evil_eyes.Evil_Eyes;
 import com.kuilunfuzhe.monvhua.features.dissolve.DissolveFeature;
 import com.kuilunfuzhe.monvhua.features.evil_eyes.ViewingModeBlocker;
 import com.kuilunfuzhe.monvhua.features.evil_eyes.server.CameraWatchManager;
+import com.kuilunfuzhe.monvhua.features.evil_eyes.server.WallEyeManager;
 import com.kuilunfuzhe.monvhua.features.guidance.Gazeguidance;
 import com.kuilunfuzhe.monvhua.features.gravity.GravityMagic;
 import com.kuilunfuzhe.monvhua.features.hot_backpack_save.HotBackpackSaveFeature;
@@ -637,6 +638,7 @@ public class MonvhuaMod implements ModInitializer {
 
         ServerPlayNetworking.registerGlobalReceiver(CameraWatchStopC2SPacket.ID, (packet, context) -> {
             ServerPlayer player = context.player();
+            if (WallEyeManager.stopWatch(player)) return;
             MinecraftServer server = player.getServer();
             CameraWatchManager.stopWatching(player, server);
             Evil_Eyes.forceStopWatching(player, server);
