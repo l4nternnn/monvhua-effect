@@ -3,6 +3,7 @@ package com.kuilunfuzhe.monvhua.features.evil_eyes;
 import com.kuilunfuzhe.monvhua.config.GlobalConfigManager;
 import com.kuilunfuzhe.monvhua.event.tag_pitch;
 import com.kuilunfuzhe.monvhua.features.evil_eyes.server.CameraWatchManager;
+import com.kuilunfuzhe.monvhua.features.evil_eyes.server.WallEyeManager;
 import com.kuilunfuzhe.monvhua.item.evil_eyes.ClairvoyanceItem;
 import com.kuilunfuzhe.monvhua.network.evil_eyes.EvilEyesPackets.*;
 import com.kuilunfuzhe.monvhua.network.general_stage.GeneralStagePackets.*;
@@ -175,13 +176,20 @@ public class Evil_Eyes {
         return name != null && "clairvoyance_evil_eyes".equals(name.getString());
     }
 
-    private static boolean hasClairvoyanceItem(ServerPlayer player) {
+    public static boolean hasClairvoyanceItem(ServerPlayer player) {
         for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
             if (player.getInventory().getItem(i).getItem() == CLAIRVOYANCE_ITEM) {
                 return true;
             }
         }
         return false;
+    }
+
+    public static int getRawMonvhuaScore(ServerPlayer player) {
+        Objective objective = player.getScoreboard().getObjective("monvhua");
+        if (objective == null) return 0;
+        var score = player.getScoreboard().getPlayerScoreInfo(player, objective);
+        return score == null ? 0 : score.value();
     }
 
     private static void syncGazeAlert(ServerPlayer player, Entity watcher, int type, long now) {
@@ -464,6 +472,7 @@ public class Evil_Eyes {
      * @param server 服务端实例
      */
     public static void forceStopWatching(ServerPlayer player, MinecraftServer server) {
+        if (WallEyeManager.stopWatch(player)) return;
         watchingPlayers.remove(player.getUUID());
         CameraWatchManager.stopWatching(player, server);
         ServerPlayNetworking.send(player, new ForceExitViewS2C());
@@ -597,6 +606,8 @@ public class Evil_Eyes {
      */
     public static void initialize(GlobalConfigManager configManager) {
         Evil_Eyes.configManager = configManager;
+        WallEyeManager.register();
+        ServerTickEvents.END_SERVER_TICK.register(WallEyeManager::tick);
 
 
 //        SelectView.register();      // 客户端到服务端
@@ -769,6 +780,7 @@ public class Evil_Eyes {
         // 3. 退出观看
         ServerPlayNetworking.registerGlobalReceiver(ExitViewC2S.ID, (payload, context) -> {
             ServerPlayer player = context.player();
+            if (WallEyeManager.stopWatch(player)) return;
             playerMarkedEntities.remove(player.getUUID());
             CameraWatchManager.stopWatching(player, player.getServer());
             watchingPlayers.remove(player.getUUID());
@@ -779,6 +791,7 @@ public class Evil_Eyes {
         // 4. 选择观看实体（需在锚点30格范围内）
         ServerPlayNetworking.registerGlobalReceiver(SelectView.ID, (payload, context) -> {
             ServerPlayer player = context.player();
+            if (WallEyeManager.busy(player)) return;
             UUID selected = payload.entityUuid();
             Map<UUID, Long> marks = playerMarkedEntities.get(player.getUUID());
             if (marks == null || !marks.containsKey(selected)) return;

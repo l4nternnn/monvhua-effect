@@ -25,6 +25,7 @@ public final class EvilEyesPackets {
         RequestAnchorListC2S.register();
         DeleteSignedItemC2S.register();
         ClearUnmarkCooldownC2S.register();
+        WallEyeInteractC2S.register();
     }
 
     public static void registerS2C() {
@@ -41,6 +42,27 @@ public final class EvilEyesPackets {
         SignedItemListS2C.register();
         UnmarkCooldownS2C.register();
         ExplosionParticleS2C.register();
+        WallEyeHighlightS2C.register();
+        WallEyePackets.register();
+    }
+
+    public record WallEyeInteractC2S(UUID eyeId) implements CustomPacketPayload {
+        public static final Type<WallEyeInteractC2S> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "wall_eye_interact"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, WallEyeInteractC2S> CODEC = StreamCodec.ofMember(
+                (packet, buf) -> buf.writeUUID(packet.eyeId), buf -> new WallEyeInteractC2S(buf.readUUID()));
+        private static boolean registered;
+        public static void register() { if (!registered) { PayloadTypeRegistry.playC2S().register(ID, CODEC); registered = true; } }
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+    }
+
+    public record WallEyeHighlightS2C(UUID entityId, boolean visible) implements CustomPacketPayload {
+        public static final Type<WallEyeHighlightS2C> ID = new Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", "wall_eye_highlight"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, WallEyeHighlightS2C> CODEC = StreamCodec.ofMember(
+                (packet, buf) -> { buf.writeUUID(packet.entityId); buf.writeBoolean(packet.visible); },
+                buf -> new WallEyeHighlightS2C(buf.readUUID(), buf.readBoolean()));
+        private static boolean registered;
+        public static void register() { if (!registered) { PayloadTypeRegistry.playS2C().register(ID, CODEC); registered = true; } }
+        @Override public Type<? extends CustomPacketPayload> type() { return ID; }
     }
 
     public record RequestAnchorListC2S() implements CustomPacketPayload {
