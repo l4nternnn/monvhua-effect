@@ -9,7 +9,7 @@ def bumpsModVersion = gradle.startParameter.taskNames.any { taskName ->
 }
 
 def resolvedModVersion = project.mod_version
-if (bumpsModVersion && !providers.gradleProperty('kl1FixedVersion').isPresent()) {
+if (bumpsModVersion && !providers.gradleProperty('keepVersion').isPresent()) {
 	def propertiesFile = rootProject.file('gradle.properties')
 	def propertiesText = propertiesFile.getText('UTF-8')
 	def versionMatcher = propertiesText =~ /(?m)^mod_version=(\d+)\.(\d+)\.(\d+)([^\r\n]*)$/
@@ -104,7 +104,10 @@ dependencies {
         if (providers.gradleProperty('physicsCoreRuntime').getOrElse('true') == 'true')
             runtimeOnly physicsCore
     } else {
-        modCompileOnly files('../inputs/mods/simplephysics-1.1.0.jar')
+        def physicsJar = file('../inputs/mods/simplephysics-1.1.0.jar')
+        def physicsMod = files(physicsJar.isFile() ? physicsJar : 'libs/simplephysics-1.1.0.jar')
+        modCompileOnly physicsMod
+        testRuntimeOnly physicsMod
     }
 
 	// To change the versions see the gradle.properties file
