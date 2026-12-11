@@ -57,7 +57,7 @@ public class Evil_EyesClient {
     private static long currentMarkedSyncGeneration = 0L;
     private static long pendingMarkedSyncGeneration = -1L;
     private static long pendingMarkedSyncTick = -1L;
-    private static volatile String viewMode = "viewport";
+    private static volatile String viewMode = WallEyeSurface.VIEW_MODE;
     private static volatile String viewLogicMode = "six";
 
     public record MarkedEntityName(String name, String tag) {
@@ -73,7 +73,7 @@ public class Evil_EyesClient {
     }
 
     public static void setViewMode(String mode) {
-        viewMode = mode == null || mode.isBlank() ? "viewport" : mode;
+        viewMode = mode == null || mode.isBlank() ? WallEyeSurface.VIEW_MODE : mode;
         if (!isViewportMode()) {
             ClairvoyanceViewportRenderer.cleanup();
         }

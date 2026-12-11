@@ -7,6 +7,9 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.kuilunfuzhe.monvhua.features.evil_eyes.Evil_Eyes;
+import com.kuilunfuzhe.monvhua.features.evil_eyes.WallEyeSurface;
+import com.kuilunfuzhe.monvhua.features.evil_eyes.server.CameraWatchManager;
+import com.kuilunfuzhe.monvhua.features.evil_eyes.server.WallEyeManager;
 import com.kuilunfuzhe.monvhua.network.evil_eyes.EvilEyesPackets.ViewLogicS2C;
 import com.kuilunfuzhe.monvhua.network.evil_eyes.EvilEyesPackets.ViewModeS2C;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -42,7 +45,21 @@ public class ClairvoyanceCommand {
         return Commands.literal(name)
                 .then(clearAnchorsCommand("clearanchors_清除锚点"))
                 .then(viewModeCommand("viewmode_观看模式"))
-                .then(viewLogicCommand("viewlogic_显示逻辑"));
+                .then(viewLogicCommand("viewlogic_显示逻辑"))
+                .then(Commands.literal("parasite_寄生眼")
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .executes(ClairvoyanceCommand::watchParasite)));
+    }
+
+    private static int watchParasite(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        ServerPlayer viewer = ctx.getSource().getPlayerOrException();
+        ServerPlayer host = ctx.getSource().getServer().getPlayerList()
+                .getPlayerByName(StringArgumentType.getString(ctx, "player"));
+        if (host == null || !CameraWatchManager.startWatchingParasite(viewer, host)) {
+            ctx.getSource().sendFailure(Component.translatable("message.monvhua.wall_eye.resonance_unavailable"));
+            return 0;
+        }
+        return 1;
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> clearAnchorsCommand(String name) {
@@ -64,12 +81,14 @@ public class ClairvoyanceCommand {
                         .executes(ctx -> setViewMode(ctx, "modern")))
                 .then(Commands.literal("viewport_预览")
                         .executes(ctx -> setViewMode(ctx, "viewport")))
+                .then(Commands.literal("wall_eye_墙眼")
+                        .executes(ctx -> setViewMode(ctx, WallEyeSurface.VIEW_MODE)))
                 .executes(ctx -> {
-                    ServerPlayer player = ctx.getSource().getPlayer();
-                    String current = MonvhuaMod.VIEW_MODE_PREFERENCE.getOrDefault(player.getUUID(), "viewport");
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    String current = MonvhuaMod.getClairvoyanceViewMode(player.getUUID());
                     String modeName = getViewModeDisplayName(current);
                     player.displayClientMessage(Component.literal("§6当前观看模式: " + modeName), false);
-                    player.displayClientMessage(Component.literal("§7使用 /clairvoyance_千里眼 viewmode_观看模式 <legacy_旧版|modern_新版|viewport_预览> 切换"), false);
+                    player.displayClientMessage(Component.literal("§7使用 /clairvoyance_千里眼 viewmode_观看模式 <legacy_旧版|modern_新版|viewport_预览|wall_eye_墙眼> 切换"), false);
                     return 1;
                 });
     }
@@ -81,12 +100,16 @@ public class ClairvoyanceCommand {
      */
     private static int setViewMode(CommandContext<CommandSourceStack> ctx, String mode) throws CommandSyntaxException {
         ServerPlayer player = ctx.getSource().getPlayerOrException();
+        String previous = MonvhuaMod.getClairvoyanceViewMode(player.getUUID());
         MonvhuaMod.VIEW_MODE_PREFERENCE.put(player.getUUID(), mode);
+        if (WallEyeSurface.VIEW_MODE.equals(previous) && !WallEyeSurface.VIEW_MODE.equals(mode)) {
+            WallEyeManager.leaveMode(player);
+        }
         ServerPlayNetworking.send(player, new ViewModeS2C(mode));
 
         // 如果在观看中，停止当前观看
-        if (com.kuilunfuzhe.monvhua.features.evil_eyes.server.CameraWatchManager.isWatching(player)) {
-            com.kuilunfuzhe.monvhua.features.evil_eyes.server.CameraWatchManager.stopWatching(player, player.getServer());
+        if (!WallEyeManager.busy(player) && CameraWatchManager.isWatching(player)) {
+            CameraWatchManager.stopWatching(player, player.getServer());
         }
         if (Evil_Eyes.isWatching(player)) {
             Evil_Eyes.forceStopWatching(player, player.getServer());
@@ -127,6 +150,7 @@ public class ClairvoyanceCommand {
 
     private static String getViewModeDisplayName(String mode) {
         return switch (mode) {
+            case WallEyeSurface.VIEW_MODE -> "§b墙眼";
             case "legacy" -> "§e旧版(客户端盔甲架)";
             case "viewport" -> "§bViewport(界面预览)";
             default -> "§a新版(服务端CameraWatch)";

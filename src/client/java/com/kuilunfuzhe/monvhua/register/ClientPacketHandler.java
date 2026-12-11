@@ -8,6 +8,7 @@ import com.kuilunfuzhe.monvhua.features.evil_eyes.ClairvoyanceEnergyClient;
 import com.kuilunfuzhe.monvhua.features.evil_eyes.ClairvoyanceGazeAlertClient;
 import com.kuilunfuzhe.monvhua.features.evil_eyes.Evil_Eyes;
 import com.kuilunfuzhe.monvhua.features.evil_eyes.Evil_EyesClient;
+import com.kuilunfuzhe.monvhua.features.evil_eyes.WallEyeSurface;
 import com.kuilunfuzhe.monvhua.features.evil_eyes.watch.CameraWatchClientHandler;
 import com.kuilunfuzhe.monvhua.features.gazeguidance.GazeguidanceClient;
 import com.kuilunfuzhe.monvhua.features.gravity.GravityClient;
@@ -455,7 +456,7 @@ public class ClientPacketHandler {
             CarryPoseClientState.clear();
             CarryPoseTuning.resetTransformConfig();
             ActionPoseClientState.clear();
-            Evil_EyesClient.setViewMode("viewport");
+            Evil_EyesClient.setViewMode(WallEyeSurface.VIEW_MODE);
             Evil_EyesClient.setViewLogicMode("six");
             com.kuilunfuzhe.monvhua.features.evil_eyes.ClairvoyanceViewportRenderer.cleanup();
             com.kuilunfuzhe.monvhua.features.floating.floating.syncFullWitchTag(false, false);

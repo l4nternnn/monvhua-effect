@@ -25,6 +25,7 @@ import com.kuilunfuzhe.monvhua.features.carryentity.CarryEvents;
 import com.kuilunfuzhe.monvhua.features.evil_eyes.Evil_Eyes;
 import com.kuilunfuzhe.monvhua.features.dissolve.DissolveFeature;
 import com.kuilunfuzhe.monvhua.features.evil_eyes.ViewingModeBlocker;
+import com.kuilunfuzhe.monvhua.features.evil_eyes.WallEyeSurface;
 import com.kuilunfuzhe.monvhua.features.evil_eyes.server.CameraWatchManager;
 import com.kuilunfuzhe.monvhua.features.evil_eyes.server.WallEyeManager;
 import com.kuilunfuzhe.monvhua.features.guidance.Gazeguidance;
@@ -155,6 +156,10 @@ public class MonvhuaMod implements ModInitializer {
     public static final Map<ServerPlayer, ServerPlayer> VIEWING_MAP = new ConcurrentHashMap<>();
     public static final Map<UUID, String> VIEW_MODE_PREFERENCE = new ConcurrentHashMap<>();
     public static final Map<UUID, String> VIEW_LOGIC_PREFERENCE = new ConcurrentHashMap<>();
+
+    public static String getClairvoyanceViewMode(UUID playerId) {
+        return VIEW_MODE_PREFERENCE.getOrDefault(playerId, WallEyeSurface.VIEW_MODE);
+    }
 
     private final WitchcraftFeature witchcraft = new WitchcraftFeature();
 

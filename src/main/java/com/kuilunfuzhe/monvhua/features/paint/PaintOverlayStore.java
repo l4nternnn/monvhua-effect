@@ -149,6 +149,18 @@ public class PaintOverlayStore extends SavedData {
         return entries;
     }
 
+    /** Location-only query for observers; does not copy any painted pixels. */
+    public List<FaceKey> getPaintedFacesNear(ChunkPos center, int chunkRadius) {
+        List<FaceKey> result = new ArrayList<>();
+        for (int x = center.x - chunkRadius; x <= center.x + chunkRadius; x++) {
+            for (int z = center.z - chunkRadius; z <= center.z + chunkRadius; z++) {
+                var keys = facesByChunk.get(new ChunkPos(x, z));
+                if (keys != null) result.addAll(keys);
+            }
+        }
+        return result;
+    }
+
     private void index(FaceKey key) {
         List<FaceKey> keys = facesByChunk.computeIfAbsent(new ChunkPos(key.pos()), ignored -> new ArrayList<>());
         if (!keys.contains(key)) {

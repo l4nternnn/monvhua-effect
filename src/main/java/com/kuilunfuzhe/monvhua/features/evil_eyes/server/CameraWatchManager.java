@@ -49,7 +49,7 @@ public class CameraWatchManager {
     private static int energySyncTick;
 
     /** 观看会话记录：包含被观看实体UUID和会话开始游戏刻 */
-    private record CameraSession(UUID targetUuid, long startTick) {}
+    private record CameraSession(UUID targetUuid, long startTick, boolean parasite) {}
     private static final Set<UUID> FIXED_SESSIONS = new HashSet<>();
     private record UiState(boolean open, int previewCount, boolean hovered, boolean expanded) {}
     private record EnergyRates(double uiDrainRate, double watchDrainRate, double regenRate) {}
@@ -100,10 +100,19 @@ public class CameraWatchManager {
             return;
         }
         stopWatching(viewer, server);
-        SESSIONS.put(viewer.getUUID(), new CameraSession(targetUuid, world.getGameTime()));
+        SESSIONS.put(viewer.getUUID(), new CameraSession(targetUuid, world.getGameTime(), false));
         playerEnergy.putIfAbsent(viewer.getUUID(), MAX_ENERGY);
         ClairvoyanceChunkLoader.startWatching(viewer.getUUID(), world, target.position(), world.getGameTime());
         viewer.displayClientMessage(Component.literal("§a正在观看 " + tag_pitch.entityDisplayName(target)), true);
+    }
+
+    public static boolean startWatchingParasite(ServerPlayer viewer, ServerPlayer host) {
+        if (WallEyeManager.busy(viewer) || !WallEyeParasites.canWatch(viewer, host)
+                || !ServerPlayNetworking.canSend(viewer, CameraUpdateS2CPacket.ID)) return false;
+        stopWatching(viewer, viewer.getServer());
+        SESSIONS.put(viewer.getUUID(), new CameraSession(host.getUUID(), viewer.level().getGameTime(), true));
+        ClairvoyanceChunkLoader.startWatching(viewer.getUUID(), viewer.level(), host.position(), viewer.level().getGameTime());
+        return true;
     }
 
     /** Start a fixed-location wall-eye view while reusing the existing remote camera stream. */
@@ -225,6 +234,15 @@ public class CameraWatchManager {
         if (session == null) return;
         ServerLevel world = viewer.level();
         Entity target = world.getEntity(session.targetUuid);
+        if (session.parasite) {
+            if (!(target instanceof ServerPlayer host) || !WallEyeParasites.canWatch(viewer, host)) {
+                stopWatching(viewer, server);
+                return;
+            }
+            ClairvoyanceChunkLoader.update(viewer.getUUID(), world, host.position(), world.getGameTime());
+            ServerPlayNetworking.send(viewer, new CameraUpdateS2CPacket(host.getEyePosition(), host.getYRot(), host.getXRot()));
+            return;
+        }
         if (target == null || !target.isAlive()) {
             stopWatching(viewer, server);
             Evil_Eyes.forceStopWatching(viewer, server);

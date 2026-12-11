@@ -304,6 +304,9 @@ public class floating {
     }
 
     public static void applyServerFloating(ServerPlayer player, boolean active) {
+        // 漂浮功能入口已停用；仍允许清除现有漂浮状态。
+        if (active) return;
+
         java.util.UUID uuid = player.getUUID();
         if (active && PossessionManager.isTarget(player)) {
             setServerFloating(uuid, true);
@@ -378,6 +381,10 @@ public class floating {
     }
 
     public static Boolean onPlayerJump(Player player) {
+        // 双击跳跃的漂浮功能入口已停用。
+        return null;
+
+        /*
 //        System.out.println("§e[调试] onPlayerJump 被调用，玩家：" + player.getName().getString());
 
         if (player.isCreative() || player.isSpectator()) {
@@ -439,6 +446,7 @@ public class floating {
             lastJumpTime = currentTime;
         }
         return null;
+        */
     }
 
     private static float getFlySpeedMultiplier(Player player) {
@@ -454,6 +462,10 @@ public class floating {
     }
 
     public static void activateFloating(Player player) {
+        // 漂浮激活入口已停用。
+        return;
+
+        /*
         if (isFloating) return;
 
         isFloating = true;
@@ -468,6 +480,7 @@ public class floating {
         player.onUpdateAbilities();
 
         player.displayClientMessage(Component.literal("§a[漂浮] §f已激活"), true);
+        */
     }
 
     public static void deactivateFloating(Player player) {

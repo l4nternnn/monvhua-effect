@@ -131,7 +131,6 @@
 | 系统 | 一句话说明 | 主要触发方式 |
 | --- | --- | --- |
 | 魔女化阶段 | 计分板驱动 112 个显示效果、阶段提示与角色台词 | 计分板 + tag |
-| 补魔法 | 按玩家标签自动补发魔法物品 | `player` + 规则标签；`/magic` 配置 |
 | 千里眼 | 标记实体与锚点、观看目标视角、洞察印记与能量管理 | `monvhua:clairvoyance`、`V` 键 |
 | 视线诱导 | 用魔法棒制造视线焦点，强迫被标记实体看向焦点 | `monvhua:magic_stick` 长按右键 |
 | 模仿 | 扮演 15 个角色（含「典狱长」）、声波震荡与静音 | `monvhua:imitate_book` |
@@ -367,24 +366,6 @@
 
 ---
 
-### 5.4 补魔法
-
-补魔法补发的是物品，不改变魔女化分数或魔力。启用有效规则后，服务端会检查带 `player` 标签的存活玩家：若有多件带 `is_magic:1b` 标记的物品，会先清理；若一件也没有且背包有空位，则按匹配的玩家标签补发一件。多个有效标签同时匹配时，列表中靠前的规则优先。带标记的掉落物也会被清理。
-
-在游戏聊天栏输入 **`/magic`** 打开 ModernUI 面板。普通玩家可查看；单人存档所有者与多人服务器的权限等级 2 管理员可修改。
-
-1. **新增**：点「新增规则」，填写玩家标签（例如 `PracticeMagic`）和物品 ID（例如 `minecraft:book`），再点「保存」。标签区分大小写，不要填 `#` 物品标签。
-2. **修改**：从列表选中一条规则，修改标签或物品 ID，点「保存」。只改标签保留原模板组件；更换物品 ID 后使用新物品的默认组件，并自动加补魔标记。
-3. **删除**：选中一条，点「删除」再点「确认删除」。编辑或删除规则不会立即替换或回收已经发出的物品。
-
-保存成功即应用，并写入当前存档的 `data/monvhua_magic_refill.json`。没有这个文件时使用数据包的 `monvhua:magic_replacements.json`；首次保存后以存档规则为准，删空后重启也不会恢复默认。缺失模组物品的规则会标为不可用，不影响其他规则；同时编辑遇到冲突时，点「刷新」后重新编辑。
-
-实现位于服务端 `features/magicrefill/`（`MagicRefill` 注册入口、`PlayerTracker` 处理玩家状态，`RefillRules`、`RefillConfig`、`RefillStore` 负责规则与存储）和 `mixin/magicrefill/`（玩家标签、背包、装备、掉落及原有手机钩子）。客户端同名功能包下的 `RefillClient` 注册命令，`RefillScreen` 提供列表和表单。手机通讯不依赖补魔规则数量。旧存档升级后可用 `/datapack list` 核对内置包 `monvhua:magic-refill` 的启用状态。
-
-`RefillScreen` 是可由 ModernUI 重建的公开 Fragment，提供公开的无参构造器；`/magic` 在聊天框退出后再打开面板。
-面板随 ModernUI 的界面和字体缩放统一更新；选中或不可用的规则仅改变底色或提示色，不改变字号。
-规则列表支持平滑滚轮滚动和快速拖动后的惯性滑行；滚轮换向时从当前位置直接转向，滑行中点击规则会停住并直接选中该行，无需刷新。
-
 ## 6. 配置与数据
 
 ### 6.1 配置文件
@@ -518,7 +499,7 @@ src/test/java/.../features/   法证、区域提示、昼夜、秋千和搬运�
 ### 8.2 构建与运行
 
 ```bash
-./gradlew build -PkeepVersion      # 完整构建 → build/libs/，保留当前版本号
+./gradlew build -Pkl1FixedVersion  # 完整构建 → build/libs/，保留当前版本号
 ./gradlew compileJava      # 仅编译通用／服务端源集
 ./gradlew runClient        # 启动测试客户端
 ./gradlew runServer        # 启动测试服务端
@@ -529,13 +510,13 @@ src/test/java/.../features/   法证、区域提示、昼夜、秋千和搬运�
 - 可选编译依赖 Better Command Block UI 默认从 `run/mods/bettercommandblockui-0.5.3-1.21.7.jar` 读取，
   该路径不存在时用 `-PbetterCommandBlockUiJar=<路径>` 指定，否则客户端源集无法编译。
 - GeckoLib 由 `libs/` 内的本地 jar 提供。
-- 无相邻的物理核心源码时，构建优先使用 `../inputs/mods/simplephysics-1.1.0.jar`，也可使用 `libs/` 下的同版本 jar。
 
 ### 8.3 版本号会自动自增
 
 `build.gradle` 在**配置阶段**就会改写 `gradle.properties`：命令行任务的最后一段名称属于
 `build`／`assemble`／`jar`／`remapJar` 时，把 `mod_version` 的 **patch 位 +1**（后缀保留），并**写回文件**。
-一次 Gradle 调用只自增一次；构建失败时也已经被改掉。执行构建时传 `-PkeepVersion` 可使用当前声明版本并跳过写回。
+一次 Gradle 调用只自增一次；构建失败时也已经被改掉。因此构建后 `gradle.properties` 必然产生未提交改动，
+执行构建时传 `-Pkl1FixedVersion` 可使用当前声明版本并跳过写回。
 
 ### 8.4 网络包与 Mixin
 

@@ -1,5 +1,6 @@
 package com.kuilunfuzhe.monvhua.features.evil_eyes;
 
+import com.kuilunfuzhe.monvhua.item.evil_eyes.ClairvoyanceItem;
 import com.kuilunfuzhe.monvhua.network.evil_eyes.EvilEyesPackets.WallEyeHighlightS2C;
 import com.kuilunfuzhe.monvhua.network.evil_eyes.EvilEyesPackets.WallEyeInteractC2S;
 import com.kuilunfuzhe.monvhua.network.evil_eyes.WallEyePackets;
@@ -21,33 +22,39 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 public final class WallEyeClient {
-    private static final ResourceLocation TEXTURE =
+    static final ResourceLocation TEXTURE =
             ResourceLocation.fromNamespaceAndPath("monvhua", "textures/entity/wall_eye/wall_eye_v5.png");
     private static final Map<UUID, Visual> EYES = new HashMap<>();
     private static final Set<UUID> HIGHLIGHTED = new HashSet<>();
     private static ClientLevel level;
     private static WallEyePackets.Prepare pending;
     private static long prepareDeadline;
+    private static long lightVersion;
 
     private WallEyeClient() {}
 
     public static void initialize() {
+        WallEyeJournalScreen.register();
+        WallEyeParasiteClient.initialize();
         ClientPlayNetworking.registerGlobalReceiver(WallEyePackets.Visible.ID, (packet, context) -> {
             ClientLevel current = context.client().level;
             syncWorld(current);
             if (current == null || !current.dimension().location().equals(packet.dimension())) return;
-            if (packet.surface() == null) EYES.remove(packet.eye());
-            else EYES.put(packet.eye(), new Visual(packet.surface(), current.getGameTime()));
+            Visual next = packet.surface() == null ? null : new Visual(packet.surface(), packet.owned());
+            Visual previous = next == null ? EYES.remove(packet.eye()) : EYES.put(packet.eye(), next);
+            if ((next != null && next.owned) || (previous != null && previous.owned)) lightVersion++;
         });
         ClientPlayNetworking.registerGlobalReceiver(WallEyeHighlightS2C.ID, (packet, context) -> {
             syncWorld(context.client().level);
@@ -66,26 +73,52 @@ public final class WallEyeClient {
         ClientTickEvents.END_CLIENT_TICK.register(WallEyeClient::tick);
         WorldRenderEvents.AFTER_ENTITIES.register(WallEyeClient::render);
         UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
-            if (world != level || hand != InteractionHand.MAIN_HAND
-                    || !ClairvoyanceGazeAlertClient.hasClairvoyanceInInventory(player)
-                    || !ClientPlayNetworking.canSend(WallEyeInteractC2S.ID)) return InteractionResult.PASS;
+            if (world != level || hand != InteractionHand.MAIN_HAND || !inMode() || player.isSpectator()
+                    || CameraWatchClientHandler.isWallEyeActive()
+                    || !ClairvoyanceGazeAlertClient.hasClairvoyanceInInventory(player)) return InteractionResult.PASS;
+            if (player.isShiftKeyDown() && player.getItemInHand(hand).getItem() instanceof ClairvoyanceItem) {
+                return InteractionResult.PASS;
+            }
             for (var entry : EYES.entrySet()) {
                 if (!entry.getValue().surface.matches(hit)) continue;
+                if (!entry.getValue().owned || !ClientPlayNetworking.canSend(WallEyeInteractC2S.ID)) {
+                    return InteractionResult.PASS;
+                }
                 ClientPlayNetworking.send(new WallEyeInteractC2S(entry.getKey()));
+                return InteractionResult.CONSUME;
+            }
+            var held = player.getItemInHand(hand);
+            if ((held.is(Items.BOOK) || held.getItem() instanceof ClairvoyanceItem)
+                    && ClientPlayNetworking.canSend(WallEyePackets.Place.ID)) {
+                ClientPlayNetworking.send(new WallEyePackets.Place(hit.getBlockPos(), hit.getDirection()));
                 return InteractionResult.CONSUME;
             }
             return InteractionResult.PASS;
         });
     }
 
+    public static boolean inMode() {
+        return WallEyeSurface.VIEW_MODE.equals(Evil_EyesClient.getViewMode());
+    }
+
+    static long lightVersion() {
+        return lightVersion;
+    }
+
+    static List<WallEyeSurface> ownLights(ClientLevel world) {
+        if (world != level || !inMode()) return List.of();
+        return EYES.values().stream().filter(Visual::owned).map(Visual::surface).toList();
+    }
+
     public static boolean highlighted(Entity entity) {
-        return entity instanceof Player && entity.level() == level && HIGHLIGHTED.contains(entity.getUUID());
+        return inMode() && entity instanceof Player && entity.level() == level && HIGHLIGHTED.contains(entity.getUUID());
     }
 
     private static void syncWorld(ClientLevel current) {
         if (level == current) return;
         level = current;
         EYES.clear();
+        lightVersion++;
         HIGHLIGHTED.clear();
         pending = null;
         if (CameraWatchClientHandler.isWallEyeActive()) CameraWatchClientHandler.onUnbind();
@@ -128,7 +161,7 @@ public final class WallEyeClient {
         }
     }
 
-    private static int animationFrame(UUID eye, long gameTime) {
+    static int animationFrame(UUID eye, long gameTime) {
         long seed = Integer.toUnsignedLong(eye.hashCode());
         int blink = Math.floorMod(gameTime + seed, 180);
         if (blink >= 150 && blink <= 154) {
@@ -148,11 +181,11 @@ public final class WallEyeClient {
         };
     }
 
-    private static void vertex(VertexConsumer vertices, Matrix4f matrix, Vec3 position, Vec3 normal, float u, float v) {
+    static void vertex(VertexConsumer vertices, Matrix4f matrix, Vec3 position, Vec3 normal, float u, float v) {
         vertices.addVertex(matrix, (float) position.x, (float) position.y, (float) position.z)
                 .setColor(255, 255, 255, 255).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY)
                 .setLight(0xF000F0).setNormal((float) normal.x, (float) normal.y, (float) normal.z);
     }
 
-    private record Visual(WallEyeSurface surface, long openedAt) {}
+    private record Visual(WallEyeSurface surface, boolean owned) {}
 }

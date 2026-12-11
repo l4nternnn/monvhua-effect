@@ -7,6 +7,8 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 public record WallEyeSurface(BlockPos block, Direction face) {
+    public static final String VIEW_MODE = "wall_eye";
+    public static final int LIGHT_RADIUS = 16;
     public static final float HALF_SIZE = 0.34F;
 
     public Vec3 normal() {

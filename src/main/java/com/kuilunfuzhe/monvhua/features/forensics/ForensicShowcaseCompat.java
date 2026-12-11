@@ -34,8 +34,16 @@ public final class ForensicShowcaseCompat {
                 var owner=ctx.getSource().getPlayer();var target=getPlayer(ctx,"target");
                 return create(owner,getString(ctx,"corpse"),getString(ctx,"part"),getString(ctx,"evidence"),target)?1:0;
             })))))));
-        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTED.register(server->tryRegisterCallback());
-        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register(server->{SHARES.clear();});
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            if (!net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("showcase")) {
+                LOGGER.info("Showcase is not loaded. Optional forensic sharing is unavailable.");
+                return;
+            }
+            tryRegisterCallback();
+        });
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
+            SHARES.clear();
+        });
     }
     private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestParts(
             com.mojang.brigadier.context.CommandContext<net.minecraft.commands.CommandSourceStack> ctx,

@@ -114,7 +114,6 @@ public class MonvhuaModClient implements ClientModInitializer {
         com.kuilunfuzhe.monvhua.features.forensics.ForensicClient.initialize();
         com.kuilunfuzhe.monvhua.features.forensics.cards.ClueCardClient.initialize();
         com.kuilunfuzhe.monvhua.features.daynight.DayNightClient.initialize();
-        com.kuilunfuzhe.monvhua.features.magicrefill.RefillClient.initialize();
         UseItemCallback.EVENT.register((player, world, hand) -> {
             if (world.isClientSide() && player.getItemInHand(hand).is(CommandPanelItems.COMMAND_PANEL)) {
                 if (hand == InteractionHand.MAIN_HAND && player.isShiftKeyDown()) {
@@ -164,6 +163,7 @@ public class MonvhuaModClient implements ClientModInitializer {
         // ===== 2. 功能模块客户端初始化 =====
         GazeguidanceClient.initialize();
         ClairvoyanceEnergyClient.initialize();
+        com.kuilunfuzhe.monvhua.features.evil_eyes.ClairvoyanceHologram.initialize();
         SignedEvilTooltipClient.initialize();
         GravityClient.initialize();
         AreaTipClient.initialize();

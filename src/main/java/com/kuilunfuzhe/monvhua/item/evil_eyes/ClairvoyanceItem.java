@@ -2,6 +2,7 @@ package com.kuilunfuzhe.monvhua.item.evil_eyes;
 
 import com.kuilunfuzhe.monvhua.MonvhuaMod;
 import com.kuilunfuzhe.monvhua.features.evil_eyes.Evil_Eyes;
+import com.kuilunfuzhe.monvhua.features.evil_eyes.server.WallEyeManager;
 import com.kuilunfuzhe.monvhua.network.evil_eyes.EvilEyesPackets.OpenUIS2C;
 import com.kuilunfuzhe.monvhua.network.evil_eyes.EvilEyesPackets.ViewLogicS2C;
 import com.kuilunfuzhe.monvhua.network.evil_eyes.EvilEyesPackets.ViewModeS2C;
@@ -40,6 +41,14 @@ public class ClairvoyanceItem extends Item {
                 player.displayClientMessage(Component.literal("§c你难以集中精神"), true);
                 return InteractionResult.FAIL;
             }
+            if (WallEyeManager.inMode(player)) {
+                if (player.isShiftKeyDown()) {
+                    com.kuilunfuzhe.monvhua.features.evil_eyes.server.WallEyeJournal.open(player, null);
+                    return InteractionResult.SUCCESS;
+                }
+                player.displayClientMessage(Component.translatable("message.monvhua.wall_eye.controls"), true);
+                return InteractionResult.SUCCESS;
+            }
             if (Evil_Eyes.configManager != null) {
                 int stage = Evil_Eyes.getPlayerStage(player, Evil_Eyes.configManager);
                 if (!Evil_Eyes.configManager.canMark(player.getUUID(), stage)) {
@@ -48,8 +57,7 @@ public class ClairvoyanceItem extends Item {
                 }
                 Evil_Eyes.configManager.recordMark(player.getUUID(), stage);
             }
-            String mode = "viewport";
-            MonvhuaMod.VIEW_MODE_PREFERENCE.put(player.getUUID(), mode);
+            String mode = MonvhuaMod.getClairvoyanceViewMode(player.getUUID());
             ServerPlayNetworking.send(player, new ViewModeS2C(mode));
             ServerPlayNetworking.send(player, new ViewLogicS2C(MonvhuaMod.VIEW_LOGIC_PREFERENCE.getOrDefault(player.getUUID(), "six")));
             ServerPlayNetworking.send(player, new OpenUIS2C());

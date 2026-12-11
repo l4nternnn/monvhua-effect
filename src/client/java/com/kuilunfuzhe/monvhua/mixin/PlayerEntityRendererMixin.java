@@ -30,6 +30,7 @@ public class PlayerEntityRendererMixin {
     @Inject(method = "extractRenderState", at = @At("RETURN"))
     private void monvhua$overridePaintedSkinTexture(AbstractClientPlayer player, PlayerRenderState state, float tickDelta, CallbackInfo ci) {
         com.kuilunfuzhe.monvhua.features.forensics.blood.BodyStainClient.capture(state,player.getUUID());
+        com.kuilunfuzhe.monvhua.features.evil_eyes.WallEyeParasiteClient.capture(state, player.getUUID());
         ResourceLocation paintedId = PlayerSkinPaintManager.getPaintedTexture(player.getUUID());
         if (paintedId != null) {
             PlayerSkin original = ((PlayerEntityRenderStateAccessor) state).getSkinTextures();

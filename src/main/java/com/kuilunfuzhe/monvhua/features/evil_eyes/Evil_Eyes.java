@@ -698,7 +698,7 @@ public class Evil_Eyes {
             ServerPlayer player = context.player();
             Level world = player.level();
             Entity target = world.getEntity(payload.entityId());
-            if (player.getMainHandItem().getItem() != CLAIRVOYANCE_ITEM) return;
+            if (WallEyeManager.inMode(player) || player.getMainHandItem().getItem() != CLAIRVOYANCE_ITEM) return;
             if (!canMarkTarget(target)) {
                 player.displayClientMessage(Component.literal("§c只能标记带有 player tag 的玩家或生物"), true);
                 return;
@@ -791,7 +791,7 @@ public class Evil_Eyes {
         // 4. 选择观看实体（需在锚点30格范围内）
         ServerPlayNetworking.registerGlobalReceiver(SelectView.ID, (payload, context) -> {
             ServerPlayer player = context.player();
-            if (WallEyeManager.busy(player)) return;
+            if (WallEyeManager.inMode(player) || WallEyeManager.busy(player)) return;
             UUID selected = payload.entityUuid();
             Map<UUID, Long> marks = playerMarkedEntities.get(player.getUUID());
             if (marks == null || !marks.containsKey(selected)) return;
@@ -826,7 +826,7 @@ public class Evil_Eyes {
             watchingPlayers.put(player.getUUID(), new WatchingInfo(selected, player.level().getGameTime()));
 
             // 根据玩家偏好选择观看系统
-            String mode = com.kuilunfuzhe.monvhua.MonvhuaMod.VIEW_MODE_PREFERENCE.getOrDefault(player.getUUID(), "viewport");
+            String mode = com.kuilunfuzhe.monvhua.MonvhuaMod.getClairvoyanceViewMode(player.getUUID());
             if ("legacy".equals(mode)) {
                 // 旧系统：通知客户端使用本地盔甲架相机
                 ServerPlayNetworking.send(player, new SelectView(selected));
@@ -920,7 +920,7 @@ public class Evil_Eyes {
             Level world = server.getLevel(Level.OVERWORLD);
             if (world == null) return;
             for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-                if (!hasClairvoyanceItem(player)) continue;
+                if (WallEyeManager.inMode(player) || !hasClairvoyanceItem(player)) continue;
                 int stage = getPlayerStage(player, configManager);
                 int maxMarks = configManager.getStageConfig(stage).maxMarks();
                 Map<UUID, Long> marks = playerMarkedEntities.computeIfAbsent(player.getUUID(), k -> new ConcurrentHashMap<>());
@@ -949,6 +949,7 @@ public class Evil_Eyes {
         // ==================== 盔甲架锚点功能 ====================
         ServerPlayNetworking.registerGlobalReceiver(PlaceParrotC2S.ID, (packet, context) -> {
             ServerPlayer player = context.player();
+            if (WallEyeManager.inMode(player)) return;
             Level world = player.level();
             Vec3 pos = packet.pos();
 

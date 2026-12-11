@@ -18,31 +18,68 @@ public final class WallEyePackets {
     public static void register() {
         if (registered) return;
         registered = true;
+        WallEyeJournalPackets.register();
         PayloadTypeRegistry.playS2C().register(Visible.ID, Visible.CODEC);
+        PayloadTypeRegistry.playS2C().register(Parasite.ID, Parasite.CODEC);
         PayloadTypeRegistry.playS2C().register(Prepare.ID, Prepare.CODEC);
         PayloadTypeRegistry.playS2C().register(Start.ID, Start.CODEC);
         PayloadTypeRegistry.playC2S().register(Ready.ID, Ready.CODEC);
+        PayloadTypeRegistry.playC2S().register(Place.ID, Place.CODEC);
     }
 
     private static <T extends CustomPacketPayload> CustomPacketPayload.Type<T> id(String path) {
         return new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath("monvhua", path));
     }
 
-    public record Visible(ResourceLocation dimension, UUID eye, WallEyeSurface surface) implements CustomPacketPayload {
-        public static final Type<Visible> ID = id("wall_eye_visible");
+    public record Parasite(ResourceLocation dimension, UUID host, int mask, boolean resonant, boolean owned)
+            implements CustomPacketPayload {
+        public static final Type<Parasite> ID = id("wall_eye_parasite");
+        public static final StreamCodec<RegistryFriendlyByteBuf, Parasite> CODEC = StreamCodec.ofMember(
+                (packet, buf) -> {
+                    buf.writeResourceLocation(packet.dimension);
+                    buf.writeUUID(packet.host);
+                    buf.writeByte(packet.mask);
+                    buf.writeBoolean(packet.resonant);
+                    buf.writeBoolean(packet.owned);
+                },
+                buf -> new Parasite(buf.readResourceLocation(), buf.readUUID(), buf.readUnsignedByte(),
+                        buf.readBoolean(), buf.readBoolean()));
+        @Override public Type<Parasite> type() { return ID; }
+    }
+
+    public record Visible(ResourceLocation dimension, UUID eye, WallEyeSurface surface, boolean owned) implements CustomPacketPayload {
+        public static final Type<Visible> ID = id("wall_eye_visible_v2");
         public static final StreamCodec<RegistryFriendlyByteBuf, Visible> CODEC = StreamCodec.ofMember(
                 (packet, buf) -> {
                     buf.writeResourceLocation(packet.dimension);
                     buf.writeUUID(packet.eye);
+                    buf.writeBoolean(packet.owned);
                     buf.writeBoolean(packet.surface != null);
                     if (packet.surface != null) {
                         buf.writeBlockPos(packet.surface.block());
                         buf.writeEnum(packet.surface.face());
                     }
                 },
-                buf -> new Visible(buf.readResourceLocation(), buf.readUUID(),
-                        buf.readBoolean() ? new WallEyeSurface(buf.readBlockPos(), buf.readEnum(Direction.class)) : null));
+                buf -> {
+                    ResourceLocation dimension = buf.readResourceLocation();
+                    UUID eye = buf.readUUID();
+                    boolean owned = buf.readBoolean();
+                    WallEyeSurface surface = buf.readBoolean()
+                            ? new WallEyeSurface(buf.readBlockPos(), buf.readEnum(Direction.class)) : null;
+                    return new Visible(dimension, eye, surface, owned);
+                });
         @Override public Type<Visible> type() { return ID; }
+    }
+
+    public record Place(BlockPos block, Direction face) implements CustomPacketPayload {
+        public static final Type<Place> ID = id("wall_eye_place");
+        public static final StreamCodec<RegistryFriendlyByteBuf, Place> CODEC = StreamCodec.ofMember(
+                (packet, buf) -> {
+                    buf.writeBlockPos(packet.block);
+                    buf.writeEnum(packet.face);
+                },
+                buf -> new Place(buf.readBlockPos(), buf.readEnum(Direction.class)));
+        @Override public Type<Place> type() { return ID; }
     }
 
     public record Prepare(UUID request, ResourceLocation dimension, Vec3 camera) implements CustomPacketPayload {

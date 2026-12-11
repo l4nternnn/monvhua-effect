@@ -1,11 +1,14 @@
 package com.kuilunfuzhe.monvhua.features.evil_eyes.watch;
 
 import com.kuilunfuzhe.monvhua.features.evil_eyes.Evil_EyesClient;
+import com.kuilunfuzhe.monvhua.features.evil_eyes.WallEyeSurface;
 import com.kuilunfuzhe.monvhua.network.SafeClientNetworking;
 import com.kuilunfuzhe.monvhua.network.camerawatch.CameraWatchStopC2SPacket;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.CameraType;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -34,13 +37,51 @@ public class CameraWatchClientHandler {
     /** 上一tick的潜行状态，用于上升沿检测 */
     private static boolean lastSneak = false;
     private static CameraType previousWallEyePerspective;
+    private static Vec3 wallEyeNormal;
 
     public static void onWallEyeStart(Vec3 pos, float yaw, float pitch) {
         Minecraft client = Minecraft.getInstance();
         if (client.level == null || client.player == null) return;
-        previousWallEyePerspective = client.options.getCameraType();
+        if (!isWallEyeActive()) previousWallEyePerspective = client.options.getCameraType();
+        wallEyeNormal = findWallEyeNormal(pos);
         client.options.setCameraType(CameraType.FIRST_PERSON);
         onCameraUpdate(pos, yaw, pitch);
+    }
+
+    private static Vec3 findWallEyeNormal(Vec3 position) {
+        // The fixed camera is in the air block directly in front of the eye.
+        // Reconstruct the six candidate eye positions using the shared placement geometry.
+        BlockPos air = BlockPos.containing(position);
+        for (Direction face : Direction.values()) {
+            WallEyeSurface surface = new WallEyeSurface(air.relative(face.getOpposite()), face);
+            if (surface.camera().distanceToSqr(position) < 1e-8) return surface.normal();
+        }
+        return null;
+    }
+
+    public static boolean turnWallEye(double dx, double dy) {
+        if (!isWallEyeActive()) return false;
+        if (wallEyeNormal == null) return true;
+
+        // MouseHandler supplies deltas after applying the player's sensitivity and inversion.
+        float yaw = Mth.wrapDegrees(targetYaw + (float) (dx * 0.15));
+        float pitch = Mth.clamp(targetPitch + (float) (dy * 0.15), -90f, 90f);
+        Vec3 requested = Vec3.directionFromRotation(pitch, yaw);
+        double alignment = wallEyeNormal.dot(requested);
+        // cos(60 degrees) = 0.5; limit the combined 3D angle around the face normal.
+        if (alignment < 0.5) {
+            Vec3 tangent = requested.subtract(wallEyeNormal.scale(alignment)).normalize();
+            if (tangent.lengthSqr() < 0.5) return true;
+            Vec3 limited = wallEyeNormal.scale(0.5).add(tangent.scale(Math.sqrt(0.75)));
+            yaw = (float) Math.toDegrees(Math.atan2(-limited.x, limited.z));
+            pitch = (float) -Math.toDegrees(Math.asin(limited.y));
+        }
+        targetYaw = yaw;
+        targetPitch = pitch;
+        if (dummyCamera != null) {
+            dummyCamera.snapTo(targetPos.x, targetPos.y, targetPos.z, yaw, pitch);
+        }
+        return true;
     }
 
     public static boolean isWallEyeActive() {
@@ -77,6 +118,7 @@ public class CameraWatchClientHandler {
         if (isWallEyeActive()) {
             client.options.setCameraType(previousWallEyePerspective);
             previousWallEyePerspective = null;
+            wallEyeNormal = null;
         }
         if (client.cameraEntity == dummyCamera) client.cameraEntity = client.player;
         dummyCamera = null;
@@ -121,6 +163,12 @@ public class CameraWatchClientHandler {
                     @Override protected void addAdditionalSaveData(ValueOutput view) {}
                 };
                 dummyCamera.setInvisible(true);
+                dummyCamera.snapTo(targetPos.x, targetPos.y, targetPos.z, targetYaw, targetPitch);
+                client.cameraEntity = dummyCamera;
+                return;
+            }
+
+            if (isWallEyeActive()) {
                 dummyCamera.snapTo(targetPos.x, targetPos.y, targetPos.z, targetYaw, targetPitch);
                 client.cameraEntity = dummyCamera;
                 return;
